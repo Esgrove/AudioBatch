@@ -11,9 +11,7 @@
 #include "plugin-shared/tests/DesktopTestSupport.h"
 #include "plugin-shared/ui/ControlSlider.h"
 #include "plugin-shared/ui/CorrelationMeter.h"
-#include "plugin-shared/ui/DesktopOverlay.h"
 #include "plugin-shared/ui/DisplayDisclosure.h"
-#include "plugin-shared/ui/gl/ParticleRenderer.h"
 #include "plugin-shared/ui/PluginLookAndFeel.h"
 #include "ProcessingState.h"
 #include "tests/ControlLayoutTestSupport.h"
@@ -34,7 +32,6 @@
 #include <juce_events/juce_events.h>
 #include <juce_graphics/juce_graphics.h>
 #include <juce_gui_basics/juce_gui_basics.h>
-#include <juce_opengl/juce_opengl.h>
 
 #include <algorithm>
 #include <array>
@@ -74,7 +71,7 @@ struct ImageControlEditorTestAccess {
     /// Reads particles that have reached the renderer, which need no OpenGL context to accumulate.
     [[nodiscard]] std::size_t pendingParticles()
     {
-        return editor.spectrogramRenderer.pendingParticleCount();
+        return editor.spectrogramRenderer.getQueue().pendingParticleCount();
     }
 
     /// Waits for a real worker pass instead of racing the FIFO's consumer index.
@@ -94,7 +91,7 @@ struct ImageControlEditorTestAccess {
     /// Detaches graphics and VBlank before host visibility is exercised, so tests need no GPU or refresh callbacks.
     void disableDisplayCallbacks()
     {
-        editor.openGLContext.detach();
+        editor.spectrogramRenderer.detach();
         editor.vblankAttachment = juce::VBlankAttachment {};
     }
 
@@ -736,27 +733,6 @@ TEST(ImageControlEditor, SpectrumHoverArrowsPrecedeFocusedSliderAndExcludeTextAn
     peer->handleKeyPress(juce::KeyPress(juce::KeyPress::rightKey));
     EXPECT_EQ(processor.getCrossovers(), before);
     modal.exitModalState(0);
-}
-
-/// The context requests a core profile on the component OPENGL_SURFACE names,
-/// which on Windows is the spectrogram alone, so the editor's other components paint natively.
-TEST(ImageControlEditor, CoreProfileRequested)
-{
-    ImageControlProcessor processor;
-    ImageControlEditor editor(processor);
-    plugin_shared::test::showOnDesktop(editor);
-    editor.setVisible(true);
-    auto* view = childOfType<SpatialSpectrogramView>(editor);
-    ASSERT_NE(view, nullptr);
-    const bool spectrogramSurface = plugin_shared::OPENGL_SURFACE == plugin_shared::OpenGLSurface::spectrogram;
-    EXPECT_EQ(juce::OpenGLContext::getContextAttachedTo(editor) == nullptr, spectrogramSurface);
-    EXPECT_EQ(juce::OpenGLContext::getContextAttachedTo(*view) == nullptr, !spectrogramSurface);
-    const auto* context
-        = juce::OpenGLContext::getContextAttachedTo(spectrogramSurface ? static_cast<juce::Component&>(*view) : editor);
-    ASSERT_NE(context, nullptr);
-    EXPECT_EQ(context->getPreferredAPI(), juce::OpenGLAPI::openGL);
-    EXPECT_EQ(context->getPreferredVersion(), (juce::OpenGLVersion {4, 1}));
-    EXPECT_EQ(context->getPreferredProfile(), juce::OpenGLProfile::core);
 }
 
 TEST(ImageControlEditor, MonoIsComposedBeforeDeltaAndBypassAtMinimumWidthAndRetainedOnReopen)

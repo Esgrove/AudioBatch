@@ -1,14 +1,13 @@
 /// Declares ScopeEngine, which exists while the stereo scope is open
-/// and owns its analysis, its OpenGL context, and its particle renderer.
+/// and owns its analysis and its particle renderer.
 
 #pragma once
 
 #include "plugin-shared/analysis/StereoSampleFifo.h"
-#include "plugin-shared/ui/gl/ParticleRenderer.h"
+#include "plugin-shared/ui/particles/ParticleRenderer.h"
 #include "scope/ScopeAnalysis.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
-#include <juce_opengl/juce_opengl.h>
 
 #include <optional>
 #include <vector>
@@ -17,7 +16,7 @@ namespace esgrove::ms_control
 {
 /// What one display refresh asks the engine to draw.
 struct ScopeFrame final {
-    /// The plot in the coordinates of the component the context is attached to.
+    /// The plot in the coordinates of the component the renderer is attached to.
     juce::Rectangle<float> plotInSurface;
     /// What the renderer draws in the plot.
     plugin_shared::ParticleRenderMode mode {plugin_shared::ParticleRenderMode::hidden};
@@ -25,7 +24,7 @@ struct ScopeFrame final {
     double elapsedSeconds {0.0};
     /// Time constant of the fade, in seconds.
     double persistenceSeconds {0.0};
-    /// Scale of the particle size that the context does not know of.
+    /// Scale of the particle size that the renderer does not know of.
     float sizeScale {1.0F};
     /// Whether the audio is analyzed and the picture moves.
     bool running {false};
@@ -33,8 +32,8 @@ struct ScopeFrame final {
 
 /// Analyzes and draws the scope once per display refresh.
 /// The editor creates it when the scope opens and destroys it when the scope closes,
-/// so a closed scope has no OpenGL context, no render thread, and no native window.
-/// Runs on the message thread. The context draws on its own thread through the renderer.
+/// so a closed scope has no graphics resources and no render thread.
+/// Runs on the message thread, while the renderer draws on its own thread.
 class ScopeEngine final
 {
 public:
@@ -60,9 +59,7 @@ private:
 
     /// Reads the scope queue.
     ScopeAnalysis analysis;
-    /// The context of the plot. Declared before the renderer, which refers to it.
-    juce::OpenGLContext context;
-    /// Draws the particles on the context's thread.
+    /// Draws the particles on its own thread.
     plugin_shared::ParticleRenderer renderer;
     /// Panes of the picture, whose change clears it.
     std::vector<ScopePane> drawnPanes;

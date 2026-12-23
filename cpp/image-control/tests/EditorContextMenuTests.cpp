@@ -41,12 +41,12 @@ using plugin_shared::test::popupPresses;
 using plugin_shared::test::withGeneralLines;
 
 /// Reaches the editor's router, its presenter, and the layout values the menus change,
-/// without a display refresh, an OpenGL context, or a popup window.
+/// without a display refresh, a renderer, or a popup window.
 struct EditorContextMenuTestAccess {
     /// Detaches graphics and VBlank, and keeps the menus of the observed editor instead of showing them.
     explicit EditorContextMenuTestAccess(ImageControlEditor& observed) : editor(observed)
     {
-        editor.openGLContext.detach();
+        editor.spectrogramRenderer.detach();
         editor.vblankAttachment = juce::VBlankAttachment {};
         editor.menuPresenter
             = [this](juce::PopupMenu menu, const juce::PopupMenu::Options&) { menus.push_back(std::move(menu)); };

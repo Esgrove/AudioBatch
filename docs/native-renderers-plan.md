@@ -153,15 +153,17 @@ The renderer owns its surface, so the editors no longer know which graphics API 
 ```cpp
 class ParticleRenderer final {
 public:
-    explicit ParticleRenderer(juce::Component& surface, const ParticleRendererStyle& style = {});
+    explicit ParticleRenderer(const ParticleRendererStyle& style = {});
 
-    // Any thread
+    // Any thread. The producer submits its particles to the queue.
+    [[nodiscard]] ParticleQueue& getQueue() noexcept;
     [[nodiscard]] std::optional<double> gpuFrameMilliseconds() const;
     [[nodiscard]] bool isUnavailable() const noexcept;
     [[nodiscard]] int renderedFrameCount() const noexcept;
-    void submitParticles(std::span<const Particle> particles, bool clear);
 
     // Message thread
+    void attachTo(juce::Component& surface);
+    void detach();
     void submitFrame(const ParticleFrame& frame);
     void requestFrame();
 };
@@ -171,7 +173,7 @@ public:
 A backend implements three things, called on the message thread:
 
 - construct from the surface, the queue, the shared status, and the style
-- `place(plotInSurface)`, once per display refresh, to follow the plot, the window, and a recreated surface
+- `place(frame)`, once per display refresh, to follow the plot, the window, and a recreated surface
 - `requestFrame()`, to wake the render thread
 
 The physical scale of the surface is the peer's platform scale factor times the component's approximate scale factor.

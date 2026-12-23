@@ -15,8 +15,8 @@
 #include "plugin-shared/ui/ControlSlider.h"
 #include "plugin-shared/ui/DesktopOverlay.h"
 #include "plugin-shared/ui/DisplayDisclosure.h"
-#include "plugin-shared/ui/gl/ParticleRenderer.h"
 #include "plugin-shared/ui/HistoryAttachments.h"
+#include "plugin-shared/ui/particles/ParticleRenderer.h"
 #include "plugin-shared/ui/PluginLookAndFeel.h"
 #include "plugin-shared/ui/ProcessingToolbar.h"
 #include "plugin-shared/ui/ThemePreference.h"
@@ -33,7 +33,6 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
-#include <juce_opengl/juce_opengl.h>
 
 #include <array>
 #include <cstddef>
@@ -177,10 +176,8 @@ private:
     plugin_shared::ProcessingToolbar processingToolbar;
     /// The spatial spectrogram's box, axes, and overlays.
     SpatialSpectrogramView spectrogram;
-    /// The OpenGL context attached to the editor or the spectrogram, detached when the editor goes away.
-    juce::OpenGLContext openGLContext;
-    /// Draws the spectrogram's particles in the OpenGL context.
-    plugin_shared::ParticleRenderer spectrogramRenderer {openGLContext};
+    /// Draws the spectrogram's particles in the editor or the spectrogram, detached when the editor goes away.
+    plugin_shared::ParticleRenderer spectrogramRenderer;
     /// Analyzes the audio the processor queues and builds the particles on its own thread.
     /// Stopped first when the editor goes away.
     SpectrogramWorker spectrogramWorker;
@@ -286,9 +283,9 @@ private:
     std::optional<bool> shownHidden;
     /// Whether the plot geometry was last maximized, empty until the initial layout settings are applied.
     std::optional<bool> shownMaximized;
-    /// Render mode last submitted to the OpenGL thread, so transitions repaint once before idling.
+    /// Render mode last submitted to the render thread, so transitions repaint once before idling.
     std::optional<plugin_shared::ParticleRenderMode> lastSubmittedRenderMode;
-    /// Plot bounds last submitted to the OpenGL thread, so a resize repaints even while rendering is unavailable.
+    /// Plot bounds last submitted to the render thread, so a resize repaints even while rendering is unavailable.
     std::optional<juce::Rectangle<float>> lastSubmittedPlot;
     /// Last Undo tooltip set on the header button, avoiding per-VBlank accessibility mutations.
     juce::String shownUndoTooltip;

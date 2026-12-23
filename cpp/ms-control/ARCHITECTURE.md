@@ -52,7 +52,7 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   `ScopeHistogram.*` averages the power of the same frames at 129 stereo positions for Position histogram.
   The history's spectral centre frequency comes from the same frames.
   `ScopeAnalysis.*` reads the scope queue and runs only the calculations that the shown displays need.
-  `ScopeEngine.*` owns that analysis with the OpenGL context and the particle renderer,
+  `ScopeEngine.*` owns that analysis with the particle renderer,
   `ScopePlot.*` paints the guides, the labels, the history, and the histogram over the particles,
   `ScopeView.*` is the card with its title row, and `ScopeChoices.*` describes the settings it offers.
 - `tests/` holds the GoogleTest suites, one topic per file, `TestMain.cpp`, `TestSignals.h`,
@@ -118,12 +118,12 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   `ContextMenuSections.*` holds the sections of the sliders, parameter buttons, peak meters with their scale,
   and correlation meters, so each offers the same items in either plugin.
   A popup press starts no slider gesture, keeps a meter's held peak, and starts no preset name edit.
-- `ui/gl/`: the fading, glowing particle picture of ImageControl's spectrogram and MS Control's stereo scope.
-  The `Particle` type and the colours in `ParticleColours.*` need no OpenGL, and both plugins compile them.
-  `ParticleRenderer`, its render targets, and its GLSL shaders are the OpenGL part,
-  listed in `PLUGIN_SHARED_GL_SOURCES` with the shaders embedded by `PluginShaders`,
-  which both plugins compile and link with `juce_opengl`.
+- `ui/particles/`: the fading, glowing particle picture of ImageControl's spectrogram and MS Control's stereo scope.
+  `ParticleRenderer` is what the editors use, and `ParticleQueue` hands the particles to the render thread.
   Each plugin gives the renderer its own Solid layer levels.
+- `ui/gl/`: the OpenGL backend of the renderer with its render targets and GLSL shaders.
+  The `Particle` type and the colours in `ParticleColours.*` need no OpenGL, and both plugins compile them.
+- `ParticleBackend.cmake` selects the backend with its sources, libraries, and tests.
 - `tests/`: test support that both plugins' suites include,
   `PresetWorkflowTestSupport.h` for the toolbar workflows, `SystemErrorTestSupport.h` for system error text,
   `ThemeTestSupport.h` for a scoped theme and contrast ratios,
@@ -142,7 +142,7 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
 - The scope queue has one producer, the audio thread, and one consumer, the message thread.
   `setScopeTapEnabled` turns the tap on and off from the message thread,
   and `getScopeFifo` gives the reader the queue with its sample rate and current epoch.
-- The open scope's OpenGL context draws on its own render thread.
+- The open scope's particle renderer draws on its own render thread.
   The message thread hands it particles, the fade, and the plot through `ParticleRenderer`,
   and requests one frame per display refresh instead of continuous repainting.
 - Host state save and restore run on host threads with detached snapshots, as in ImageControl,
@@ -330,7 +330,7 @@ Mono output has no Side, so it is not queued.
 The scope is closed by default. A handle in the right margin opens its card inside the window.
 The audio thread pushes the output into the queue of the [tap](#meters),
 the message thread analyzes it and builds the particles once per display refresh,
-and the render thread of the OpenGL context draws them through `ParticleRenderer`.
+and the render thread of the `ParticleRenderer` draws them.
 The scope needs no worker thread, because one refresh usually analyzes at most a few thousand samples.
 The queue, the `SpatialAnalyzer`, the renderer with its colours, the `HistorySeries`, and the disclosure handle
 are the shared parts that ImageControl's spectrogram and history lanes use too.
@@ -353,7 +353,7 @@ A double click copies the display of a quadrant to `scopeMode` and switches to t
 and `scopeGridModes` stays as it is, so another double click restores the same grid.
 
 Opening the scope creates a `ScopeEngine`, and closing it or the editor destroys it,
-which detaches the OpenGL context and stops its render thread before the component it is attached to goes away.
+which detaches the renderer and stops its render thread before the component it is attached to goes away.
 On macOS the context covers the editor, whose paint leaves the plot free for the picture.
 On Windows it covers only the plot, whose native window would hide the overlays above it,
 so while the scope is open the tooltip bubble and Settings open as desktop windows.

@@ -56,10 +56,14 @@ The code is divided by responsibility rather than by plugin format:
 The DSP uses JUCE buffers, FFTs, smoothers, and threads, but does not access components or OpenGL.
 `SpatialAnalyzer` knows neither the editor nor the renderer.
 `SpectrogramParticleBuilder` converts analysis into graphics data without a component or graphics context.
-Only `ParticleRenderer` implements the OpenGL backend,
-with its render targets and binding restoration in `ParticleRendererTargets.*`,
-both in [`../plugin-shared/ui/gl/`](../plugin-shared/ui/gl/ParticleRenderer.h)
-with the `Particle` type and `ParticleColours.*`.
+`ParticleRenderer` in [`../plugin-shared/ui/particles/`](../plugin-shared/ui/particles/ParticleRenderer.h)
+hides the graphics API from the editor.
+It owns the `ParticleQueue` that takes the particles and the frame settings,
+and the `ParticlePresenter` of the backend that the CMake option `PLUGIN_PARTICLE_BACKEND` selects.
+The OpenGL backend is in [`../plugin-shared/ui/gl/`](../plugin-shared/ui/gl/OpenGLParticleRenderer.h):
+`OpenGLParticlePresenter.cpp` owns the context, `OpenGLParticleRenderer.*` draws the passes,
+and `OpenGLParticleTargets.*` holds the render targets and the binding restoration.
+The `Particle` type and `ParticleColours.*` next to them need no OpenGL.
 Its GLSL programs live in `../plugin-shared/ui/gl/shaders/` with stage-specific extensions.
 `PluginShaders` embeds those files during the build, so the renderer needs no runtime shader files.
 A `ParticleRendererStyle` given at construction holds the solid layer levels and the plot corner radius.
@@ -98,7 +102,7 @@ The main execution domains are:
 Preparation allocates the processing buffers and initial kernels before callbacks begin.
 The host must serialize preparation, reset, release, and destruction against processing as required by JUCE.
 Reset is allocation-free and clears signal history without resetting the user's parameters.
-Release joins the design thread, and editor destruction joins analysis before detaching the OpenGL context.
+Release joins the design thread, and editor destruction joins analysis before detaching the particle renderer.
 The context remains alive while the renderer releases its GL resources.
 Neither worker uses timeout-based forcible termination.
 
@@ -873,7 +877,7 @@ The stereo-position overlay starts at the plot's right edge, leaving the centre-
 
 ### OpenGL passes
 
-[`ParticleRenderer`](../plugin-shared/ui/gl/ParticleRenderer.h) receives particles from the worker
+[`ParticleQueue`](../plugin-shared/ui/particles/ParticleQueue.h) receives particles from the worker
 and frame settings from the message thread.
 A mutex protects pending work, never the audio callback.
 Particles accumulate in a bounded queue, and elapsed fade is bounded until the GL thread consumes it.

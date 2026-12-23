@@ -1,10 +1,14 @@
-/// Runs the production ParticleRenderer offscreen with captured, versioned particle workloads.
+/// Runs the production OpenGLParticleRenderer offscreen with captured, versioned particle workloads.
 /// A small native helper window owns JUCE's real context, while explicit GL-thread batches draw without presentation.
 /// Reports raw CPU submission and asynchronous GPU elapsed samples separately from completed-frame throughput.
 
 #include "Parameters.h"
+#include "plugin-shared/ui/gl/OpenGLParticleRenderer.h"
 #include "plugin-shared/ui/gl/Particle.h"
-#include "plugin-shared/ui/gl/ParticleRenderer.h"
+#include "plugin-shared/ui/particles/ParticleBenchmark.h"
+#include "plugin-shared/ui/particles/ParticleLook.h"
+#include "plugin-shared/ui/particles/ParticlePresenter.h"
+#include "plugin-shared/ui/particles/ParticleQueue.h"
 #include <fmt/base.h>
 #include <fmt/format.h>
 #include <string_view>
@@ -37,12 +41,14 @@
 namespace esgrove::image_control::benchmark
 {
 using plugin_shared::MAX_PENDING_PARTICLES;
+using plugin_shared::OpenGLParticleRenderer;
 using plugin_shared::Particle;
 using plugin_shared::PARTICLE_BLOOM_LEVEL_COUNT;
 using plugin_shared::ParticleBenchmarkDevice;
 using plugin_shared::ParticleBenchmarkGpuSample;
-using plugin_shared::ParticleRenderer;
+using plugin_shared::ParticleQueue;
 using plugin_shared::ParticleRenderMode;
+using plugin_shared::ParticleStatus;
 
 namespace
 {
@@ -300,7 +306,8 @@ Workload loadWorkload(const Options& options)
 /// Measures successful production submissions in bounded batches, with one completion fence per batch.
 /// All calls run on JUCE's current GL thread, without message-thread GUI access.
 Results runPhase(
-    ParticleRenderer& renderer,
+    OpenGLParticleRenderer& renderer,
+    ParticleQueue& queue,
     const Options& options,
     const Workload& workload,
     const int frames,
@@ -318,13 +325,13 @@ Results runPhase(
             const auto particles = std::span<const Particle>(workload.particles)
                                        .subspan(inputFrame * workload.particlesPerFrame, workload.particlesPerFrame);
             const auto cpuStart = std::chrono::steady_clock::now();
-            renderer.submitParticles(particles, frame == 0 && renderer.renderedFrameCount() == 0);
-            renderer.submitFrame(
-                static_cast<double>(workload.frameStepSeconds),
-                static_cast<double>(workload.persistenceSeconds),
-                {},
-                options.mode
-            );
+            queue.submitParticles(particles, frame == 0 && inputOffset == 0);
+            queue.submitFrame({
+                .plotInSurface = {0.0F, 0.0F, static_cast<float>(options.width), static_cast<float>(options.height)},
+                .mode = options.mode,
+                .fadeSeconds = static_cast<double>(workload.frameStepSeconds),
+                .persistenceSeconds = static_cast<double>(workload.persistenceSeconds),
+            });
             if (!renderer.drawBenchmarkFrame()) {
                 throw std::runtime_error("Production renderer did not encode a complete frame");
             }
@@ -352,7 +359,7 @@ class BenchmarkHost final : private juce::Timer
 public:
     /// Creates the small visible context helper on the message thread, without production editor or audio work.
     BenchmarkHost(const Options& optionsToUse, const Workload& workloadToUse) :
-        renderer(context),
+        renderer(context, queue, status, {}),
         options(optionsToUse),
         workload(workloadToUse)
     {
@@ -423,12 +430,14 @@ private:
             if (!renderer.finishBenchmarkBatch()) {
                 throw std::runtime_error("Cannot complete renderer initialization before warmup");
             }
-            static_cast<void>(runPhase(renderer, options, workload, options.warmup, 0));
+            static_cast<void>(runPhase(renderer, queue, options, workload, options.warmup, 0));
             if (!renderer.prepareBenchmark(options.width, options.height, options.scale, options.gpuTiming)) {
                 throw std::runtime_error("Cannot reset benchmark query indexing after warmup");
             }
-            results = runPhase(renderer, options, workload, options.frames, static_cast<std::size_t>(options.warmup));
-            results.device = ParticleRenderer::benchmarkDevice();
+            results = runPhase(
+                renderer, queue, options, workload, options.frames, static_cast<std::size_t>(options.warmup)
+            );
+            results.device = OpenGLParticleRenderer::benchmarkDevice();
         } catch (...) {
             failure = std::current_exception();
         }
@@ -439,8 +448,12 @@ private:
     juce::Component component;
     /// Owning OpenGL context attached to the helper component.
     juce::OpenGLContext context;
+    /// Hands the workload to the renderer.
+    ParticleQueue queue;
+    /// Receives the renderer's results.
+    ParticleStatus status;
     /// Production renderer under measurement.
-    ParticleRenderer renderer;
+    OpenGLParticleRenderer renderer;
     /// Caller-owned immutable options outlive the host and every queued job.
     const Options& options;
     /// Caller-owned immutable workload outlives the host and every queued job.

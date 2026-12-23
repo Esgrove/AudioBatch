@@ -34,7 +34,7 @@ struct ImageControlEditorBenchmarkAccess {
     explicit ImageControlEditorBenchmarkAccess(ImageControlEditor& observed) : editor(observed)
     {
         editor.vblankAttachment = juce::VBlankAttachment {};
-        editor.openGLContext.detach();
+        editor.spectrogramRenderer.detach();
         editor.spectrogramWorker.stop();
     }
 

@@ -4,12 +4,11 @@
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
 #include "plugin-shared/analysis/StereoSampleFifo.h"
-#include "plugin-shared/ui/gl/ParticleRenderer.h"
+#include "plugin-shared/ui/particles/ParticleLook.h"
+#include "plugin-shared/ui/particles/ParticleQueue.h"
 #include "ui/SpectrogramWorker.h"
 #include <fmt/base.h>
 #include <string_view>
-
-#include <juce_opengl/juce_opengl.h>
 
 #include <algorithm>
 #include <array>
@@ -139,15 +138,13 @@ struct CallbackSchedule {
     double nextDisplayAudioSeconds {0.0};
 };
 
-/// Owns the unattached GL context before the renderer, and stops the FIFO's only consumer before either dies.
-/// The production renderer bounds its pending particle queue even though no GPU consumes it here.
+/// Owns the particle queue before the worker, and stops the FIFO's only consumer before either dies.
+/// The production queue bounds its pending particles even though no renderer takes them here.
 class AnalysisLoad
 {
 public:
     /// Starts the same worker as the editor without constructing an editor or a desktop peer.
-    AnalysisLoad(ImageControlProcessor& processor, const double sampleRate) :
-        renderer(context),
-        worker(processor.getAnalyzerFifo(), renderer)
+    AnalysisLoad(ImageControlProcessor& processor, const double sampleRate) : worker(processor.getAnalyzerFifo(), queue)
     {
         SpectrogramAnalysisSettings settings;
         settings.sampleRate = sampleRate;
@@ -169,24 +166,23 @@ public:
     /// Observes actual submitted particles so a run can disclose missing concurrent analysis.
     [[nodiscard]] std::size_t pendingParticles()
     {
-        return renderer.pendingParticleCount();
+        return queue.pendingParticleCount();
     }
 
-    /// Hands off the CPU side of an editor refresh. No OpenGL calls or context attachment occur.
+    /// Hands off the CPU side of an editor refresh. Nothing is drawn.
     void refresh()
     {
-        renderer.submitFrame(
-            1.0 / REFRESH_RATE,
-            DEFAULT_PERSISTENCE_SECONDS,
-            juce::Rectangle<float>(0.0F, 0.0F, static_cast<float>(VIEW_WIDTH), static_cast<float>(VIEW_HEIGHT)),
-            plugin_shared::ParticleRenderMode::particles
-        );
+        queue.submitFrame({
+            .plotInSurface = {0.0F, 0.0F, static_cast<float>(VIEW_WIDTH), static_cast<float>(VIEW_HEIGHT)},
+            .mode = plugin_shared::ParticleRenderMode::particles,
+            .fadeSeconds = 1.0 / REFRESH_RATE,
+            .persistenceSeconds = DEFAULT_PERSISTENCE_SECONDS,
+        });
         worker.wake();
     }
 
 private:
-    juce::OpenGLContext context;
-    plugin_shared::ParticleRenderer renderer;
+    plugin_shared::ParticleQueue queue;
     SpectrogramWorker worker;
 };
 

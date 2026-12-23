@@ -18,9 +18,10 @@
 #include "plugin-shared/ui/CorrelationMeter.h"
 #include "plugin-shared/ui/DesktopOverlay.h"
 #include "plugin-shared/ui/EditorScale.h"
-#include "plugin-shared/ui/gl/ParticleRenderer.h"
 #include "plugin-shared/ui/HistoryAttachments.h"
 #include "plugin-shared/ui/MeterRange.h"
+#include "plugin-shared/ui/particles/ParticleLook.h"
+#include "plugin-shared/ui/particles/ParticleRenderer.h"
 #include "plugin-shared/ui/PluginLookAndFeel.h"
 #include "plugin-shared/ui/ProcessingToolbar.h"
 #include "plugin-shared/ui/Theme.h"
@@ -67,7 +68,7 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     imageControlProcessor(owner),
     processingToolbar(owner),
     spectrogram(owner.getParameters(), owner.getEditorState(), owner.getHistory()),
-    spectrogramWorker(owner.getAnalyzerFifo(), spectrogramRenderer),
+    spectrogramWorker(owner.getAnalyzerFifo(), spectrogramRenderer.getQueue()),
     layoutGeneration(owner.getHistory().generation()),
     tooltips(content, plugin_shared::OVERLAY_PLACEMENT),
     contextMenus(
@@ -276,26 +277,19 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     applyViewSettings();
     spectrogramWorker.start();
 
-    // OpenGL 4.1 core is the newest macOS offers, and the shaders need 3.3.
     // The frames follow the editor's VBlank callback instead of a free-running render loop.
-    // The context paints the components it is attached to, and JUCE's native renderer paints the rest.
-    openGLContext.setPreferredVersion({4, 1});
-    openGLContext.setPreferredProfile(juce::OpenGLProfile::core);
-    openGLContext.setRenderer(&spectrogramRenderer);
-    openGLContext.setComponentPaintingEnabled(true);
-    openGLContext.setContinuousRepainting(false);
-    if constexpr (plugin_shared::OPENGL_SURFACE == plugin_shared::OpenGLSurface::spectrogram) {
-        openGLContext.attachTo(spectrogram);
-    } else {
-        openGLContext.attachTo(*this);
-    }
+    spectrogramRenderer.attachTo(
+        plugin_shared::OPENGL_SURFACE == plugin_shared::OpenGLSurface::spectrogram
+            ? static_cast<juce::Component&>(spectrogram)
+            : *this
+    );
     setKeyboardRouting(true);
     themePreference->addListener(*this);
     themePreference->refresh();
 }
 
-/// Stops the analysis worker, detaches the OpenGL context,
-/// which stops the render thread and releases the GL resources,
+/// Stops the analysis worker, detaches the particle renderer,
+/// which stops the render thread and releases the graphics resources,
 /// then detaches the controls and the look and feel before the components go away.
 ImageControlEditor::~ImageControlEditor()
 {
@@ -308,7 +302,7 @@ ImageControlEditor::~ImageControlEditor()
     imageControlProcessor.setPeakMeteringEnabled(false);
     outputSlider.endDrag();
     spectrogramWorker.stop();
-    openGLContext.detach();
+    spectrogramRenderer.detach();
     if (renderBenchmark != nullptr) {
         const bool reportWritten = renderBenchmark->flush();
         juce::ignoreUnused(reportWritten);
@@ -740,7 +734,7 @@ void ImageControlEditor::setAnalyzeOutput(const bool output)
 /// Runs on every display refresh:
 /// applies the settings, wakes the analysis worker to turn the audio queued since the last refresh into particles,
 /// advances the overlays by the time that passed, hands the fade and the plot to the renderer,
-/// and asks the OpenGL context for a frame.
+/// and asks the particle renderer for a frame.
 /// When the editor is not showing or the spectrogram is hidden, bypassed, or unavailable,
 /// the worker keeps discarding queued audio without FFT work.
 /// Also follows the crossovers.
@@ -785,7 +779,13 @@ void ImageControlEditor::refreshDisplay(const double timestamp)
     const float sizeScale = plugin_shared::OPENGL_SURFACE == plugin_shared::OpenGLSurface::spectrogram
         ? 1.0F
         : static_cast<float>(plugin_shared::editorScaleFactor(scalePercent));
-    spectrogramRenderer.submitFrame(step, analysisSettings.persistenceSeconds, plotInSurface, mode, sizeScale);
+    spectrogramRenderer.submitFrame({
+        .plotInSurface = plotInSurface,
+        .mode = mode,
+        .fadeSeconds = step,
+        .persistenceSeconds = analysisSettings.persistenceSeconds,
+        .sizeScale = sizeScale,
+    });
     const bool modeChanged = lastSubmittedRenderMode != mode;
     lastSubmittedRenderMode = mode;
     // A renderer whose targets failed at one plot size retries at another, so a changed plot repaints once.
@@ -794,7 +794,7 @@ void ImageControlEditor::refreshDisplay(const double timestamp)
     const bool animatingSpectrogram = isShowing() && !spectrogramRenderer.isUnavailable()
         && (mode == plugin_shared::ParticleRenderMode::particles || mode == plugin_shared::ParticleRenderMode::solid);
     if (animatingSpectrogram || modeChanged || plotChanged || renderBenchmark != nullptr) {
-        openGLContext.triggerRepaint();
+        spectrogramRenderer.requestFrame();
     }
 
     const Crossovers crossovers = imageControlProcessor.getCrossovers();

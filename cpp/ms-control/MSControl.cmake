@@ -1,7 +1,7 @@
 # MS Control
 # A zero-latency Mid/Side companion to ImageControl for single tracks, as a VST3 and, on macOS, an Audio Unit.
 # CMakeLists.txt includes this file after the ImageControl plugin, so it reuses the shared plugin options,
-# the plugin formats, the warnings, the fonts, the shaders, and the shared sources.
+# the plugin formats, the warnings, the fonts, the particle backend, and the shared sources.
 
 # MS Control releases on its own version, independent of ImageControl's project version.
 set(MS_CONTROL_VERSION 1.0.0)
@@ -28,7 +28,7 @@ juce_add_plugin(
 
 set(MS_CONTROL_SOURCES
     ${PLUGIN_SHARED_SOURCES}
-    ${PLUGIN_SHARED_GL_SOURCES}
+    ${PLUGIN_PARTICLE_SOURCES}
     "${MS_CONTROL_DIR}/src/dsp/LinearPhaseStrip.cpp"
     "${MS_CONTROL_DIR}/src/dsp/LinearPhaseStrip.h"
     "${MS_CONTROL_DIR}/src/dsp/MidSideStrip.cpp"
@@ -82,6 +82,7 @@ target_include_directories(MSControl PUBLIC "${MS_CONTROL_DIR}/src" "${CPP_ROOT}
 target_compile_definitions(
     MSControl
     PUBLIC
+        ${PLUGIN_PARTICLE_DEFINITIONS}
         JUCE_DISABLE_JUCE_VERSION_PRINTING=1
         JUCE_USE_CURL=0
         JUCE_VST3_CAN_REPLACE_VST2=0
@@ -105,8 +106,7 @@ target_link_libraries(
         juce::juce_audio_processors
         juce::juce_audio_utils
         juce::juce_dsp
-        juce::juce_opengl
-        PluginShaders
+        ${PLUGIN_PARTICLE_LIBRARIES}
         PluginFonts
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags
 )

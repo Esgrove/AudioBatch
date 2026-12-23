@@ -1,20 +1,23 @@
-/// Implements ParticleRenderer: the shaders, the float render targets and the glow chain,
-/// the hand-off of particles from their producer, and the passes of one frame:
-/// fade, particles, glow, and the tone-mapped composite into the plot.
+/// Implements OpenGLParticleRenderer: the shaders, the float render targets and the glow chain,
+/// and the passes of one frame: fade, particles, glow, and the tone-mapped composite into the plot.
 /// The particles add up in linear light, and the composite encodes the result as sRGB for the display.
 
-#include "plugin-shared/ui/gl/ParticleRenderer.h"
+#include "plugin-shared/ui/gl/OpenGLParticleRenderer.h"
 
-#include "plugin-shared/ParameterSupport.h"
+#include "plugin-shared/ui/gl/OpenGLParticleTargets.h"
 #include "plugin-shared/ui/gl/Particle.h"
-#include "plugin-shared/ui/gl/ParticleRendererTargets.h"
+#include "plugin-shared/ui/particles/ParticleLook.h"
+#include "plugin-shared/ui/particles/ParticlePresenter.h"
+#include "plugin-shared/ui/particles/ParticleQueue.h"
 #include "plugin-shared/ui/Theme.h"
 #include "PluginShadersData.h"
 #ifdef IMAGE_CONTROL_RENDER_BENCHMARK
+#include "plugin-shared/ui/particles/ParticleBenchmark.h"
 #include <type_traits>
 
 #include <iterator>
 #include <string>
+#include <utility>
 #endif
 
 #include <algorithm>
@@ -25,64 +28,17 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <mutex>
 #include <optional>
-#include <span>
-#include <utility>
 #include <vector>
 
 namespace esgrove::plugin_shared
 {
 namespace
 {
-/// Sharp core of the loudest particles, in logical pixels, so dots look the same size on every display scale.
-/// Quieter particles are smaller, down to the smallest size their producer gives them.
-constexpr float CORE_SIGMA_PIXELS {1.3F};
-/// Widest horizontal spread of a particle, in logical pixels, which bounds the widest low-frequency bins,
-/// so a large window does not smear the bass into wide blurs.
-constexpr float MAX_SIGMA_PIXELS {6.0F};
-/// Spread of the faint halo around the loudest particles, in logical pixels,
-/// so neighbouring dots join softly without losing their sharp cores.
-constexpr float HALO_SIGMA_PIXELS {4.0F};
-/// Spread of the haze of content below the display range, in logical pixels,
-/// wide and coreless so faint content shows as a dim cloud rather than as dots.
-constexpr float HAZE_SIGMA_PIXELS {3.5F};
-/// How many spreads a sprite reaches before it is cut off.
-constexpr float SPRITE_REACH_SIGMAS {3.0F};
-/// Exposed energy where the brightest colours start to lighten towards white.
-constexpr float HIGHLIGHT_START {2.0F};
-/// Exposed energy where the lightening towards white is complete.
-constexpr float HIGHLIGHT_END {8.0F};
-/// Spread of the tent filter of the glow upsampling, in source texels.
-constexpr float UPSAMPLE_RADIUS {1.0F};
-/// Longest pending fade, in seconds. A longer fade leaves nothing visible anyway.
-constexpr double MAX_PENDING_FADE_SECONDS {10.0};
 /// Floats per particle instance, matching Particle.
 constexpr int PARTICLE_FLOATS {9};
 /// Vertex attribute location of the particle haze share in the particle vertex shader.
 constexpr GLuint HAZE_ATTRIBUTE {5};
-/// Glow chain level the solid mode draws its layers from: a quarter of the plot size,
-/// smooth enough for calm outlines while still following the shapes of the particles.
-/// The field copies the level before the upsampling adds the smaller levels into it,
-/// since their wide blurs would spread a narrow mono line into wide layers.
-constexpr std::size_t SOLID_FIELD_LEVEL {1};
-/// Scale from the glow chain level to the exposed density of the solid layers.
-/// The blur spreads the particles' energy, so the field needs more gain than the sharp picture.
-constexpr float SOLID_FIELD_GAIN {1.5F};
-/// Opacity of each solid layer, from the outermost to the innermost,
-/// so weak content draws faint shapes and strong content dense stacked solids.
-constexpr std::array<float, PARTICLE_SOLID_LAYER_COUNT> SOLID_LAYER_ALPHAS {0.16F, 0.26F, 0.38F, 0.52F};
-/// Brightness of the outline of each solid layer, from the outermost to the innermost.
-constexpr std::array<float, PARTICLE_SOLID_LAYER_COUNT> SOLID_OUTLINE_STRENGTHS {0.25F, 0.4F, 0.6F, 0.85F};
-/// Width of the solid layer outlines, in logical pixels.
-constexpr float SOLID_OUTLINE_PIXELS {1.25F};
-/// Tone-mapped brightness of the sharp particles where they start and finish showing over the solid layers,
-/// so only the strongest content draws as bright traces on top.
-constexpr float SOLID_HIGHLIGHT_START {0.35F};
-/// Tone-mapped brightness of the sharp particles where they show fully over the solid layers.
-constexpr float SOLID_HIGHLIGHT_END {0.75F};
-/// Strength of the glow in the solid mode relative to the particle mode.
-constexpr float SOLID_GLOW_SHARE {0.5F};
 #if defined(JUCE_DEBUG) || defined(IMAGE_CONTROL_RENDER_BENCHMARK)
 /// Nanoseconds in a millisecond, for the GPU timer.
 constexpr double NANOSECONDS_PER_MILLISECOND {1.0e6};
@@ -194,92 +150,34 @@ ParticleCompositeUniforms::ParticleCompositeUniforms(const juce::OpenGLShaderPro
 {}
 
 /// Creates the renderer for a context with a plugin's look. The GL resources are created when the context starts.
-ParticleRenderer::ParticleRenderer(juce::OpenGLContext& context, const ParticleRendererStyle& style) :
+OpenGLParticleRenderer::OpenGLParticleRenderer(
+    juce::OpenGLContext& context,
+    ParticleQueue& particleQueue,
+    ParticleStatus& particleStatus,
+    const ParticleRendererStyle& style
+) :
     openGLContext(context),
+    queue(particleQueue),
+    status(particleStatus),
     rendererStyle(style)
 {}
 
 /// The context is detached before the renderer goes away, which already released the GL resources.
-ParticleRenderer::~ParticleRenderer() = default;
-
-/// Returns the GPU time of a recent frame in milliseconds, when it is measured.
-std::optional<double> ParticleRenderer::gpuFrameMilliseconds() const
-{
-    const double milliseconds = gpuMilliseconds.load(std::memory_order_relaxed);
-    return milliseconds < 0.0 ? std::nullopt : std::optional<double>(milliseconds);
-}
-
-/// Returns whether the shaders or framebuffers could not be created, such as without OpenGL 3.3.
-bool ParticleRenderer::isUnavailable() const noexcept
-{
-    return unavailable.load(std::memory_order_relaxed);
-}
-
-/// Returns how many frames have been drawn, for the frame rate readout.
-int ParticleRenderer::renderedFrameCount() const noexcept
-{
-    return renderedFrames.load(std::memory_order_relaxed);
-}
-
-/// Returns how many particles wait for the next frame, for the tests of their producer.
-std::size_t ParticleRenderer::pendingParticleCount()
-{
-    const std::scoped_lock lock(pendingMutex);
-    return pending.particles.size();
-}
-
-/// Hands the time that passed, the persistence, the plot's place in the component the context is attached to,
-/// what to draw, and the factor of the drawn sizes beyond the rendering scale to the OpenGL thread.
-/// Called on the message thread once per display refresh.
-/// Fade times add up until the next frame takes them.
-void ParticleRenderer::submitFrame(
-    const double fadeSeconds,
-    const double persistenceSeconds,
-    const juce::Rectangle<float> plotInSurface,
-    const ParticleRenderMode mode,
-    const float sizeScale
-)
-{
-    const std::scoped_lock lock(pendingMutex);
-    pending.fadeSeconds = std::min(pending.fadeSeconds + fadeSeconds, MAX_PENDING_FADE_SECONDS);
-    pending.persistenceSeconds = std::clamp(persistenceSeconds, MIN_PERSISTENCE_SECONDS, MAX_PERSISTENCE_SECONDS);
-    pending.plotInSurface = plotInSurface;
-    pending.mode = mode;
-    pending.sizeScale = std::isfinite(sizeScale) && sizeScale > 0.0F ? sizeScale : 1.0F;
-}
-
-/// Hands new particles to the OpenGL thread. Called on the producer's thread, such as an analysis worker.
-/// Particles add up until the next frame takes them, and clearing first drops the picture
-/// and the particles that were still waiting, which belong to what came before the clear.
-/// Overflow drops the older waiting batches. A single oversized submission retains only its newest capped tail.
-/// The capacity check uses subtraction so even an oversized span cannot overflow the count calculation.
-void ParticleRenderer::submitParticles(const std::span<const Particle> particles, const bool clear)
-{
-    const std::scoped_lock lock(pendingMutex);
-    if (clear) {
-        pending.particles.clear();
-        pending.clear = true;
-    }
-    const auto newest = particles.last(std::min(particles.size(), MAX_PENDING_PARTICLES));
-    if (newest.size() > MAX_PENDING_PARTICLES - pending.particles.size()) {
-        pending.particles.clear();
-    }
-    pending.particles.insert(pending.particles.end(), newest.begin(), newest.end());
-}
+OpenGLParticleRenderer::~OpenGLParticleRenderer() = default;
 
 /// Creates the shaders, the vertex arrays, and the timer queries when the context starts.
 /// The render targets follow the plot size, so the first frame creates them.
-void ParticleRenderer::newOpenGLContextCreated()
+void OpenGLParticleRenderer::newOpenGLContextCreated()
 {
-    gpuMilliseconds = -1.0;
+    status.gpuMilliseconds = -1.0;
     // A context without OpenGL 3.3 marks rendering unavailable before any GL object is created,
     // so audio processing and the controls keep working without the picture.
     if (!supportsParticleRendering(readContextCapabilities(openGLContext))) {
-        unavailable = true;
+        status.unavailable = true;
         return;
     }
     if (!createPrograms()) {
-        unavailable = true;
+        status.unavailable = true;
         releaseResources();
         return;
     }
@@ -332,18 +230,18 @@ void ParticleRenderer::newOpenGLContextCreated()
     juce::gl::glGenQueries(static_cast<GLsizei>(timerQueries.size()), timerQueries.data());
 #endif
     ready = true;
-    unavailable = false;
+    status.unavailable = false;
 }
 
 /// Frees every GL resource while the context is still current.
-void ParticleRenderer::openGLContextClosing()
+void OpenGLParticleRenderer::openGLContextClosing()
 {
     releaseResources();
 }
 
 /// Draws one frame: takes the pending work, fades the picture, adds the new particles, builds the glow,
 /// and composites the picture into the plot. JUCE paints the components the context covers over it afterwards.
-void ParticleRenderer::renderOpenGL()
+void OpenGLParticleRenderer::renderOpenGL()
 {
 #ifdef IMAGE_CONTROL_RENDER_BENCHMARK
 // The helper window drives context lifetime only. Explicit offscreen batches own every measured draw.
@@ -354,28 +252,10 @@ void ParticleRenderer::renderOpenGL()
 
 /// Runs the production passes on the current GL thread, returning true only after a composite was encoded.
 /// An explicit physical plot is used only by the offscreen benchmark, independent of native window geometry.
-bool ParticleRenderer::renderFrame(const float scale, const std::optional<juce::Rectangle<int>> physicalPlot)
+bool OpenGLParticleRenderer::renderFrame(const float scale, const std::optional<juce::Rectangle<int>> physicalPlot)
 {
-    ParticlePendingWork work;
-    juce::Rectangle<int> plot;
-    bool canRender = false;
-    {
-        const std::scoped_lock lock(pendingMutex);
-        work.fadeSeconds = std::exchange(pending.fadeSeconds, 0.0);
-        work.persistenceSeconds = pending.persistenceSeconds;
-        work.plotInSurface = pending.plotInSurface;
-        work.mode = pending.mode;
-        work.sizeScale = pending.sizeScale;
-        plot = physicalPlot.value_or((work.plotInSurface * scale).getSmallestIntegerContainer());
-        canRender = ready && work.mode != ParticleRenderMode::hidden && !plot.isEmpty();
-        drawing.clear();
-        if (canRender) {
-            std::swap(drawing, pending.particles);
-            work.clear = std::exchange(pending.clear, false);
-        } else {
-            pending.particles.clear();
-        }
-    }
+    const bool canRender = queue.take(work, ready);
+    const auto plot = physicalPlot.value_or((work.frame.plotInSurface * scale).getSmallestIntegerContainer());
 
     const auto background = juce::Colour(activePalette().panel);
     juce::gl::glDisable(juce::gl::GL_SCISSOR_TEST);
@@ -397,12 +277,12 @@ bool ParticleRenderer::renderFrame(const float scale, const std::optional<juce::
         // The programs and buffers stay, so another size can render without a new context.
         releaseTargets();
         failedTargetSize = targetSize;
-        unavailable = true;
+        status.unavailable = true;
         return false;
     }
     if (failedTargetSize.has_value()) {
         failedTargetSize.reset();
-        unavailable = false;
+        status.unavailable = false;
     }
 
     measureGpuTimeBegin();
@@ -411,12 +291,12 @@ bool ParticleRenderer::renderFrame(const float scale, const std::optional<juce::
         juce::gl::glClearColor(0.0F, 0.0F, 0.0F, 0.0F);
         juce::gl::glClear(juce::gl::GL_COLOR_BUFFER_BIT);
     }
-    const bool solid = work.mode == ParticleRenderMode::solid;
-    const bool drawingParticles = work.mode == ParticleRenderMode::particles || solid;
-    const float sizeScale = scale * work.sizeScale;
+    const bool solid = work.frame.mode == ParticleRenderMode::solid;
+    const bool drawingParticles = work.frame.mode == ParticleRenderMode::particles || solid;
+    const float sizeScale = scale * work.frame.sizeScale;
     juce::gl::glEnable(juce::gl::GL_BLEND);
     if (drawingParticles) {
-        fade(work.fadeSeconds, work.persistenceSeconds);
+        fade(work.frame.fadeSeconds, work.frame.persistenceSeconds);
         drawParticles(sizeScale);
         drawBloom(solid);
     }
@@ -428,13 +308,13 @@ bool ParticleRenderer::renderFrame(const float scale, const std::optional<juce::
     );
     drawComposite(plotViewport, drawingParticles ? rendererStyle.exposure : 0.0F, solid, sizeScale);
     measureGpuTimeEnd();
-    renderedFrames.fetch_add(1, std::memory_order_relaxed);
+    status.renderedFrames.fetch_add(1, std::memory_order_relaxed);
     return true;
 }
 
 /// Links the shaders and caches their locations, then initializes constants once for this context's programs.
 /// Returns false when a shader fails. No cached uniform survives a context's resource teardown.
-bool ParticleRenderer::createPrograms()
+bool OpenGLParticleRenderer::createPrograms()
 {
     const auto screenVertex
         = juce::String::fromUTF8(PluginShadersData::screen_vert, PluginShadersData::screen_vertSize);
@@ -475,29 +355,35 @@ bool ParticleRenderer::createPrograms()
     compositeUniforms = std::make_unique<ParticleCompositeUniforms>(*compositeProgram);
 
     particleProgram->use();
-    particleUniforms->reach.set(SPRITE_REACH_SIGMAS);
+    particleUniforms->reach.set(PARTICLE_SPRITE_REACH_SIGMAS);
     particleUniforms->haloWeight.set(rendererStyle.haloWeight);
     downsampleProgram->use();
     downsampleUniforms->source.set(0);
     upsampleProgram->use();
     upsampleUniforms->source.set(0);
-    upsampleUniforms->radius.set(UPSAMPLE_RADIUS);
+    upsampleUniforms->radius.set(PARTICLE_UPSAMPLE_RADIUS);
 
     compositeProgram->use();
     compositeUniforms->accumulation.set(0);
     compositeUniforms->bloom.set(1);
     compositeUniforms->field.set(2);
-    compositeUniforms->fieldGain.set(SOLID_FIELD_GAIN);
-    compositeUniforms->highlight.set(HIGHLIGHT_START, HIGHLIGHT_END, rendererStyle.highlightMix);
+    compositeUniforms->fieldGain.set(PARTICLE_SOLID_FIELD_GAIN);
+    compositeUniforms->highlight.set(PARTICLE_HIGHLIGHT_START, PARTICLE_HIGHLIGHT_END, rendererStyle.highlightMix);
     const auto& layerLevels = rendererStyle.solidLayerLevels;
     compositeUniforms->layerLevels.set(layerLevels[0], layerLevels[1], layerLevels[2], layerLevels[3]);
     compositeUniforms->layerAlphas.set(
-        SOLID_LAYER_ALPHAS[0], SOLID_LAYER_ALPHAS[1], SOLID_LAYER_ALPHAS[2], SOLID_LAYER_ALPHAS[3]
+        PARTICLE_SOLID_LAYER_ALPHAS[0],
+        PARTICLE_SOLID_LAYER_ALPHAS[1],
+        PARTICLE_SOLID_LAYER_ALPHAS[2],
+        PARTICLE_SOLID_LAYER_ALPHAS[3]
     );
     compositeUniforms->outlineStrengths.set(
-        SOLID_OUTLINE_STRENGTHS[0], SOLID_OUTLINE_STRENGTHS[1], SOLID_OUTLINE_STRENGTHS[2], SOLID_OUTLINE_STRENGTHS[3]
+        PARTICLE_SOLID_OUTLINE_STRENGTHS[0],
+        PARTICLE_SOLID_OUTLINE_STRENGTHS[1],
+        PARTICLE_SOLID_OUTLINE_STRENGTHS[2],
+        PARTICLE_SOLID_OUTLINE_STRENGTHS[3]
     );
-    compositeUniforms->solidHighlight.set(SOLID_HIGHLIGHT_START, SOLID_HIGHLIGHT_END);
+    compositeUniforms->solidHighlight.set(PARTICLE_SOLID_HIGHLIGHT_START, PARTICLE_SOLID_HIGHLIGHT_END);
     const auto background = juce::Colour(PLOT_BACKGROUND);
     compositeUniforms->background.set(background.getFloatRed(), background.getFloatGreen(), background.getFloatBlue());
     juce::gl::glUseProgram(0);
@@ -507,7 +393,7 @@ bool ParticleRenderer::createPrograms()
 /// Sizes the accumulation target to the plot in physical pixels and the glow chain to fractions of it.
 /// The accumulated picture is scaled into the new size, so resizing the window keeps what is shown.
 /// Returns false when a framebuffer cannot be created.
-bool ParticleRenderer::resizeTargets(const int width, const int height)
+bool OpenGLParticleRenderer::resizeTargets(const int width, const int height)
 {
     if (accumulation.width == width && accumulation.height == height) {
         return true;
@@ -545,7 +431,7 @@ bool ParticleRenderer::resizeTargets(const int width, const int height)
             return false;
         }
     }
-    const auto& fieldLevel = bloomLevels.at(SOLID_FIELD_LEVEL);
+    const auto& fieldLevel = bloomLevels.at(PARTICLE_SOLID_FIELD_LEVEL);
     return createRenderTarget(
         solidField, fieldLevel.width, fieldLevel.height, static_cast<GLint>(juce::gl::GL_RGBA16F)
     );
@@ -555,7 +441,7 @@ bool ParticleRenderer::resizeTargets(const int width, const int height)
 /// so the first level holds a wide, smooth blur of the particles.
 /// When solid, it copies the field level into the solid field between the two,
 /// so the layers have only that level's own blur.
-void ParticleRenderer::drawBloom(const bool solid)
+void OpenGLParticleRenderer::drawBloom(const bool solid)
 {
     juce::gl::glBindVertexArray(screenVertexArray);
     juce::gl::glDisable(juce::gl::GL_BLEND);
@@ -571,7 +457,7 @@ void ParticleRenderer::drawBloom(const bool solid)
         source = &level;
     }
     if (solid) {
-        const auto& fieldLevel = bloomLevels.at(SOLID_FIELD_LEVEL);
+        const auto& fieldLevel = bloomLevels.at(PARTICLE_SOLID_FIELD_LEVEL);
         juce::gl::glBindFramebuffer(juce::gl::GL_READ_FRAMEBUFFER, fieldLevel.framebuffer);
         juce::gl::glBindFramebuffer(juce::gl::GL_DRAW_FRAMEBUFFER, solidField.framebuffer);
         juce::gl::glBlitFramebuffer(
@@ -605,7 +491,7 @@ void ParticleRenderer::drawBloom(const bool solid)
 /// Tone maps the accumulated picture and its glow into the plot, over the plot background,
 /// as particles or, when solid, as stacked layers with outlines under the strongest particles.
 /// An exposure of 0 draws only the background.
-void ParticleRenderer::drawComposite(
+void OpenGLParticleRenderer::drawComposite(
     const juce::Rectangle<int> plotViewport,
     const float exposure,
     const bool solid,
@@ -630,25 +516,25 @@ void ParticleRenderer::drawComposite(
     compositeUniforms->exposure.set(exposure);
     // The glow chain adds up one blurred copy per level, so its strength is shared between them.
     const float glowPerLevel = rendererStyle.glowStrength / static_cast<float>(PARTICLE_BLOOM_LEVEL_COUNT);
-    compositeUniforms->glowStrength.set(solid ? glowPerLevel * SOLID_GLOW_SHARE : glowPerLevel);
+    compositeUniforms->glowStrength.set(solid ? glowPerLevel * PARTICLE_SOLID_GLOW_SHARE : glowPerLevel);
     compositeUniforms->solid.set(solid ? 1.0F : 0.0F);
     compositeUniforms->fieldSize.set(static_cast<float>(field.width), static_cast<float>(field.height));
-    compositeUniforms->outlineWidth.set(SOLID_OUTLINE_PIXELS * scale);
+    compositeUniforms->outlineWidth.set(PARTICLE_SOLID_OUTLINE_PIXELS * scale);
     juce::gl::glDrawArrays(juce::gl::GL_TRIANGLES, 0, 3);
 }
 
 /// Adds this frame's particles to the accumulated picture as sprites with additive blending.
 /// Their sizes are in logical pixels times the display scale, so they look the same on every display.
-void ParticleRenderer::drawParticles(const float scale)
+void OpenGLParticleRenderer::drawParticles(const float scale)
 {
-    if (drawing.empty()) {
+    if (work.particles.empty()) {
         return;
     }
-    const auto bytes = static_cast<GLsizeiptr>(drawing.size() * sizeof(Particle));
+    const auto bytes = static_cast<GLsizeiptr>(work.particles.size() * sizeof(Particle));
     juce::gl::glBindBuffer(juce::gl::GL_ARRAY_BUFFER, instanceBuffer);
     // Orphaning the buffer lets the driver hand out fresh memory instead of waiting for the previous frame.
     juce::gl::glBufferData(juce::gl::GL_ARRAY_BUFFER, bytes, nullptr, juce::gl::GL_STREAM_DRAW);
-    juce::gl::glBufferSubData(juce::gl::GL_ARRAY_BUFFER, 0, bytes, drawing.data());
+    juce::gl::glBufferSubData(juce::gl::GL_ARRAY_BUFFER, 0, bytes, work.particles.data());
     juce::gl::glBindBuffer(juce::gl::GL_ARRAY_BUFFER, 0);
 
     bindRenderTarget(accumulation);
@@ -656,15 +542,15 @@ void ParticleRenderer::drawParticles(const float scale)
     juce::gl::glBindVertexArray(particleVertexArray);
     particleProgram->use();
     particleUniforms->targetSize.set(static_cast<float>(accumulation.width), static_cast<float>(accumulation.height));
-    particleUniforms->coreSigma.set(CORE_SIGMA_PIXELS * scale);
-    particleUniforms->maxSigma.set(MAX_SIGMA_PIXELS * scale);
-    particleUniforms->haloSigma.set(HALO_SIGMA_PIXELS * scale);
-    particleUniforms->hazeSigma.set(HAZE_SIGMA_PIXELS * scale);
-    juce::gl::glDrawArraysInstanced(juce::gl::GL_TRIANGLE_STRIP, 0, 4, static_cast<GLsizei>(drawing.size()));
+    particleUniforms->coreSigma.set(PARTICLE_CORE_SIGMA_PIXELS * scale);
+    particleUniforms->maxSigma.set(PARTICLE_MAX_SIGMA_PIXELS * scale);
+    particleUniforms->haloSigma.set(PARTICLE_HALO_SIGMA_PIXELS * scale);
+    particleUniforms->hazeSigma.set(PARTICLE_HAZE_SIGMA_PIXELS * scale);
+    juce::gl::glDrawArraysInstanced(juce::gl::GL_TRIANGLE_STRIP, 0, 4, static_cast<GLsizei>(work.particles.size()));
 }
 
 /// Fades the accumulated picture by the time that passed, with the persistence as time constant.
-void ParticleRenderer::fade(const double seconds, const double persistenceSeconds)
+void OpenGLParticleRenderer::fade(const double seconds, const double persistenceSeconds)
 {
     if (seconds <= 0.0) {
         return;
@@ -680,7 +566,7 @@ void ParticleRenderer::fade(const double seconds, const double persistenceSecond
 
 /// Starts a delayed GPU query without reusing a query whose result is still pending.
 /// Release builds execute this only in the isolated renderer benchmark with timing explicitly enabled.
-void ParticleRenderer::measureGpuTimeBegin()
+void OpenGLParticleRenderer::measureGpuTimeBegin()
 {
 #if defined(JUCE_DEBUG) || defined(IMAGE_CONTROL_RENDER_BENCHMARK)
 #ifdef IMAGE_CONTROL_RENDER_BENCHMARK
@@ -697,10 +583,10 @@ void ParticleRenderer::measureGpuTimeBegin()
         }
         GLuint64 nanoseconds {0};
         juce::gl::glGetQueryObjectui64v(query, juce::gl::GL_QUERY_RESULT, &nanoseconds);
-        gpuMilliseconds = static_cast<double>(nanoseconds) / NANOSECONDS_PER_MILLISECOND;
+        status.gpuMilliseconds = static_cast<double>(nanoseconds) / NANOSECONDS_PER_MILLISECOND;
 #ifdef IMAGE_CONTROL_RENDER_BENCHMARK
         benchmarkGpuSamples.push_back(
-            {.frameIndex = benchmarkQueryFrames.at(nextTimerQuery), .milliseconds = gpuMilliseconds.load()}
+            {.frameIndex = benchmarkQueryFrames.at(nextTimerQuery), .milliseconds = status.gpuMilliseconds.load()}
         );
 #endif
         pendingTimerQueries.at(nextTimerQuery) = false;
@@ -714,7 +600,7 @@ void ParticleRenderer::measureGpuTimeBegin()
 }
 
 /// Ends only a query that began successfully. Unavailable queries never force a synchronous result read.
-void ParticleRenderer::measureGpuTimeEnd()
+void OpenGLParticleRenderer::measureGpuTimeEnd()
 {
 #if defined(JUCE_DEBUG) || defined(IMAGE_CONTROL_RENDER_BENCHMARK)
     if (timerQueryActive) {
@@ -728,7 +614,7 @@ void ParticleRenderer::measureGpuTimeEnd()
 
 #ifdef IMAGE_CONTROL_RENDER_BENCHMARK
 /// Reads real driver identity on the owning GL thread, never substituting invented adapter information.
-ParticleBenchmarkDevice ParticleRenderer::benchmarkDevice()
+ParticleBenchmarkDevice OpenGLParticleRenderer::benchmarkDevice()
 {
     const auto read = [](const GLenum name) {
         const auto* value = juce::gl::glGetString(name);
@@ -750,7 +636,7 @@ ParticleBenchmarkDevice ParticleRenderer::benchmarkDevice()
 
 /// Allocates an explicit RGBA8 composite target and production intermediate targets before measurement.
 /// Called on the current JUCE GL thread, with no component access or native window-size assumptions.
-bool ParticleRenderer::prepareBenchmark(
+bool OpenGLParticleRenderer::prepareBenchmark(
     const int physicalWidth,
     const int physicalHeight,
     const float scale,
@@ -780,7 +666,7 @@ bool ParticleRenderer::prepareBenchmark(
 }
 
 /// Encodes exactly one production frame into the explicit offscreen target, never swapping the native surface.
-bool ParticleRenderer::drawBenchmarkFrame()
+bool OpenGLParticleRenderer::drawBenchmarkFrame()
 {
     if (!ready || benchmarkOutput.framebuffer == 0) {
         return false;
@@ -797,7 +683,7 @@ bool ParticleRenderer::drawBenchmarkFrame()
 
 /// Waits for one bounded batch fence, not individual frames, and drains only available elapsed-time queries.
 /// Throughput includes this completion wait. A failed or timed-out fence fails the benchmark.
-bool ParticleRenderer::finishBenchmarkBatch()
+bool OpenGLParticleRenderer::finishBenchmarkBatch()
 {
     const auto releaseFence = [](GLsync sync) { juce::gl::glDeleteSync(sync); };
     const std::unique_ptr<std::remove_pointer_t<GLsync>, decltype(releaseFence)> fence(
@@ -811,12 +697,12 @@ bool ParticleRenderer::finishBenchmarkBatch()
     bool completed = false;
     juce::gl::glFlush();
     for (int attempt = 0; attempt < maximumWaits; ++attempt) {
-        const auto status = juce::gl::glClientWaitSync(fence.get(), 0, waitNanoseconds);
-        if (status == juce::gl::GL_ALREADY_SIGNALED || status == juce::gl::GL_CONDITION_SATISFIED) {
+        const auto fenceStatus = juce::gl::glClientWaitSync(fence.get(), 0, waitNanoseconds);
+        if (fenceStatus == juce::gl::GL_ALREADY_SIGNALED || fenceStatus == juce::gl::GL_CONDITION_SATISFIED) {
             completed = true;
             break;
         }
-        if (status == juce::gl::GL_WAIT_FAILED) {
+        if (fenceStatus == juce::gl::GL_WAIT_FAILED) {
             break;
         }
     }
@@ -843,7 +729,7 @@ bool ParticleRenderer::finishBenchmarkBatch()
 }
 
 /// Transfers resolved samples to the harness outside the per-frame CPU timing interval, on the GL thread.
-std::vector<ParticleBenchmarkGpuSample> ParticleRenderer::takeBenchmarkGpuSamples()
+std::vector<ParticleBenchmarkGpuSample> OpenGLParticleRenderer::takeBenchmarkGpuSamples()
 {
     auto samples = std::move(benchmarkGpuSamples);
     benchmarkGpuSamples.clear();
@@ -854,7 +740,7 @@ std::vector<ParticleBenchmarkGpuSample> ParticleRenderer::takeBenchmarkGpuSample
 
 /// Frees cached uniforms before their programs, then buffers, vertex arrays, render targets and timer queries.
 /// Only called on the OpenGL thread with the owning context current. Invalidates the reported GPU time as well.
-void ParticleRenderer::releaseResources()
+void OpenGLParticleRenderer::releaseResources()
 {
     particleUniforms.reset();
     downsampleUniforms.reset();
@@ -894,13 +780,13 @@ void ParticleRenderer::releaseResources()
     timerQueryActive = false;
 #endif
     failedTargetSize.reset();
-    gpuMilliseconds = -1.0;
+    status.gpuMilliseconds = -1.0;
     ready = false;
 }
 
 /// Frees the accumulation target, the glow chain, and the solid field on the GL thread with the context current.
 /// The next frame creates them again at the plot size.
-void ParticleRenderer::releaseTargets()
+void OpenGLParticleRenderer::releaseTargets()
 {
     releaseRenderTarget(accumulation);
     for (auto& level : bloomLevels) {

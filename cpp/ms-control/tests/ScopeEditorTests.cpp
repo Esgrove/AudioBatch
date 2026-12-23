@@ -13,8 +13,8 @@
 #include "plugin-shared/tests/DesktopTestSupport.h"
 #include "plugin-shared/ui/ContextMenu.h"
 #include "plugin-shared/ui/gl/Particle.h"
-#include "plugin-shared/ui/gl/ParticleRenderer.h"
 #include "plugin-shared/ui/HistorySeries.h"
+#include "plugin-shared/ui/particles/ParticleRenderer.h"
 #include "plugin-shared/ui/PluginLookAndFeel.h"
 #include "plugin-shared/ui/RadioChoice.h"
 #include "plugin-shared/ui/SettingsChoices.h"
@@ -49,7 +49,7 @@ struct ParticleRendererTestAccess {
     /// Sets the state that the render thread otherwise publishes.
     static void setUnavailable(ParticleRenderer& renderer, const bool unavailable)
     {
-        renderer.unavailable = unavailable;
+        renderer.status.unavailable = unavailable;
     }
 };
 }  // namespace esgrove::plugin_shared::test

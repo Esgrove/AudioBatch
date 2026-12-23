@@ -97,7 +97,8 @@ Read the architecture section of the area you change before changing DSP, state,
   the context menu router and item builders in `ContextMenu.*`,
   the context menu sections of the sliders, parameter buttons, and meters in `ContextMenuSections.*`,
   the dark and light themes, and the theme preference that every editor of both plugins shares.
-  `plugin-shared/ui/gl/` holds the particle renderer with its render targets and shaders,
+  `plugin-shared/ui/particles/` holds the particle renderer, its look, and its queue, which know no graphics API,
+  and `plugin-shared/ui/gl/` its OpenGL backend with the render targets and shaders,
   and the particle type and colours, which need no OpenGL.
   A plugin's `SoundSchema` gives the shared state code its identity, its sound state version,
   the parameters later versions add, an optional migration of older sounds whose values changed their meaning,
@@ -112,7 +113,7 @@ Read the architecture section of the area you change before changing DSP, state,
   `ms-control/src/scope/` holds the stereo scope's choices,
   its sample projections, colours, gain, and particles, its Mid/Side history, and its position histogram,
   which `ScopeAnalysis.*` runs for the shown displays, all without components or OpenGL.
-  `ScopeEngine.*` there owns the OpenGL context and the renderer while the scope is open,
+  `ScopeEngine.*` there owns the particle renderer while the scope is open,
   `ScopePlot.*` paints the guides, labels, history, and histogram, `ScopeView.*` is the card with its title row,
   `ScopeChoices.*` describes the scope settings, and `ScopeSettingsSection.*` is their section of Settings.
   `MSControlEditorLayout.cpp` lays the editor out in cards and places the open scope beside or below them,
@@ -133,11 +134,12 @@ Read the architecture section of the area you change before changing DSP, state,
   so the plugins target the same CPUs and optimizations as AudioBatch.
 
 Every source is listed explicitly:
-`PLUGIN_SHARED_SOURCES`, `PLUGIN_SHARED_GL_SOURCES`, `IMAGE_CONTROL_SOURCES`,
+`PLUGIN_SHARED_SOURCES`, `IMAGE_CONTROL_SOURCES`,
 and `IMAGE_CONTROL_TEST_SOURCES` in `image-control/CMakeLists.txt`,
+`PLUGIN_PARTICLE_SOURCES` in `plugin-shared/ParticleBackend.cmake`,
 and `MS_CONTROL_SOURCES` and `MS_CONTROL_TEST_SOURCES` in the MS Control CMake files.
 Add a new file to the matching list.
-Shared code that needs `juce_opengl` goes in `PLUGIN_SHARED_GL_SOURCES`,
+Shared code that needs a graphics API goes in `PLUGIN_PARTICLE_SOURCES`,
 which both plugins and `ImageControlRenderBenchmark` compile.
 Include a plugin's headers by their path relative to its `src/` directory, such as `#include "dsp/MultibandImager.h"`,
 shared headers by their path relative to `cpp/`, such as `#include "plugin-shared/ui/ControlSlider.h"`,
@@ -259,7 +261,7 @@ Shared code must keep both plugins' contracts, so test a shared change against b
   instead of SFINAE or `std::enable_if`.
 - Keep the DSP independent of components and OpenGL,
   `SpatialAnalyzer` independent of the editor and the renderer,
-  and OpenGL drawing code in the `ParticleRenderer` files in `plugin-shared/ui/gl/` only.
+  and drawing code of a graphics API in the backends of `ParticleRenderer` only.
 - Keep GLSL programs in `plugin-shared/ui/gl/shaders/` as `.vert` and `.frag` files,
   embedded by `PluginShaders` at build time.
   Keep Rust WGSL in its own `.wgsl` file and load it with `include_str!`.
@@ -331,7 +333,7 @@ Shared code must keep both plugins' contracts, so test a shared change against b
 - Plugin code in `image-control/src/`, `ms-control/src/`, and `plugin-shared/` never prints to stdout or stderr.
   It runs inside hosts without a console, and output from the audio thread would break the real-time contract.
   `DBG` is acceptable only for debug-build diagnostics off the audio thread,
-  such as the shader link failure in `ParticleRenderer.cpp`, because Release builds compile it out.
+  such as the shader link failure in `OpenGLParticleRenderer.cpp`, because Release builds compile it out.
 - The console tools print with `fmt::print`, to `stdout` or `stderr`, with literal format strings.
   Avoid `fmt::println`, because it triggers MSVC warning C4702 inside fmt with warnings as errors.
 - Every source builds with the strict warning set in `CMakeLists.txt` and warnings as errors,

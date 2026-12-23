@@ -33,7 +33,7 @@ struct MeterDisplayTestAccess {
     /// Detaches graphics and VBlank, so the test drives every refresh itself.
     void disableDisplayCallbacks()
     {
-        editor.openGLContext.detach();
+        editor.spectrogramRenderer.detach();
         editor.vblankAttachment = juce::VBlankAttachment {};
     }
 

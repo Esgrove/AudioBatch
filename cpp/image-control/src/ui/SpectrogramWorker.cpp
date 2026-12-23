@@ -5,7 +5,7 @@
 
 #include "plugin-shared/analysis/SpatialAnalyzer.h"
 #include "plugin-shared/analysis/StereoSampleFifo.h"
-#include "plugin-shared/ui/gl/ParticleRenderer.h"
+#include "plugin-shared/ui/particles/ParticleQueue.h"
 #include "ui/PositionProfile.h"
 #include "ui/SpectrogramParticles.h"
 
@@ -31,10 +31,10 @@ constexpr std::chrono::milliseconds HOST_STALL_TIME {250};
 }  // namespace
 
 /// Creates the worker for the processor's analyzer ring and the renderer. The thread starts with start.
-SpectrogramWorker::SpectrogramWorker(plugin_shared::StereoSampleFifo& fifo, plugin_shared::ParticleRenderer& renderer) :
+SpectrogramWorker::SpectrogramWorker(plugin_shared::StereoSampleFifo& fifo, plugin_shared::ParticleQueue& queue) :
     juce::Thread("ImageControl spectrogram analysis"),
     analyzerFifo(fifo),
-    spectrogramRenderer(renderer),
+    particleQueue(queue),
     leftScratch(DRAIN_CHUNK, 0.0F),
     rightScratch(DRAIN_CHUNK, 0.0F),
     epochScratch(DRAIN_CHUNK, 0)
@@ -212,14 +212,14 @@ void SpectrogramWorker::processQueuedAudio()
         particleBuilder.clear();
         particleBuilder.resetLevel();
         clearPositionProfile();
-        spectrogramRenderer.submitParticles({}, true);
+        particleQueue.submitParticles({}, true);
         return;
     }
     if (profiling) {
         publishPositionProfile(drained);
     }
     if (clear || !particleBuilder.particles().empty()) {
-        spectrogramRenderer.submitParticles(particleBuilder.particles(), clear);
+        particleQueue.submitParticles(particleBuilder.particles(), clear);
     }
 }
 

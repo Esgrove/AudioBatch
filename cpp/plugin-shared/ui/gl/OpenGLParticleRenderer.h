@@ -1,45 +1,25 @@
-/// Declares ParticleRenderer, which draws a fading, glowing picture of particles on the GPU with OpenGL,
-/// and ParticleRendererStyle, what a plugin chooses about its look.
-/// A producer submits the particles on its own thread, the editor sets the fade
-/// and the plot on the message thread, and the renderer draws on JUCE's OpenGL thread,
-/// under the editor's components, which JUCE paints over the GL picture.
-/// Only the renderer and its render targets know OpenGL,
-/// so another GPU backend can replace them without touching a view or a producer.
+/// Declares OpenGLParticleRenderer, which draws the passes of the particle picture with OpenGL.
+/// It draws on JUCE's OpenGL thread, under the components of the surface, which JUCE paints over the GL picture.
 
 #pragma once
 
-#include "plugin-shared/ParameterSupport.h"
-#include "plugin-shared/ui/gl/Particle.h"
-#include "plugin-shared/ui/gl/ParticleRendererTargets.h"
-#include "plugin-shared/ui/PluginLookAndFeel.h"
+#include "plugin-shared/ui/gl/OpenGLParticleTargets.h"
+#include "plugin-shared/ui/particles/ParticleBenchmark.h"
+#include "plugin-shared/ui/particles/ParticleLook.h"
+#include "plugin-shared/ui/particles/ParticlePresenter.h"
+#include "plugin-shared/ui/particles/ParticleQueue.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <juce_opengl/juce_opengl.h>
 
 #include <array>
-#include <atomic>
 #include <cstddef>
-#include <cstdint>
 #include <memory>
-#include <mutex>
 #include <optional>
-#include <span>
 #include <vector>
 
 namespace esgrove::plugin_shared
 {
-namespace test
-{
-struct ParticleRendererTestAccess;
-}
-
-/// Number of translucent layers the solid mode stacks.
-constexpr std::size_t PARTICLE_SOLID_LAYER_COUNT {4};
-/// Number of downsampled textures in the glow chain.
-constexpr std::size_t PARTICLE_BLOOM_LEVEL_COUNT {5};
-/// Most particles kept waiting for the OpenGL thread.
-/// Overflow drops the waiting batches, and an oversized batch retains only its newest particles.
-constexpr std::size_t MAX_PENDING_PARTICLES {1'000'000};
 #if defined(JUCE_DEBUG) || defined(IMAGE_CONTROL_RENDER_BENCHMARK)
 /// Delayed query storage. The benchmark holds a bounded batch while the editor retains its short debug ring.
 #ifdef IMAGE_CONTROL_RENDER_BENCHMARK
@@ -137,36 +117,6 @@ struct ParticleCompositeUniforms {
     juce::OpenGLShaderProgram::Uniform outlineStrengths;
 };
 
-/// What a plugin chooses about the renderer's look, fixed for the renderer's lifetime.
-struct ParticleRendererStyle {
-    /// Tone-mapped density from 0 to 1 at which each solid layer starts, from the outermost to the innermost.
-    std::array<float, PARTICLE_SOLID_LAYER_COUNT> solidLayerLevels {0.06F, 0.18F, 0.38F, 0.62F};
-    /// Scale from the accumulated particle energy to the tone curve.
-    float exposure {1.2F};
-    /// Strength of the glow around dense content relative to the sharp particles.
-    float glowStrength {0.8F};
-    /// Brightness of the halo of the most emphasised particles relative to the core.
-    /// The halo scales with the particle's emphasis, so faint particles draw only their cores.
-    float haloWeight {0.2F};
-    /// Share of white mixed into the brightest colours, so dense clusters get white-hot cores.
-    /// Single dots stay coloured.
-    float highlightMix {0.6F};
-    /// Corner radius of the plot in logical pixels.
-    float plotCornerRadius {corner_radius::PLOT};
-};
-
-/// What the renderer draws in the plot.
-enum class ParticleRenderMode : std::uint8_t {
-    /// The particles over the plot background.
-    particles,
-    /// The particles as stacked translucent layers with outlines, with the strongest content as bright traces on top.
-    solid,
-    /// Only the plot background, while rendering is bypassed.
-    background,
-    /// Nothing, while the plot is hidden.
-    hidden,
-};
-
 /// What a newly created OpenGL context offers, read on the GL thread before any renderer resource is created.
 struct ParticleContextCapabilities {
     /// Whether the context is desktop OpenGL rather than OpenGL ES.
@@ -181,84 +131,28 @@ struct ParticleContextCapabilities {
     bool requiredFunctionsLoaded {false};
 };
 
-/// The work submitted since the last frame, guarded by the renderer's pending-work mutex.
-struct ParticlePendingWork {
-    /// Plot rectangle in logical coordinates of the component the context is attached to.
-    juce::Rectangle<float> plotInSurface;
-    /// Particle or background rendering selected by the editor.
-    ParticleRenderMode mode {ParticleRenderMode::hidden};
-    /// Bounded particles accumulated since the previous render.
-    std::vector<Particle> particles;
-    /// Accumulated elapsed fade time in seconds.
-    double fadeSeconds {0.0};
-    /// Time constant of the particle fade in seconds.
-    double persistenceSeconds {DEFAULT_PERSISTENCE_SECONDS};
-    /// Factor of the particle sizes, the plot corner radius, and the outline width beyond the rendering scale.
-    /// It is the editor scale where the context covers the untransformed editor,
-    /// and 1 where the rendering scale has it.
-    float sizeScale {1.0F};
-    /// Whether accumulated graphics must be cleared before drawing.
-    bool clear {false};
-};
-
-#ifdef IMAGE_CONTROL_RENDER_BENCHMARK
-/// Native device identity queried only while the benchmark's real context is current.
-struct ParticleBenchmarkDevice {
-    juce::String gpu;
-    juce::String vendor;
-    juce::String driver;
-};
-
-/// One asynchronously resolved elapsed-time query, indexed within the benchmark phase.
-struct ParticleBenchmarkGpuSample {
-    std::size_t frameIndex {0};
-    double milliseconds {0.0};
-};
-#endif
-
-/// Draws particles with OpenGL.
-///
-/// Every frame it fades the accumulated picture by the time that passed.
-/// It adds the new particles as instanced Gaussian sprites with additive blending.
-/// The sprites go into a float framebuffer at the plot's full physical resolution,
-/// which keeps them sharp on any display.
-/// It then builds a soft glow from a chain of downsampled copies,
-/// and tone maps the picture into the plot with rounded corners.
-/// Solid mode draws a smooth glow-chain level as stacked translucent layers with outlines.
-/// Only the strongest particles remain as bright traces on top.
-///
-/// submitParticles runs on the producer's thread, submitFrame on the message thread,
-/// and the OpenGLRenderer callbacks on JUCE's OpenGL thread.
-/// They share only the pending work behind a mutex and a few atomics.
-class ParticleRenderer final : public juce::OpenGLRenderer
+/// Draws particles with OpenGL, in the passes that ParticleRenderer describes.
+/// The OpenGLRenderer callbacks run on JUCE's OpenGL thread and take their work from the queue.
+class OpenGLParticleRenderer final : public juce::OpenGLRenderer
 {
 public:
-    explicit ParticleRenderer(juce::OpenGLContext& context, const ParticleRendererStyle& style = {});
+    OpenGLParticleRenderer(
+        juce::OpenGLContext& context,
+        ParticleQueue& particleQueue,
+        ParticleStatus& particleStatus,
+        const ParticleRendererStyle& style
+    );
 
-    ~ParticleRenderer() override;
+    ~OpenGLParticleRenderer() override;
 
-    ParticleRenderer(const ParticleRenderer&) = delete;
-    ParticleRenderer(ParticleRenderer&&) = delete;
-    ParticleRenderer& operator=(const ParticleRenderer&) = delete;
-    ParticleRenderer& operator=(ParticleRenderer&&) = delete;
+    OpenGLParticleRenderer(const OpenGLParticleRenderer&) = delete;
+    OpenGLParticleRenderer(OpenGLParticleRenderer&&) = delete;
+    OpenGLParticleRenderer& operator=(const OpenGLParticleRenderer&) = delete;
+    OpenGLParticleRenderer& operator=(OpenGLParticleRenderer&&) = delete;
 
 #ifdef IMAGE_CONTROL_RENDER_BENCHMARK
     [[nodiscard]] static ParticleBenchmarkDevice benchmarkDevice();
 #endif
-
-    [[nodiscard]] std::optional<double> gpuFrameMilliseconds() const;
-    [[nodiscard]] bool isUnavailable() const noexcept;
-    [[nodiscard]] std::size_t pendingParticleCount();
-    [[nodiscard]] int renderedFrameCount() const noexcept;
-
-    void submitFrame(
-        double fadeSeconds,
-        double persistenceSeconds,
-        juce::Rectangle<float> plotInSurface,
-        ParticleRenderMode mode,
-        float sizeScale = 1.0F
-    );
-    void submitParticles(std::span<const Particle> particles, bool clear);
 
 #ifdef IMAGE_CONTROL_RENDER_BENCHMARK
     [[nodiscard]] std::vector<ParticleBenchmarkGpuSample> takeBenchmarkGpuSamples();
@@ -272,8 +166,6 @@ public:
     void renderOpenGL() override;
 
 private:
-    friend struct test::ParticleRendererTestAccess;
-
     [[nodiscard]] bool createPrograms();
     [[nodiscard]] bool renderFrame(float scale, std::optional<juce::Rectangle<int>> physicalPlot);
     [[nodiscard]] bool resizeTargets(int width, int height);
@@ -289,15 +181,15 @@ private:
 
     /// The context this renderer is attached to, owned by the editor.
     juce::OpenGLContext& openGLContext;
+    /// Hands over the work of each frame.
+    ParticleQueue& queue;
+    /// Receives the frame count, the GPU time, and whether drawing works.
+    ParticleStatus& status;
     /// The look the owning plugin chose.
     const ParticleRendererStyle rendererStyle;
 
-    /// Guards pending.
-    std::mutex pendingMutex;
-    /// Frame settings and particles submitted but not yet drawn.
-    ParticlePendingWork pending;
-    /// The particles being drawn this frame, swapped with the pending ones so their memory is reused.
-    std::vector<Particle> drawing;
+    /// The work of the current frame, whose memory the queue reuses.
+    ParticleWork work;
 
     /// Draws the particles as Gaussian sprites.
     std::unique_ptr<juce::OpenGLShaderProgram> particleProgram;
@@ -365,12 +257,6 @@ private:
     bool benchmarkGpuTiming {false};
 #endif
 
-    /// Number of frames drawn, for the frame rate readout.
-    std::atomic<int> renderedFrames {0};
-    /// GPU time of a recent frame in milliseconds, or negative when it is not measured.
-    std::atomic<double> gpuMilliseconds {-1.0};
-    /// Whether the shaders or framebuffers could not be created.
-    std::atomic<bool> unavailable {false};
     /// Whether the GL resources exist.
     bool ready {false};
 };

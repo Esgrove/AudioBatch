@@ -1,4 +1,4 @@
-/// Declares the render targets of ParticleRenderer and the OpenGL state helpers its passes share:
+/// Declares the render targets of OpenGLParticleRenderer and the OpenGL state helpers its passes share:
 /// ParticleRenderTarget, a float texture with its framebuffer,
 /// ScopedParticleBindings, which restores JUCE's framebuffer and viewport after the offscreen passes,
 /// and the functions that create, free, and bind the targets.

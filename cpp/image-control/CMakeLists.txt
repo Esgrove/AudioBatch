@@ -306,17 +306,11 @@ set(PLUGIN_SHARED_SOURCES
     "${PLUGIN_SHARED_DIR}/ui/TooltipOverlay.h"
 )
 
-# Shared code that needs juce_opengl, listed apart because the render benchmark compiles it without the other sources.
-set(PLUGIN_SHARED_GL_SOURCES
-    "${PLUGIN_SHARED_DIR}/ui/gl/ParticleRenderer.cpp"
-    "${PLUGIN_SHARED_DIR}/ui/gl/ParticleRenderer.h"
-    "${PLUGIN_SHARED_DIR}/ui/gl/ParticleRendererTargets.cpp"
-    "${PLUGIN_SHARED_DIR}/ui/gl/ParticleRendererTargets.h"
-)
+include("${PLUGIN_SHARED_DIR}/ParticleBackend.cmake")
 
 set(IMAGE_CONTROL_SOURCES
     ${PLUGIN_SHARED_SOURCES}
-    ${PLUGIN_SHARED_GL_SOURCES}
+    ${PLUGIN_PARTICLE_SOURCES}
     "${IMAGE_CONTROL_DIR}/src/ImageControlEditor.cpp"
     "${IMAGE_CONTROL_DIR}/src/ImageControlEditorControls.cpp"
     "${IMAGE_CONTROL_DIR}/src/ImageControlEditorLayout.cpp"
@@ -382,6 +376,7 @@ foreach(plugin_target IN LISTS IMAGE_CONTROL_PLUGIN_TARGETS)
     target_compile_definitions(
         ${plugin_target}
         PUBLIC
+            ${PLUGIN_PARTICLE_DEFINITIONS}
             JUCE_DISABLE_JUCE_VERSION_PRINTING=1
             JUCE_USE_CURL=0
             JUCE_VST3_CAN_REPLACE_VST2=0
@@ -463,21 +458,6 @@ juce_add_binary_data(
             "${REPOSITORY_ROOT}/assets/RobotoMono-Regular.ttf" "${REPOSITORY_ROOT}/assets/RobotoMono-SemiBold.ttf"
 )
 
-# The GLSL sources of the shared particle renderer, embedded in every target that compiles it.
-juce_add_binary_data(
-    PluginShaders
-    HEADER_NAME PluginShadersData.h
-    NAMESPACE PluginShadersData
-    SOURCES
-        "${PLUGIN_SHARED_DIR}/ui/gl/shaders/composite.frag"
-        "${PLUGIN_SHARED_DIR}/ui/gl/shaders/downsample.frag"
-        "${PLUGIN_SHARED_DIR}/ui/gl/shaders/fade.frag"
-        "${PLUGIN_SHARED_DIR}/ui/gl/shaders/particle.frag"
-        "${PLUGIN_SHARED_DIR}/ui/gl/shaders/particle.vert"
-        "${PLUGIN_SHARED_DIR}/ui/gl/shaders/screen.vert"
-        "${PLUGIN_SHARED_DIR}/ui/gl/shaders/upsample.frag"
-)
-
 foreach(plugin_target IN LISTS IMAGE_CONTROL_PLUGIN_TARGETS)
     target_link_libraries(
         ${plugin_target}
@@ -485,8 +465,7 @@ foreach(plugin_target IN LISTS IMAGE_CONTROL_PLUGIN_TARGETS)
             juce::juce_audio_processors
             juce::juce_audio_utils
             juce::juce_dsp
-            juce::juce_opengl
-            PluginShaders
+            ${PLUGIN_PARTICLE_LIBRARIES}
             PluginFonts
         PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags
     )
@@ -806,7 +785,8 @@ if(IMAGE_CONTROL_BUILD_TESTS)
         "${IMAGE_CONTROL_DIR}/tests/CorrelationTests.cpp"
         "${IMAGE_CONTROL_DIR}/tests/CrossoverTests.cpp"
         "${IMAGE_CONTROL_DIR}/tests/SpectrogramOverlayTests.cpp"
-        "${IMAGE_CONTROL_DIR}/tests/ShaderSourceTests.cpp"
+        ${PLUGIN_PARTICLE_TEST_SOURCES}
+        "${IMAGE_CONTROL_DIR}/tests/ParticleQueueTests.cpp"
         "${IMAGE_CONTROL_DIR}/tests/HistorySeriesTests.cpp"
         "${IMAGE_CONTROL_DIR}/tests/ImageControlEditorTests.cpp"
         "${IMAGE_CONTROL_DIR}/tests/HostContractsTests.cpp"
@@ -836,7 +816,7 @@ if(IMAGE_CONTROL_BUILD_TESTS)
         ImageControlTests
         PRIVATE
             ImageControl
-            PluginShaders
+            ${PLUGIN_PARTICLE_LIBRARIES}
             GTest::gtest
             rapidcheck
             fmt::fmt
@@ -892,7 +872,7 @@ if(IMAGE_CONTROL_BUILD_TESTS)
         PRIVATE
             "${IMAGE_CONTROL_DIR}/benchmarks/RenderBenchmark.cpp"
             "${IMAGE_CONTROL_DIR}/src/Parameters.cpp"
-            ${PLUGIN_SHARED_GL_SOURCES}
+            ${PLUGIN_PARTICLE_SOURCES}
             "${PLUGIN_SHARED_DIR}/ParameterSupport.cpp"
             "${PLUGIN_SHARED_DIR}/ui/Theme.cpp"
     )
@@ -901,6 +881,7 @@ if(IMAGE_CONTROL_BUILD_TESTS)
         ImageControlRenderBenchmark
         PRIVATE
             IMAGE_CONTROL_RENDER_BENCHMARK=1
+            ${PLUGIN_PARTICLE_DEFINITIONS}
             JUCE_USE_CURL=0
             JUCE_WEB_BROWSER=0
             JUCE_DISABLE_JUCE_VERSION_PRINTING=1
@@ -908,12 +889,7 @@ if(IMAGE_CONTROL_BUILD_TESTS)
     )
     target_link_libraries(
         ImageControlRenderBenchmark
-        PRIVATE
-            juce::juce_audio_processors
-            juce::juce_gui_basics
-            juce::juce_opengl
-            PluginShaders
-            fmt::fmt
+        PRIVATE juce::juce_audio_processors juce::juce_gui_basics ${PLUGIN_PARTICLE_LIBRARIES} fmt::fmt
         PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags
     )
     if(IMAGE_CONTROL_HARDENING)
@@ -930,7 +906,7 @@ if(IMAGE_CONTROL_BUILD_TESTS)
     set_source_files_properties(
         "${IMAGE_CONTROL_DIR}/benchmarks/RenderBenchmark.cpp"
         "${IMAGE_CONTROL_DIR}/src/Parameters.cpp"
-        ${PLUGIN_SHARED_GL_SOURCES}
+        ${PLUGIN_PARTICLE_SOURCES}
         "${PLUGIN_SHARED_DIR}/ParameterSupport.cpp"
         "${PLUGIN_SHARED_DIR}/ui/Theme.cpp"
         TARGET_DIRECTORY
