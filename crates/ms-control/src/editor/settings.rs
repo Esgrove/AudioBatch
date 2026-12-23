@@ -3,12 +3,14 @@
 use iced::widget::{Column, Space, container, scrollable};
 use iced::{Element, Length};
 use iced_baseview as iced;
-use plugin_shared_ui::controls::{build_info_row, drop_down_row, radio_rows, settings_check, settings_heading};
+use plugin_shared_ui::controls::{
+    build_info_row, drop_down_row, persistence_slider, radio_rows, settings_check, settings_heading,
+};
 use plugin_shared_ui::interface::interface_section;
 use plugin_shared_ui::theme;
 
 use super::choices::{crossover_choices, editor_choices, pan_law_choice};
-use super::scope::options::{ScopeChoices, ScopeToggles};
+use super::scope::options::{ScopeChoices, ScopeToggles, persistence_message};
 use super::{EditorState, Message};
 use crate::editor_preferences::ScopePreferences;
 
@@ -58,7 +60,11 @@ fn scope_section(preferences: &ScopePreferences) -> Element<'static, Message> {
             choices.colors,
             choices.trace,
         ]))
-        .push(drop_down_row(choices.persistence))
+        .push(persistence_slider(
+            choices.persistence.hint,
+            preferences.persistence_seconds as f32,
+            persistence_message,
+        ))
         .push(drop_down_row(choices.gain))
         .push(drop_down_row(choices.history_span))
         .push(settings_check(toggles.paused))

@@ -1,6 +1,7 @@
 //! Editor choices that a project remembers outside the sound:
 //! the width of the controls, the peak meters, and the stereo scope.
 
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use arc_swap::ArcSwap;
@@ -18,8 +19,8 @@ pub const MINIMUM_CONTROLS_WIDTH: f64 = 740.0;
 pub const MAXIMUM_CONTROLS_WIDTH: f64 = 1600.0;
 /// Number of displays in the grid layout of the scope: top left, top right, bottom left, and bottom right.
 pub const SCOPE_QUADRANT_COUNT: usize = 4;
-/// Selectable time constants of the fade of the scope's picture in seconds.
-pub const PERSISTENCE_CHOICES: [f64; 5] = [0.1, 0.3, 0.6, 1.0, 2.0];
+/// Shortest and longest time constant of the fade of the scope's picture in seconds.
+pub const PERSISTENCE_SECONDS: RangeInclusive<f64> = 0.05..=3.0;
 /// Time constant of the fade of the scope's picture in a new instance in seconds.
 pub const DEFAULT_PERSISTENCE_SECONDS: f64 = 0.3;
 
@@ -57,7 +58,7 @@ pub struct ScopePreferences {
     pub trace: ScopeTrace,
     /// Gain of the sample displays.
     pub gain: ScopeGainChoice,
-    /// Time constant of the fade of the picture in seconds, one of [`PERSISTENCE_CHOICES`].
+    /// Time constant of the fade of the picture in seconds, within [`PERSISTENCE_SECONDS`].
     pub persistence_seconds: f64,
     /// Span of the Mid/Side history in seconds, one of [`HISTORY_SPAN_CHOICES`].
     pub history_seconds: f64,
@@ -94,11 +95,11 @@ pub enum ScopeRendering {
 }
 
 impl EditorPreferences {
-    /// Returns whether every number is one that the editor offers.
+    /// Returns whether every number is within the range or among the choices that the editor offers.
     #[must_use]
     pub fn is_valid(&self) -> bool {
         (MINIMUM_CONTROLS_WIDTH..=MAXIMUM_CONTROLS_WIDTH).contains(&self.controls_width)
-            && PERSISTENCE_CHOICES.contains(&self.scope.persistence_seconds)
+            && PERSISTENCE_SECONDS.contains(&self.scope.persistence_seconds)
             && HISTORY_SPAN_CHOICES.contains(&self.scope.history_seconds)
     }
 }
@@ -173,7 +174,7 @@ mod tests {
                 colors: ScopeColors::Phase,
                 trace: ScopeTrace::Dots,
                 gain: ScopeGainChoice::Decibels18,
-                persistence_seconds: 2.0,
+                persistence_seconds: 1.37,
                 history_seconds: 60.0,
                 show_fps: true,
             },
@@ -231,7 +232,7 @@ mod tests {
     fn invalid_numbers_leave_the_choices_unchanged() {
         let store = PreferenceStore::default();
         assert!(store.publish(changed()));
-        for invalid in [f64::NAN, f64::INFINITY, 0.0, -1.0, 1600.5, 739.5] {
+        for invalid in [f64::NAN, f64::INFINITY, 0.0, -1.0, 3.01, 1600.5, 739.5] {
             let mut width = changed();
             width.controls_width = invalid;
             let mut persistence = changed();

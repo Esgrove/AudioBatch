@@ -1,7 +1,7 @@
 //! Project states: the committed document, exact round trips, fixed defaults, and transactional rejection.
 
 use ms_control_dsp::scope::HISTORY_SPAN_CHOICES;
-use ms_control_plugin_rs::editor_preferences::{EditorPreferences, PERSISTENCE_CHOICES};
+use ms_control_plugin_rs::editor_preferences::{EditorPreferences, PERSISTENCE_SECONDS};
 use ms_control_plugin_rs::{MsControl, SOUND_SCHEMA, Snapshot};
 use plugin_shared_framework::{EditorScale, MAXIMUM_STATE_BYTES, NormalizedValues, PluginDescription as _, StateError};
 use proptest::prelude::*;
@@ -98,7 +98,7 @@ fn invalid_documents_change_nothing() {
         ("/geometry/height", json!(100.0)),
         ("/editor_scale", json!(null)),
         ("/editor/controls_width", json!(739)),
-        ("/editor/scope/persistence_seconds", json!(0.31)),
+        ("/editor/scope/persistence_seconds", json!(3.01)),
         ("/editor/scope/history_seconds", json!(11)),
         ("/editor/scope/display", json!("Unknown")),
         ("/editor/scope/shown", json!(1)),
@@ -136,7 +136,7 @@ fn preferences() -> impl Strategy<Value = EditorPreferences> {
     (
         740.0..=1600.0_f64,
         any::<[bool; 3]>(),
-        prop::sample::select(PERSISTENCE_CHOICES.to_vec()),
+        PERSISTENCE_SECONDS,
         prop::sample::select(HISTORY_SPAN_CHOICES.to_vec()),
     )
         .prop_map(|(width, [shown, paused, show_fps], persistence, history)| {

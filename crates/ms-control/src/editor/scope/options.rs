@@ -3,11 +3,11 @@
 use std::borrow::Cow;
 
 use ms_control_dsp::scope::{HISTORY_SPAN_CHOICES, ScopeColors, ScopeDisplay, ScopeGainChoice, ScopeTrace};
-use plugin_shared_ui::setting::{SettingChoice, SettingToggle};
+use plugin_shared_ui::setting::{SettingChoice, SettingToggle, persistence_choice};
 
 use super::super::Message;
 use super::ScopeMessage;
-use crate::editor_preferences::{PERSISTENCE_CHOICES, ScopeLayout, ScopePreferences, ScopeRendering};
+use crate::editor_preferences::{ScopeLayout, ScopePreferences, ScopeRendering};
 
 /// Settings with several options, in the order of Settings and the context menus.
 pub struct ScopeChoices {
@@ -21,7 +21,7 @@ pub struct ScopeChoices {
     pub colors: SettingChoice<Message>,
     /// Dots or a connected line.
     pub trace: SettingChoice<Message>,
-    /// Time that the picture takes to fade.
+    /// A few of the times that the picture can take to fade, which Settings offers as a slider.
     pub persistence: SettingChoice<Message>,
     /// Gain of the sample displays.
     pub gain: SettingChoice<Message>,
@@ -120,15 +120,10 @@ impl ScopeChoices {
             .title("Scope trace")
             .hint("Draws the samples of Lissajous and Polar sample as dots or as a connected line")
             .active(kinds.samples),
-            persistence: SettingChoice::new(
-                "Persistence",
-                PERSISTENCE_CHOICES.map(|seconds| (seconds_name(seconds), seconds)),
-                &preferences.persistence_seconds,
-                |seconds| ScopeChange::Persistence(seconds).message(),
-            )
-            .title("Scope persistence")
-            .hint("How long the picture takes to fade. The Mid/Side history does not fade")
-            .active(kinds.fading),
+            persistence: persistence_choice(preferences.persistence_seconds as f32, persistence_message)
+                .title("Scope persistence")
+                .hint("How long the picture takes to fade. The Mid/Side history does not fade")
+                .active(kinds.fading),
             gain: SettingChoice::new(
                 "Gain",
                 ScopeGainChoice::ALL.map(|gain| (gain_name(gain), gain)),
@@ -289,6 +284,11 @@ pub const fn rendering_name(rendering: ScopeRendering) -> &'static str {
     }
 }
 
+/// Returns the message that stores a persistence, rounded to the hundredths that the slider steps through.
+pub fn persistence_message(seconds: f32) -> Message {
+    ScopeChange::Persistence((f64::from(seconds) * 100.0).round() / 100.0).message()
+}
+
 /// Returns the text of a gain in whole decibels.
 fn gain_name(gain: ScopeGainChoice) -> Cow<'static, str> {
     gain.decibels()
@@ -303,7 +303,7 @@ fn seconds_name(seconds: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::editor_preferences::SCOPE_QUADRANT_COUNT;
+    use crate::editor_preferences::{PERSISTENCE_SECONDS, SCOPE_QUADRANT_COUNT};
 
     /// Returns the texts of the options of a choice.
     fn labels(choice: &SettingChoice<Message>) -> Vec<&str> {
@@ -336,7 +336,10 @@ mod tests {
         assert_eq!(labels(&choices.rendering), ["Particles", "Solid"]);
         assert_eq!(labels(&choices.colors), ["Level", "Frequency", "Phase"]);
         assert_eq!(labels(&choices.trace), ["Dots", "Connected"]);
-        assert_eq!(labels(&choices.persistence), ["0.1 s", "0.3 s", "0.6 s", "1 s", "2 s"]);
+        assert_eq!(
+            labels(&choices.persistence),
+            ["0.1 s", "0.3 s", "0.6 s", "1 s", "2 s", "3 s"]
+        );
         assert_eq!(
             labels(&choices.gain),
             ["Auto", "0 dB", "6 dB", "12 dB", "18 dB", "24 dB"]
@@ -376,6 +379,23 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// The slider stores whole hundredths over its range, and no menu option is selected between them.
+    #[test]
+    fn the_persistence_takes_every_hundredth() {
+        let mut preferences = ScopePreferences::default();
+        for (slider, stored, option) in [
+            (0.05, 0.05, None),
+            (0.37, 0.37, None),
+            (1.234, 1.23, None),
+            (3.0, 3.0, Some(5)),
+        ] {
+            apply(&persistence_message(slider), &mut preferences);
+            assert_eq!(preferences.persistence_seconds, stored);
+            assert!(PERSISTENCE_SECONDS.contains(&preferences.persistence_seconds));
+            assert_eq!(ScopeChoices::new(&preferences, 0).persistence.selected, option);
         }
     }
 
