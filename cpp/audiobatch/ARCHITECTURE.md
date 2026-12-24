@@ -127,6 +127,8 @@ Solid lines own, and dashed lines only refer to the other object.
   Dropped files are added to it, and dropped folders replace it together with the files dropped beside them,
   or are added while Shift is held.
   Removing or converting an individually added file updates it, and Clear All Files empties it with the rows.
+  It also remembers the removed files, which every later scan leaves out
+  until they are added again or the list is replaced or cleared.
 - `BackgroundWorkController` owns the three coordinators and runs one pass at a time.
   Its state is the `BackgroundWork` variant of `IdleWork`, `AnalyzingWork`, `NormalizingWork`, and `ProcessingWork`.
 - `PreviewController` holds the `PreviewState` variant of `NoPreview`, `ReleasedPreview`, and `LoadedPreview`.

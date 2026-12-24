@@ -18,6 +18,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <variant>
 #include <vector>
 
@@ -164,7 +165,13 @@ public:
     void cancelAndWait();
     void forgetRemovedPaths(const juce::StringArray& removedPaths, int removedPendingCount);
     void recordFailure(const juce::String& failure);
-    void startAnalysis(const juce::Array<juce::File>& inputPaths, bool recursive, bool forceRefresh, bool clearResults);
+    void startAnalysis(
+        const juce::Array<juce::File>& inputPaths,
+        const std::set<juce::String>& removedPaths,
+        bool recursive,
+        bool forceRefresh,
+        bool clearResults
+    );
     void stopAllWork();
 
 private:
@@ -180,7 +187,7 @@ private:
     // Events delivered on the message thread.
     void handleAnalysisComplete(int totalFiles, int runId);
     void handleAnalysisEvents(std::vector<AnalysisEvent> events);
-    void handleAnalysisPlan(const AnalysisPlan& plan);
+    void handleAnalysisPlan(AnalysisPlan plan);
     void handleNormalizeComplete(int totalFiles, int runId);
     void handleNormalizeEvents(std::vector<OperationEvent<AudioNormalizationResult>> events);
     void handleProcessingComplete(int totalFiles, int runId);

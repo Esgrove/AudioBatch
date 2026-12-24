@@ -5,6 +5,8 @@
 
 #include "analysis/AudioAnalysisTypes.h"
 #include "gui/AudioBatchComponent.h"
+#include "gui/AudioBatchComponentState.h"
+#include "gui/BackgroundWorkController.h"
 #include "gui/FileListRoots.h"
 #include "gui/ResultsModel.h"
 #include "MessagePump.h"
@@ -16,6 +18,8 @@
 
 #include <algorithm>
 #include <memory>
+#include <set>
+#include <variant>
 
 namespace audiobatch::tests
 {
@@ -57,6 +61,8 @@ private:
     void testFoldersDroppedWithFiles();
     void testIndividualFiles();
     void testNestedRoots();
+    void testRemovedFiles();
+    void testRemovedFilesDuringAnalysis();
 };
 
 /// Returns the file names of the rows in alphabetical order, separated by spaces.
@@ -104,6 +110,8 @@ void FileListTests::runTest()
     testIndividualFiles();
     testFoldersDroppedWithFiles();
     testNestedRoots();
+    testRemovedFiles();
+    testRemovedFilesDuringAnalysis();
 }
 
 /// Cancels a re-analysis while its files are waiting or being decoded.
@@ -257,6 +265,15 @@ void FileListTests::testNestedRoots()
 
     roots.replace({innerFile, inner, parent});
     expect(roots.getExisting() == juce::Array<juce::File> {parent});
+
+    roots.removeFiles({innerFile.getFullPathName(), parentFile.getFullPathName()});
+    static_cast<void>(roots.add({single}));
+    expectEquals(static_cast<int>(roots.getRemovedPaths().size()), 2);
+    static_cast<void>(roots.add({innerFile}));
+    expect(roots.getRemovedPaths() == std::set {parentFile.getFullPathName()});
+    // The output of a conversion replaces whatever was removed at its path.
+    roots.moveFile(innerFile, parentFile);
+    expect(roots.getRemovedPaths().empty());
     roots.clear();
     expect(roots.empty());
     expect(roots.getExisting().isEmpty());
@@ -289,6 +306,100 @@ void FileListTests::testFoldersDroppedWithFiles()
     view.openPaths({other.getFullPathName(), unsupported.getFullPathName()}, false);
     expect(waitUntilSettled(view));
     expectEquals(describeRows(view), juce::String("two.wav"));
+}
+
+/// Removes a file of a scanned folder, then scans the folder again in every way that finds the file on disk.
+void FileListTests::testRemovedFiles()
+{
+    beginTest("A removed file stays out of later scans until it is added again or the list is cleared");
+    const TemporaryDirectory directory;
+    const auto folder = directory.getChildFile("music");
+    const auto other = directory.getChildFile("other");
+    expect(folder.createDirectory());
+    expect(other.createDirectory());
+    expect(directory.copyFixture(FIXTURE, "music/one.wav").existsAsFile());
+    const auto removed = directory.copyFixture(FIXTURE, "music/two.wav");
+    expect(directory.copyFixture(FIXTURE, "other/three.wav").existsAsFile());
+
+    AudioBatchComponent view;
+    view.openPaths({folder.getFullPathName()}, false);
+    expect(waitUntilSettled(view));
+    expect(selectFile(view, "two.wav"));
+    view.removeSelectedRecords();
+    expectEquals(describeRows(view), juce::String("one.wav"));
+
+    view.openPaths({other.getFullPathName()}, true);
+    expect(waitUntilSettled(view));
+    expectEquals(describeRows(view), juce::String("one.wav three.wav"));
+    view.rescanCurrentRoot();
+    expect(waitUntilSettled(view));
+    expectEquals(describeRows(view), juce::String("one.wav three.wav"));
+
+    view.openPaths({removed.getFullPathName()}, false);
+    expect(waitUntilSettled(view));
+    expectEquals(describeRows(view), juce::String("one.wav three.wav two.wav"));
+    view.rescanCurrentRoot();
+    expect(waitUntilSettled(view));
+    expectEquals(describeRows(view), juce::String("one.wav three.wav two.wav"));
+
+    expect(selectFile(view, "two.wav"));
+    view.removeSelectedRecords();
+    view.clearAllRecords();
+    view.openPaths({folder.getFullPathName()}, true);
+    expect(waitUntilSettled(view));
+    expectEquals(describeRows(view), juce::String("one.wav two.wav"));
+
+    // Opening a folder instead of adding it starts a new list.
+    expect(selectFile(view, "two.wav"));
+    view.removeSelectedRecords();
+    view.openPaths({folder.getFullPathName()}, false);
+    expect(waitUntilSettled(view));
+    expectEquals(describeRows(view), juce::String("one.wav two.wav"));
+}
+
+/// Removes files while a scan looks for them and while they wait for their analysis.
+void FileListTests::testRemovedFilesDuringAnalysis()
+{
+    beginTest("A file removed during an analysis stays out of that run and of later scans");
+    const TemporaryDirectory directory;
+    const auto folder = directory.getChildFile("music");
+    const auto other = directory.getChildFile("other");
+    expect(folder.createDirectory());
+    expect(other.createDirectory());
+    for (const auto* fileName : {"music/one.wav", "music/two.wav", "music/three.wav"}) {
+        expect(writeTone(directory.getChildFile(fileName), 20.0));
+    }
+    expect(directory.copyFixture(FIXTURE, "other/four.wav").existsAsFile());
+
+    AudioBatchComponent view;
+    view.openPaths({folder.getFullPathName()}, false);
+    expect(dispatchUntil([&view] { return view.analysisResults.size() == 3; }));
+    expect(selectFile(view, "two.wav"));
+    view.removeSelectedRecords();
+    expect(view.isBackgroundWorkRunning(), "The run finished before a file could be removed");
+
+    // The new folder replaces the run, which takes over the folder of the first one.
+    view.openPaths({other.getFullPathName()}, true);
+    expect(waitUntilSettled(view));
+    expectEquals(describeRows(view), juce::String("four.wav one.wav three.wav"));
+
+    // The rescan has not listed its files yet when the row is removed.
+    view.rescanCurrentRoot();
+    expect(selectFile(view, "three.wav"));
+    view.removeSelectedRecords();
+    expect(view.isBackgroundWorkRunning(), "The run finished before a file could be removed");
+    expect(dispatchUntil([&view] {
+        const auto* run = std::get_if<AnalyzingWork>(&view.backgroundWork.getWork());
+        return run == nullptr || run->planReceived;
+    }));
+    if (const auto* run = std::get_if<AnalyzingWork>(&view.backgroundWork.getWork())) {
+        expectEquals(run->expected, 2, "The progress counts files that are not in the list");
+    }
+    expect(waitUntilSettled(view));
+    view.rescanCurrentRoot();
+    expect(waitUntilSettled(view));
+    expectEquals(describeRows(view), juce::String("four.wav one.wav"));
+    expectEquals(countReadyRows(view), 2);
 }
 
 /// Creates the suite for the test main.

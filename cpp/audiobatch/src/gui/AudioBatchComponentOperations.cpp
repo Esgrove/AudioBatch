@@ -431,7 +431,9 @@ void AudioBatchComponent::startAnalysis(
     }
 
     statusBar.setStatusText("Scanning for audio files...");
-    backgroundWork.startAnalysis(inputPaths, recursive, forceRefresh, rows != AnalysisRows::add);
+    backgroundWork.startAnalysis(
+        inputPaths, listRoots.getRemovedPaths(), recursive, forceRefresh, rows != AnalysisRows::add
+    );
     if (forceRefresh) {
         requestArtwork(artwork.file, true);
     }

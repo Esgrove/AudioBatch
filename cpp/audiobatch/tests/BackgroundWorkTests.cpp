@@ -268,7 +268,7 @@ void BackgroundWorkTests::testClearDuringCommit()
         ),
         0
     );
-    controller.startAnalysis({source}, false, false, true);
+    controller.startAnalysis({source}, {}, false, false, true);
     expect(controller.isFileOperationInProgress());
     {
         const std::scoped_lock lock(mutex);
@@ -316,11 +316,11 @@ void BackgroundWorkTests::testReplacedAnalysis()
     const auto first = directory.copyFixture("sine_mono_44100_16.wav", "first.wav");
     const auto second = directory.copyFixture("sine_mono_44100_16.wav", "second.wav");
     BackgroundWorkController controller(cache, activity, listener);
-    controller.startAnalysis({first}, false, false, false);
+    controller.startAnalysis({first}, {}, false, false, false);
     expect(waitUntilCached(cache, {first}));
     // The worker publishes right after storing, so its result is queued before the replacement cancels the run.
     juce::Thread::sleep(50);
-    controller.startAnalysis({second}, false, false, false);
+    controller.startAnalysis({second}, {}, false, false, false);
     expect(waitUntilCached(cache, {second}));
     expect(dispatchUntil([&] { return completions > 0; }));
 
@@ -368,7 +368,7 @@ void BackgroundWorkTests::testShortFileAnalysis()
         }));
     };
     BackgroundWorkController controller(cache, activity, listener);
-    controller.startAnalysis({folder}, false, false, true);
+    controller.startAnalysis({folder}, {}, false, false, true);
 
     // The workers finish every file before the message thread handles the first event.
     expect(waitUntilCached(cache, files));
@@ -479,7 +479,7 @@ void BackgroundWorkTests::testProcessingAfterCommit(const bool clear)
     expect(getFileOperationBlockedReason(controller.work).isNotEmpty());
     expectEquals(controller.startNormalization({record}, testNormalizationOptions()), 0);
     expectEquals(controller.startProcessing({}, options, {}, 0.0), 0);
-    controller.startAnalysis({source}, false, false, true);
+    controller.startAnalysis({source}, {}, false, false, true);
     expect(controller.isProcessingInProgress());
     controller.handleProcessingComplete(1, runId + 1);
     expect(controller.isProcessingInProgress());

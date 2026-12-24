@@ -118,8 +118,8 @@ struct AnalyzingWork {
     /// A run that keeps the results and replaces a running one carries these inputs over.
     AudioAnalysisOptions options;
 
-    /// Full paths of the rows removed while the run was in progress.
-    /// Their results are ignored, so a running or carried over run does not add the rows back.
+    /// Full paths of the files removed from the list before or during the run.
+    /// The run leaves them out of its plan, and their results are ignored, so it does not add the rows back.
     std::set<juce::String> removedPaths;
 
     /// Time the run started, in milliseconds from juce::Time::getMillisecondCounterHiRes.
@@ -133,7 +133,7 @@ struct AnalyzingWork {
 
     /// Results received so far, which only drive the status text and the progress.
     int completed {0};
-    /// Results the run expects, the number of files its plan found, lowered by rows removed during the run.
+    /// Results the run expects, the number of listed files its plan found, lowered by rows removed during the run.
     int expected {0};
 
     /// True once the run's plan arrived, so the status shows progress instead of the folder scan.

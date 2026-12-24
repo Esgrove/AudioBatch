@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -313,7 +314,7 @@ void BackgroundWorkController::forgetRemovedPaths(const juce::StringArray& remov
         return;
     }
 
-    // A carried over run could deliver a result for a finished row again, so every removed path is kept.
+    // The run can still deliver a result for a finished row that it took over, so every removed path is kept.
     for (const auto& path : removedPaths) {
         analyzing->removedPaths.insert(path);
     }
@@ -332,11 +333,12 @@ void BackgroundWorkController::recordFailure(const juce::String& failure)
     }
 }
 
-/// Starts an analysis run of the input paths.
+/// Starts an analysis run of the input paths, which leaves out the files that were removed from the list.
 /// A run that keeps the results replaces a running one, so it also takes over the inputs of that run,
 /// which would otherwise leave its placeholder rows waiting forever.
 void BackgroundWorkController::startAnalysis(
     const juce::Array<juce::File>& inputPaths,
+    const std::set<juce::String>& removedPaths,
     const bool recursive,
     const bool forceRefresh,
     const bool clearResults
@@ -359,15 +361,10 @@ void BackgroundWorkController::startAnalysis(
 
         options.recursive = options.recursive || replaced->options.recursive;
         options.refresh = options.refresh || replaced->options.refresh;
-        run.removedPaths = replaced->removedPaths;
-
-        // A file the user adds again is wanted back in the table.
-        for (const auto& path : inputPaths) {
-            run.removedPaths.erase(path.getFullPathName());
-        }
     }
 
     run.options = options;
+    run.removedPaths = removedPaths;
     run.startedAtMs = juce::Time::getMillisecondCounterHiRes();
     run.replacesResults = clearResults;
     run.runId = analysisCoordinator.start(options);
@@ -459,15 +456,23 @@ void BackgroundWorkController::handleAnalysisComplete(const int totalFiles, cons
     listener.analysisCompleted(run, totalFiles);
 }
 
-/// Records how many files the running analysis found and how many it decodes, then reports the plan.
+/// Records how many files the running analysis found and how many it decodes,
+/// then reports the plan without the files that were removed from the list.
 /// Called once per run, after the coordinator has scanned the input folders, and only for the running analysis.
-void BackgroundWorkController::handleAnalysisPlan(const AnalysisPlan& plan)
+void BackgroundWorkController::handleAnalysisPlan(AnalysisPlan plan)
 {
     auto& analyzing = std::get<AnalyzingWork>(work);
+    utils::logInfo("Found {} audio files", plan.files.size());
+    // The workers decode removed files too, so they count towards the statistics of the run.
+    analyzing.analyzedFiles = plan.staleFiles.size();
+
+    const auto isRemoved
+        = [&analyzing](const juce::File& file) { return analyzing.removedPaths.contains(file.getFullPathName()); };
+    plan.files.removeIf(isRemoved);
+    plan.staleFiles.removeIf(isRemoved);
+
     analyzing.planReceived = true;
     analyzing.expected = plan.files.size();
-    analyzing.analyzedFiles = plan.staleFiles.size();
-    utils::logInfo("Found {} audio files", analyzing.expected);
     listener.analysisPlanReceived(plan, analyzing);
 }
 
@@ -484,7 +489,7 @@ void BackgroundWorkController::handleAnalysisEvents(std::vector<AnalysisEvent> e
 
         std::visit(
             Overloaded {
-                [&](const AnalysisPlan& plan) { handleAnalysisPlan(plan); },
+                [&](AnalysisPlan& plan) { handleAnalysisPlan(std::move(plan)); },
                 [&](const FileStartedEvent& started) {
                     fileActivity.setActive(started.file.getFullPathName(), FileActivity::analyzing);
                 },
@@ -494,7 +499,7 @@ void BackgroundWorkController::handleAnalysisEvents(std::vector<AnalysisEvent> e
                 [&](AudioAnalysisRecord& record) {
                     fileActivity.clearActive(record.fullPath);
 
-                    // The expected count already went down when the row was removed.
+                    // The expected count does not include removed files.
                     if (auto& analyzing = std::get<AnalyzingWork>(work);
                         !analyzing.removedPaths.contains(record.fullPath)) {
                         ++analyzing.completed;
