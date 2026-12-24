@@ -236,6 +236,17 @@ fn maximized_plot_uses_shader_padding_and_keeps_axes_inside() {
     assert_eq!(grid_frequencies(FrequencyScale::Mel), MEL_GRID_FREQUENCIES);
 }
 
+/// Every labelled frequency has a line except the one at the end of the axis, which the edge of the plot marks.
+#[test]
+fn the_end_of_the_axis_has_no_grid_line() {
+    for scale in [FrequencyScale::Logarithmic, FrequencyScale::Mel] {
+        let labels = grid_frequencies(scale);
+        let lines = grid_line_frequencies(scale);
+        assert_eq!(lines, &labels[..labels.len() - 1]);
+        assert!(lines.iter().all(|&frequency| frequency < MAX_FREQUENCY));
+    }
+}
+
 /// The axis starts at 16 Hz, below the lowest crossover, which a pointer at the left edge still gives.
 #[test]
 fn the_axis_leaves_room_below_the_lowest_crossover() {

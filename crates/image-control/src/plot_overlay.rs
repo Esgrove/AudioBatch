@@ -409,7 +409,7 @@ where
             self.scale,
             self.soloed,
         );
-        for &frequency in grid_frequencies(self.scale) {
+        for &frequency in grid_line_frequencies(self.scale) {
             line(
                 renderer,
                 Rectangle::new(
@@ -524,6 +524,13 @@ const fn grid_frequencies(scale: FrequencyScale) -> &'static [f64] {
         FrequencyScale::Logarithmic => &LOG_GRID_FREQUENCIES,
         FrequencyScale::Mel => &MEL_GRID_FREQUENCIES,
     }
+}
+
+/// Returns the frequencies with a grid line.
+/// The last label stands at the end of the axis, where the edge of the plot is the line.
+fn grid_line_frequencies(scale: FrequencyScale) -> &'static [f64] {
+    let frequencies = grid_frequencies(scale);
+    frequencies.split_last().map_or(frequencies, |(_, inner)| inner)
 }
 
 /// Returns the same inner bounds used to inset the GPU shader behind these guides.
