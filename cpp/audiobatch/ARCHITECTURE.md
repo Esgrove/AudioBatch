@@ -537,6 +537,7 @@ flowchart LR
   A stop during the pre-roll is immediate.
 - **Failures.** `updatePlaybackStatus` runs on a 50 ms timer and on every display frame through the waveform.
   It stops playback and reports a read failure, a buffer underrun, a failed VST3 process call, or non-finite output.
+  Non-finite audio of the file itself is reported as such before it reaches the chain.
   A total buffering miss stops/reports in C++, while Rust counts an underrun and continues.
   This existing starvation-policy discrepancy is separate from admission exclusion, which never advances either renderer.
 - **Device policy.** The output device opens on the first play with output channels only,

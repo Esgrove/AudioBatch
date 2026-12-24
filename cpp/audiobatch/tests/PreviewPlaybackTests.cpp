@@ -349,6 +349,40 @@ void PreviewPlaybackTests::testInvalidOutput()
     expect(source.hasFailed());
     expect(!source.isPlaying());
     expectEquals(output.getMagnitude(0, 64), 0.0f);
+    expect(source.describeFailure().contains("plugin"), source.describeFailure());
+
+    beginTest("Non-finite source audio is reported as such and never as a plugin failure");
+    for (const bool wet : {false, true}) {
+        for (const float invalidSample :
+             {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity()})
+        {
+            audio.clear();
+            audio.setSample(1, 100, invalidSample);
+            input.setNextReadPosition(0);
+            plugin.getSettings().invalid = false;
+            source.setChain({&plugin}, previewPreparation({&plugin}), wet, true);
+            source.setPosition(0.0);
+            source.start();
+            output.clear();
+            source.getNextAudioBlock({&output, 0, 64});
+            expect(source.isPlaying() && !source.hasFailed());
+            source.getNextAudioBlock({&output, 0, 64});
+            expect(source.hasFailed());
+            expect(!source.isPlaying());
+            expectEquals(output.getMagnitude(0, 64), 0.0f);
+            expectEquals(source.describeFailure(), juce::String("Non-finite decoded sample"));
+        }
+    }
+
+    beginTest("A plugin failure after a source failure names the plugin again");
+    audio.clear();
+    input.setNextReadPosition(0);
+    plugin.getSettings().invalid = true;
+    source.setPosition(0.0);
+    source.start();
+    source.getNextAudioBlock({&output, 0, 64});
+    expect(source.hasFailed());
+    expect(source.describeFailure().contains("plugin"), source.describeFailure());
 }
 
 /// Preserves the first and last source samples across zero, short, and multi-block latency.

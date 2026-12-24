@@ -123,6 +123,7 @@ void PluginPreviewSource::resetPlayback()
     transitionSamples = 0;
     failed = false;
     failedPluginIndex = -1;
+    nonFiniteInput = false;
     stopRequested = false;
     fadeOutRemaining = 0;
     for (auto* plugin : plugins) {
@@ -177,7 +178,7 @@ bool PluginPreviewSource::takeEnded() noexcept
     return std::exchange(ended, false);
 }
 
-/// Reports non-finite plugin output for the host to surface outside the audio callback.
+/// Reports a failed plugin and non-finite audio for the host to surface outside the audio callback.
 bool PluginPreviewSource::hasFailed() const noexcept
 {
     return failed;
@@ -235,7 +236,8 @@ void PluginPreviewSource::copyOutput(
 }
 
 /// Reads the remaining file audio or tail silence and runs one allocation-free processing block.
-/// Invalid output stops rendering and is reported by the host outside the audio callback.
+/// Invalid input or output stops rendering and is reported by the host outside the audio callback.
+/// Non-finite input never reaches the chain, so a broken file is not reported as a plugin failure.
 int PluginPreviewSource::processInputBlock(const int samples, const juce::int64 sourceRemaining)
 {
     scratch.clear();
@@ -246,6 +248,12 @@ int PluginPreviewSource::processInputBlock(const int samples, const juce::int64 
     }
     blockView.setDataToReferTo(scratch.getArrayOfWritePointers(), processingChannels, samples);
     auto signalChannels = sourceChannels;
+    if (!isBlockFinite(blockView, samples)) {
+        nonFiniteInput = true;
+        failed = true;
+        playing = false;
+        return signalChannels;
+    }
     if (wet) {
         for (int sample = 0; sample < samples; ++sample) {
             const auto gain = inputGain.getNextValue();
@@ -260,10 +268,10 @@ int PluginPreviewSource::processInputBlock(const int samples, const juce::int64 
             foldStereoToMono(scratch, 0, samples);
             signalChannels = 1;
         }
-    }
-    if (failedPluginIndex >= 0 || !isBlockFinite(blockView, samples)) {
-        failed = true;
-        playing = false;
+        if (failedPluginIndex >= 0 || !isBlockFinite(blockView, samples)) {
+            failed = true;
+            playing = false;
+        }
     }
     return signalChannels;
 }
@@ -272,6 +280,9 @@ int PluginPreviewSource::processInputBlock(const int samples, const juce::int64 
 /// Must run on the message thread with the rendering stopped, since it reads the plugin's name.
 juce::String PluginPreviewSource::describeFailure() const
 {
+    if (nonFiniteInput) {
+        return "Non-finite decoded sample";
+    }
     if (failedPluginIndex >= 0 && std::cmp_less(failedPluginIndex, plugins.size())) {
         return describeFailedProcessCall(*plugins[static_cast<std::size_t>(failedPluginIndex)]);
     }

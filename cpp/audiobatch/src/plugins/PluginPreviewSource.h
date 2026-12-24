@@ -78,8 +78,10 @@ private:
     bool compensation {true};
     /// True after rendering reached the end of the file and its tail, until the host takes it with takeEnded.
     bool ended {false};
-    /// True after a plugin failed or produced non-finite audio, until the next start or seek.
+    /// True after a plugin failed or produced non-finite audio, or the file had some, until the next start or seek.
     bool failed {false};
+    /// True when the failure was non-finite audio of the file, which no plugin caused.
+    bool nonFiniteInput {false};
     /// True while rendering, including the pre-roll, the tail, and a stop fade.
     bool playing {false};
     /// True while a requested stop fades out.
