@@ -125,13 +125,13 @@ impl<const READINGS: usize> HistorySeries<READINGS> {
 
     /// Reports whether the series retains no bucket.
     #[must_use]
-    pub fn is_empty(&self) -> bool {
+    pub const fn is_empty(&self) -> bool {
         self.buckets.is_empty()
     }
 
     /// Returns the number of retained buckets.
     #[must_use]
-    pub fn len(&self) -> usize {
+    pub const fn len(&self) -> usize {
         self.buckets.len()
     }
 
