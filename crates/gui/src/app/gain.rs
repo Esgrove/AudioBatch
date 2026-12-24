@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use audiobatch_core::AnalysisRecord;
-use audiobatch_core::record::{custom_gain_from_decibels, decibels_to_gain};
+use audiobatch_core::record::{custom_gain_from_decibels, decibels_to_gain, file_identity};
 use audiobatch_playback::Player;
 use gpui_kit::{App, Context, Window};
 
@@ -66,11 +66,17 @@ impl AppView {
         }
         // The gain applies to every selected file.
         let gain = custom_gain_from_decibels(decibels);
+        // While an analysis runs, a record can describe an earlier version than the one that is being analyzed.
+        let read_version = self.is_analyzing();
         let changed = self.table.update(cx, |state, cx| {
             let delegate = state.delegate_mut();
             let mut changed = false;
             for path in &selected {
-                changed |= delegate.set_custom_gain(path, gain);
+                let version = read_version.then(|| file_identity(path)).flatten();
+                changed |= match version {
+                    Some(version) => delegate.set_custom_gain_of_version(path, gain, version),
+                    None => delegate.set_custom_gain(path, gain),
+                };
             }
             if changed {
                 cx.notify();
@@ -138,6 +144,16 @@ impl AppView {
         if self.pending_gain_paths.is_empty() {
             self.gain_store_task = None;
         }
+    }
+
+    /// Submits the edits that waited for the result of their version, except those whose debounce still runs.
+    pub(super) fn store_settled_gains(&self, paths: &[PathBuf], cx: &mut Context<Self>) {
+        let settled: Vec<_> = paths
+            .iter()
+            .filter(|path| !self.pending_gain_paths.contains(path))
+            .cloned()
+            .collect();
+        self.persist_gain_edits(&settled, cx);
     }
 
     /// Applies gain only to matching source analysis, retaining static waveform gain without a decoder.

@@ -23,7 +23,7 @@ use audiobatch_core::format::{
     format_folder, format_loudness_compact, format_peak_compact, format_sample_rate_compact, format_status,
     format_true_peak_compact, format_type_label,
 };
-use audiobatch_core::record::same_custom_gain;
+use audiobatch_core::record::{FileIdentity, same_custom_gain};
 use audiobatch_core::sorting::compare_natural;
 use audiobatch_core::{AnalysisRecord, AnalysisStatus, MeasurementProducer, WaveformOverview};
 use gpui_kit::component::menu::PopupMenu;
@@ -744,9 +744,28 @@ impl ResultsDelegate {
         self.adopt_record(record, Some(snapshot));
     }
 
-    /// Sets or clears the custom gain of a file with a usable result.
+    /// Sets or clears the custom gain of a file with a usable result, for the version that its record describes.
     /// Returns true when the gain changed.
     pub fn set_custom_gain(&mut self, path: &Path, custom_gain_db: Option<f32>) -> bool {
+        let Some(record) = self.row_for(path).and_then(ResultRow::ready_record) else {
+            return false;
+        };
+        let version = FileIdentity {
+            file_size: record.file_size,
+            modified_time_ms: record.modified_time_ms,
+        };
+        self.set_custom_gain_of_version(path, custom_gain_db, version)
+    }
+
+    /// Sets or clears the custom gain of a file with a usable result, for the given version of the file.
+    /// The row shows the gain at once, and the result of that version keeps it when it arrives.
+    /// Returns true when the gain changed.
+    pub fn set_custom_gain_of_version(
+        &mut self,
+        path: &Path,
+        custom_gain_db: Option<f32>,
+        version: FileIdentity,
+    ) -> bool {
         let revision = self.gain_revision + 1;
         let Some(record) = self
             .row_mut(path)
@@ -755,16 +774,16 @@ impl ResultsDelegate {
         else {
             return false;
         };
+        let changed = !same_custom_gain(record.custom_gain_db, custom_gain_db);
+        record.custom_gain_db = custom_gain_db;
         let edit = CustomGainEdit {
-            file_size: record.file_size,
-            modified_time_ms: record.modified_time_ms,
+            file_size: version.file_size,
+            modified_time_ms: version.modified_time_ms,
             gain: custom_gain_db,
             pending: true,
             revision,
             completion: None,
         };
-        let changed = !same_custom_gain(record.custom_gain_db, custom_gain_db);
-        record.custom_gain_db = custom_gain_db;
         self.gain_revision = revision;
         self.gain_edits.insert(path.to_path_buf(), edit);
         changed

@@ -280,7 +280,7 @@ impl AppView {
             self.store_unlisted_gains(files, cx);
         }
         let mut planned_total = None;
-        let mut finished = 0;
+        let mut finished = Vec::new();
         let mut selected_finished = false;
         let mut completed = false;
         let excluded = &self.excluded;
@@ -313,7 +313,7 @@ impl AppView {
                         if excluded.contains(&record.path) {
                             continue;
                         }
-                        finished += 1;
+                        finished.push(record.path.clone());
                         selected_finished |= selected == Some(record.path.as_path());
                         let mut record = *record;
                         record.spectrogram = None;
@@ -335,12 +335,13 @@ impl AppView {
                 run.planned = true;
                 run.total = total;
             }
-            run.finished += finished;
+            run.finished += finished.len();
             run.completed |= completed;
             if completed {
                 tracing::info!("{}", run.log_line());
             }
         }
+        self.store_settled_gains(&finished, cx);
         self.update_run_status(cx);
         if planned_total.is_some() || completed {
             self.restore_selection(cx);

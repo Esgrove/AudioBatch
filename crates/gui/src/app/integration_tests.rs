@@ -1495,6 +1495,41 @@ async fn integration_slider_retained_scan_gain_overrides_earlier_cached_result(c
     wait_for_gain(&workflow, &source, Some(0.1), cx).await;
 }
 
+/// A gain set while a changed file is analyzed belongs to the version that the arriving result describes.
+/// It is kept whether the edit is submitted before or after that result.
+#[gpui_kit::test]
+async fn integration_gain_set_while_a_changed_file_is_analyzed_is_kept(cx: &mut TestAppContext) {
+    let workflow = Workflow::new(cx);
+    let source = workflow.copy("sine_stereo_44100_16.wav", "changed.wav");
+    workflow.add(vec![source.clone()], cx);
+    workflow.idle(cx).await;
+    workflow.select(&source, cx);
+    for (replacement, channels, submit, gain) in [
+        ("sine_mono_48000_24.wav", 1, false, 0.1),
+        ("sine_stereo_96000_16.wav", 2, true, 0.2),
+    ] {
+        workflow.preview(&source, cx).await;
+        fs::copy(test_fixtures::fixture(replacement), &source).expect("replace the source");
+        workflow.dispatch(Rescan, cx);
+        // The result cannot arrive yet, because its delivery waits for the clock of the test.
+        cx.read(|cx| assert!(workflow.view.read(cx).is_analyzing()));
+        wheel_gain(&workflow, 1, cx);
+        if submit {
+            workflow.view.update(cx, AppView::store_selected_gain);
+        }
+        workflow.idle(cx).await;
+        cx.read(|cx| {
+            let record = workflow.view.read(cx).selected_record(cx).expect("new version");
+            assert_eq!(record.channels, channels);
+            assert!(
+                same_custom_gain(record.custom_gain_db, Some(gain)),
+                "submitted: {submit}"
+            );
+        });
+        wait_for_gain(&workflow, &source, Some(gain), cx).await;
+    }
+}
+
 /// Keeps overlapping batch edits on their latest deadline and submits paths dropped from the edited selection.
 #[gpui_kit::test]
 async fn integration_slider_overlapping_gain_selections_keep_latest_deadline(cx: &mut TestAppContext) {
