@@ -8,6 +8,7 @@
 #include "Parameters.h"
 #include "plugin-shared/analysis/StereoPositionCurve.h"
 #include "plugin-shared/ui/particles/ParticleRenderer.h"
+#include "plugin-shared/ui/PlotReadout.h"
 #include "plugin-shared/ui/PluginLookAndFeel.h"
 #include "plugin-shared/ui/Theme.h"
 #include "ui/PositionProfile.h"
@@ -208,6 +209,20 @@ juce::Colour bandColour(const std::size_t band, const Crossovers& crossovers)
     return juce::Colour::fromFloatRGBA(colour.red, colour.green, colour.blue, 1.0F);
 }
 
+/// Returns the text of the pill with the Width of a band.
+juce::String widthLabel(const double width)
+{
+    return "Width " + juce::String(width, 2);
+}
+
+/// Returns the rounded pill of a short text centred on a point.
+juce::Rectangle<float> labelPillBounds(const juce::String& text, const juce::Point<float> centre)
+{
+    const float width = juce::GlyphArrangement::getStringWidth(plugin_shared::textFont(LABEL_FONT_HEIGHT), text)
+        + PILL_PADDING * 2.0F;
+    return juce::Rectangle<float>(width, LABEL_FONT_HEIGHT + PILL_PADDING).withCentre(centre);
+}
+
 /// Paints a short text in a rounded pill centred on a point, faded by an opacity.
 void paintLabelPill(
     juce::Graphics& graphics,
@@ -217,14 +232,11 @@ void paintLabelPill(
     const juce::Colour textColour = juce::Colour(plugin_shared::PLOT_PALETTE.text)
 )
 {
-    const auto font = plugin_shared::textFont(LABEL_FONT_HEIGHT);
-    const float width = juce::GlyphArrangement::getStringWidth(font, text) + PILL_PADDING * 2.0F;
-    const float height = LABEL_FONT_HEIGHT + PILL_PADDING;
-    const auto pill = juce::Rectangle<float>(width, height).withCentre(centre);
+    const auto pill = labelPillBounds(text, centre);
     graphics.setColour(juce::Colour(plugin_shared::PLOT_PALETTE.window).withAlpha(PILL_BACKGROUND_ALPHA * opacity));
-    graphics.fillRoundedRectangle(pill, height * 0.5F);
+    graphics.fillRoundedRectangle(pill, pill.getHeight() * 0.5F);
     graphics.setColour(textColour.withAlpha(opacity));
-    graphics.setFont(font);
+    graphics.setFont(plugin_shared::textFont(LABEL_FONT_HEIGHT));
     graphics.drawText(text, pill, juce::Justification::centred);
 }
 
@@ -691,7 +703,47 @@ juce::Rectangle<float> SpatialSpectrogramView::framesPerSecondArea() const
 {
     const auto plot = getPlotBounds().reduced(LABEL_INSET);
     const float width = std::min(FPS_LABEL_WIDTH, std::max(0.0F, plot.getWidth()));
-    return {plot.getRight() - width, plot.getY(), width, LABEL_FONT_HEIGHT};
+    const float top = plot.getY() + LABEL_FONT_HEIGHT + LABEL_INSET;
+    return {plot.getRight() - width, top, width, LABEL_FONT_HEIGHT + PILL_PADDING};
+}
+
+/// Returns the refresh rate, with the GPU time per frame when it is measured, or nothing while the rate is hidden.
+juce::String SpatialSpectrogramView::framesPerSecondText() const
+{
+    if (!framesPerSecond.has_value()) {
+        return {};
+    }
+    auto text = juce::String(juce::roundToInt(*framesPerSecond)) + " FPS";
+    if (gpuFrameMilliseconds.has_value()) {
+        text << " | " << juce::String(*gpuFrameMilliseconds, 1) << " ms GPU";
+    }
+    return text;
+}
+
+/// Returns the place of a band's name, centred between its crossover lines at the top of the plot.
+juce::Rectangle<float> SpatialSpectrogramView::bandNameArea(const std::size_t band, const Crossovers& crossovers) const
+{
+    const auto plot = getPlotBounds();
+    const float left = band > 0 ? frequencyToX(static_cast<double>(crossovers.at(band - 1))) : plot.getX();
+    const float right
+        = band < CROSSOVER_COUNT ? frequencyToX(static_cast<double>(crossovers.at(band))) : plot.getRight();
+    return {left, plot.getY() + LABEL_INSET, right - left, LABEL_FONT_HEIGHT};
+}
+
+/// Returns the pill with the Width of a hovered band, below its name, or below the frame rate where the two would meet.
+juce::Rectangle<float> SpatialSpectrogramView::bandWidthLabelBounds(
+    const std::size_t band,
+    const Crossovers& crossovers
+) const
+{
+    const auto name = bandNameArea(band, crossovers);
+    const auto centre = name.getCentre().translated(0.0F, LABEL_FONT_HEIGHT + LABEL_INSET * 2.0F);
+    const auto pill = labelPillBounds(widthLabel(bandWidth(band)), centre);
+    if (!framesPerSecond.has_value()) {
+        return pill;
+    }
+    const auto rate = plugin_shared::plotReadoutBounds(framesPerSecondText(), framesPerSecondArea());
+    return pill.expanded(LABEL_INSET, 0.0F).intersects(rate) ? pill.withY(rate.getBottom() + LABEL_INSET) : pill;
 }
 
 /// Returns the band's independent Width target, regardless of its source trims.
@@ -797,16 +849,14 @@ void SpatialSpectrogramView::paintBands(juce::Graphics& graphics, const Crossove
             graphics.fillRect(region);
         }
 
-        const juce::Rectangle<float> nameArea(left, plot.getY() + LABEL_INSET, right - left, LABEL_FONT_HEIGHT);
         graphics.setColour(
             juce::Colour(plugin_shared::PLOT_PALETTE.text)
                 .withAlpha(BAND_LABEL_ALPHA + (1.0F - BAND_LABEL_ALPHA) * highlight)
         );
-        graphics.drawText(bandName(band), nameArea, juce::Justification::centred);
+        graphics.drawText(bandName(band), bandNameArea(band, crossovers), juce::Justification::centred);
         if (highlight > 0.0F) {
-            const auto widthText = "Width " + juce::String(bandWidth(band), 2);
-            const auto widthArea = nameArea.translated(0.0F, LABEL_FONT_HEIGHT + LABEL_INSET * 2.0F);
-            paintLabelPill(graphics, widthText, widthArea.getCentre(), highlight);
+            const auto centre = bandWidthLabelBounds(band, crossovers).getCentre();
+            paintLabelPill(graphics, widthLabel(bandWidth(band)), centre, highlight);
         }
         left = right;
     }
@@ -1053,20 +1103,13 @@ void SpatialSpectrogramView::paintAxisLabels(juce::Graphics& graphics) const
     }
 }
 
-/// Paints the display refresh rate in the top-right corner of the plot when it is shown,
-/// small and monospaced like a game's frame rate overlay, with the GPU time per frame when it is measured.
+/// Paints the display refresh rate at the right of the plot, below the row of the band names, when it is shown.
 void SpatialSpectrogramView::paintFramesPerSecond(juce::Graphics& graphics) const
 {
     if (!framesPerSecond.has_value()) {
         return;
     }
-    graphics.setFont(plugin_shared::monoFont(LABEL_FONT_HEIGHT));
-    graphics.setColour(juce::Colour(plugin_shared::PLOT_PALETTE.text));
-    auto text = juce::String(juce::roundToInt(*framesPerSecond)) + " FPS";
-    if (gpuFrameMilliseconds.has_value()) {
-        text << " | " << juce::String(*gpuFrameMilliseconds, 1) << " ms GPU";
-    }
-    graphics.drawText(text, framesPerSecondArea(), juce::Justification::centredRight);
+    plugin_shared::paintPlotReadout(graphics, framesPerSecondText(), framesPerSecondArea());
 }
 
 /// Says in the middle of the plot why no particles are drawn: rendering is bypassed, or the GPU renderer failed.

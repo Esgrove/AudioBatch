@@ -171,7 +171,10 @@ private:
     [[nodiscard]] const SpectrogramBandResponses& bandResponses(const Crossovers& crossovers);
     [[nodiscard]] Crossovers currentCrossovers() const;
     [[nodiscard]] SpectrogramOverlayState currentOverlayState() const;
+    [[nodiscard]] juce::Rectangle<float> bandNameArea(std::size_t band, const Crossovers& crossovers) const;
+    [[nodiscard]] juce::Rectangle<float> bandWidthLabelBounds(std::size_t band, const Crossovers& crossovers) const;
     [[nodiscard]] juce::Rectangle<float> framesPerSecondArea() const;
+    [[nodiscard]] juce::String framesPerSecondText() const;
     [[nodiscard]] juce::Rectangle<float> frequencyAxisLabelBounds(double frequency) const;
     [[nodiscard]] juce::Rectangle<float> positionAxisLabelBounds(double position) const;
     [[nodiscard]] juce::Rectangle<float> positionCurveLabelBounds(float difference, bool leftChannel) const;

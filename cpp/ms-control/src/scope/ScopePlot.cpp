@@ -10,6 +10,7 @@
 #include "plugin-shared/ui/MeterRange.h"
 #include "plugin-shared/ui/particles/ParticleColours.h"
 #include "plugin-shared/ui/particles/ParticleRenderer.h"
+#include "plugin-shared/ui/PlotReadout.h"
 #include "plugin-shared/ui/PluginLookAndFeel.h"
 #include "plugin-shared/ui/Theme.h"
 #include "scope/ScopeAnalysis.h"
@@ -59,8 +60,8 @@ constexpr float LABEL_OUTSIDE {10.0F};
 constexpr int LEVEL_GUIDE_DB {12};
 /// Smallest distance between two labelled level guides, in pixels.
 constexpr float MIN_LEVEL_LABEL_DISTANCE {24.0F};
-/// Width of the frame rate, which fits "240 FPS".
-constexpr float FRAME_RATE_WIDTH {52.0F};
+/// Width of the frame rate, which fits "240 FPS" and its background.
+constexpr float FRAME_RATE_WIDTH {56.0F};
 /// Opacity of the lines between the quadrants of the grid.
 constexpr float SEPARATOR_ALPHA {0.4F};
 /// Opacity of the outline of the selected quadrant.
@@ -525,11 +526,7 @@ void ScopePlot::paint(juce::Graphics& graphics)
         paintGrid(graphics);
     }
     if (framesPerSecond.has_value()) {
-        graphics.setFont(plugin_shared::monoFont(LABEL_FONT_HEIGHT));
-        graphics.setColour(juce::Colour(plugin_shared::PLOT_PALETTE.text));
-        graphics.drawText(
-            juce::String(*framesPerSecond) + " FPS", getFrameRateArea(), juce::Justification::centredRight, false
-        );
+        plugin_shared::paintPlotReadout(graphics, juce::String(*framesPerSecond) + " FPS", getFrameRateArea());
     }
 }
 

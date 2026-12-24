@@ -10,6 +10,7 @@
 #include "plugin-shared/tests/DesktopTestSupport.h"
 #include "plugin-shared/ui/particles/ParticlePresenter.h"
 #include "plugin-shared/ui/particles/ParticleRenderer.h"
+#include "plugin-shared/ui/PlotReadout.h"
 #include "plugin-shared/ui/PluginLookAndFeel.h"
 #include "ui/SpatialSpectrogramView.h"
 #include "ui/SpectrogramParticles.h"
@@ -95,6 +96,24 @@ struct SpectrogramViewTestAccess {
     [[nodiscard]] juce::Rectangle<float> frameRateLabel() const
     {
         return view.framesPerSecondArea();
+    }
+
+    /// Returns the painted background of the frame rate.
+    [[nodiscard]] juce::Rectangle<float> frameRateReadout() const
+    {
+        return plugin_shared::plotReadoutBounds(view.framesPerSecondText(), view.framesPerSecondArea());
+    }
+
+    /// Returns the place of a band's name.
+    [[nodiscard]] juce::Rectangle<float> bandName(const std::size_t band) const
+    {
+        return view.bandNameArea(band, view.currentCrossovers());
+    }
+
+    /// Returns the pill with the Width of a hovered band.
+    [[nodiscard]] juce::Rectangle<float> bandWidthLabel(const std::size_t band) const
+    {
+        return view.bandWidthLabelBounds(band, view.currentCrossovers());
     }
 
     /// Returns the label bounds used by the position mapping overlay without painting pixels.
@@ -218,6 +237,35 @@ TEST(SpectrogramLayout, MaximizedAxesStayInsideTheExpandedPlotWithoutCornerOrCro
     }
 }
 
+/// The frame rate keeps to its own row, and the Width pill of the band under it moves down.
+TEST(SpectrogramLayout, FrameRateNeverCoversABandNameOrItsWidth)
+{
+    ImageControlProcessor processor;
+    SpatialSpectrogramView view(processor.getParameters(), processor.getEditorState(), processor.getHistory());
+    const SpectrogramViewTestAccess access(view);
+    const auto lastBand = BAND_COUNT - 1;
+    for (const bool maximized : {false, true}) {
+        view.setMaximized(maximized);
+        for (int width = 200; width <= 1200; width += 7) {
+            SCOPED_TRACE(width);
+            view.setSize(width, 200);
+            view.setFrameStatistics(std::nullopt, std::nullopt);
+            const auto free = access.bandWidthLabel(lastBand);
+            view.setFrameStatistics(240.0, 12.5);
+            const auto rate = access.frameRateReadout();
+            EXPECT_TRUE(view.getPlotBounds().contains(rate));
+            for (std::size_t band = 0; band < BAND_COUNT; ++band) {
+                EXPECT_FALSE(access.bandName(band).intersects(rate));
+                EXPECT_FALSE(access.bandWidthLabel(band).intersects(rate));
+                EXPECT_FALSE(access.bandWidthLabel(band).intersects(access.bandName(band)));
+            }
+            if (!free.expanded(4.0F, 0.0F).intersects(rate)) {
+                EXPECT_EQ(access.bandWidthLabel(lastBand), free);
+            }
+        }
+    }
+}
+
 /// FPS stays right-anchored in either layout, and maximized endpoint pills keep only their measured text padding.
 TEST(SpectrogramLayout, FrameRateUsesTopRightAndMaximizedFrequencyLabelsFitTheirGlyphs)
 {
@@ -232,7 +280,7 @@ TEST(SpectrogramLayout, FrameRateUsesTopRightAndMaximizedFrequencyLabelsFitTheir
             const auto fps = access.frameRateLabel();
             EXPECT_TRUE(plot.contains(fps));
             EXPECT_FLOAT_EQ(fps.getRight(), plot.getRight() - 4.0F);
-            EXPECT_FLOAT_EQ(fps.getY(), plot.getY() + 4.0F);
+            EXPECT_FLOAT_EQ(fps.getY(), plot.getY() + 19.0F);
             const auto endpoint = access.frequencyAxisLabel(20'000.0);
             if (maximized) {
                 const float textWidth = juce::GlyphArrangement::getStringWidth(plugin_shared::textFont(11.0F), "20k");

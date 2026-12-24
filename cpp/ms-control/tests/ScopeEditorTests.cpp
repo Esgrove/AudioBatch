@@ -15,6 +15,7 @@
 #include "plugin-shared/ui/HistorySeries.h"
 #include "plugin-shared/ui/particles/Particle.h"
 #include "plugin-shared/ui/particles/ParticleRenderer.h"
+#include "plugin-shared/ui/PlotReadout.h"
 #include "plugin-shared/ui/PluginLookAndFeel.h"
 #include "plugin-shared/ui/RadioChoice.h"
 #include "plugin-shared/ui/SettingsChoices.h"
@@ -633,6 +634,9 @@ TEST(ScopeGrid, LabelsFitTheSmallestQuadrants)
             }
         }
     }
+    // Its background fits the area, so the labels it covers are the ones left out.
+    const auto rateArea = plot.getFrameRateArea();
+    EXPECT_GT(plugin_shared::plotReadoutBounds("240 FPS", rateArea).getX(), rateArea.getX());
     // The frame rate takes the place of a label under it.
     plot.setFramesPerSecond(60.0);
     for (const auto& pane : plot.getPanes()) {

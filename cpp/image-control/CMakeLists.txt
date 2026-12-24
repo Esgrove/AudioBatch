@@ -275,6 +275,8 @@ set(PLUGIN_SHARED_SOURCES
     "${PLUGIN_SHARED_DIR}/ui/particles/Particle.h"
     "${PLUGIN_SHARED_DIR}/ui/particles/ParticleColours.cpp"
     "${PLUGIN_SHARED_DIR}/ui/particles/ParticleColours.h"
+    "${PLUGIN_SHARED_DIR}/ui/PlotReadout.cpp"
+    "${PLUGIN_SHARED_DIR}/ui/PlotReadout.h"
     "${PLUGIN_SHARED_DIR}/ui/HistoryAttachments.cpp"
     "${PLUGIN_SHARED_DIR}/ui/HistoryAttachments.h"
     "${PLUGIN_SHARED_DIR}/ui/HistorySeries.h"
