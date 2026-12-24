@@ -212,6 +212,7 @@ impl OutputRenderer {
 
     /// Fills an interleaved device buffer, converting each sample with `convert`.
     /// Outputs silence while paused, before the first frame of the current generation arrives, and after the end.
+    /// It is silent and holds the playhead while an insert is being replaced too, so no frame is heard without it.
     /// Stale frames are dropped while paused too, so a paused seek leaves room for the new position.
     #[cfg_attr(audiobatch_rtsan, sanitize(realtime = "nonblocking"))]
     pub fn render<T: Copy>(&mut self, output: &mut [T], convert: impl Fn(f32) -> T) {
@@ -228,6 +229,11 @@ impl OutputRenderer {
         }
 
         let generation = self.shared.generation.load(Ordering::Acquire);
+        if self.insert.is_suspended() {
+            drop_stale_frames(&mut self.consumer, generation);
+            output.fill(convert(0.0));
+            return;
+        }
         let playing = self.shared.playing.load(Ordering::Relaxed);
         let mut last_position = None;
         let mut ran_out = false;

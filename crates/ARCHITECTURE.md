@@ -707,6 +707,8 @@ For a mono file, `InsertRenderer` folds the output back to mono, so the preview 
 A plugin whose `process` call fails is recorded in the chain's `PreviewFailure`, and the chain goes silent.
 The UI thread then formats the message and turns the preview off, because formatting allocates.
 Before instances are prepared again, `detach_plugin_preview` removes the chain and waits for the callback to let go.
+`Player::suspend_insert` keeps the output silent and the playhead still from then on until the next `set_insert`,
+so replacing the chain never lets the unprocessed file through.
 
 **Realtime rules.**
 The callback, every `PreviewInsert`, and `PreviewChain` must not allocate, lock, block, or wait for I/O.

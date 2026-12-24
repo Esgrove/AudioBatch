@@ -110,6 +110,11 @@ impl InsertRenderer {
         self.insert.as_ref().is_some_and(|change| change.insert.is_some())
     }
 
+    /// Returns true while the output waits for the next insert.
+    pub fn is_suspended(&self) -> bool {
+        self.insert.as_ref().is_some_and(|change| change.suspended)
+    }
+
     /// Makes the insert changes pending at entry, leaving later commands for the next callback.
     /// A change is only made while the retire queue has room for the insert it replaces,
     /// so an insert is never dropped on the audio thread.
@@ -492,8 +497,10 @@ mod test_insert_playback {
         latency: Arc<AtomicUsize>,
     }
 
-    /// An insert that delays its input by its latency, and can output NaN or silence the right channel instead.
+    /// An insert that delays its input by its latency and scales it,
+    /// and can output NaN or silence the right channel instead.
     struct FakeInsert {
+        gain: f32,
         tail: usize,
         non_finite: bool,
         mutes_right: bool,
@@ -524,6 +531,7 @@ mod test_insert_playback {
             let probe = Probe::default();
             probe.latency.store(latency, Ordering::Relaxed);
             let insert = Self {
+                gain: 1.0,
                 tail,
                 non_finite: false,
                 mutes_right: false,
@@ -576,6 +584,8 @@ mod test_insert_playback {
                     *right = std::mem::replace(delayed_right, *right);
                     self.index = (self.index + 1) % latency;
                 }
+                *left *= self.gain;
+                *right *= self.gain;
             }
             if self.mutes_right {
                 right.fill(0.0);
@@ -1125,6 +1135,63 @@ mod test_insert_playback {
     }
 
     #[test]
+    fn a_chain_being_replaced_is_never_bypassed() {
+        const GAIN: f32 = 0.1;
+        const LEVEL: f32 = 0.5;
+        // The processed level with room for rounding.
+        const CEILING: f32 = 0.050_001;
+        for latency in [0, 131] {
+            let ProbedInsert { mut insert, .. } = FakeInsert::with_probe(latency, 0);
+            insert.gain = GAIN;
+            let mut harness = Harness::with_insert(insert);
+            harness.push(0, 1000, |_| LEVEL);
+            harness.render(latency + 200);
+            assert_eq!(harness.position(), 200);
+
+            harness.control.suspend().expect("room for the removal");
+            for _ in 0..4 {
+                let output = harness.render(64);
+                assert!(
+                    output.iter().all(|sample| sample.abs() <= CEILING),
+                    "latency {latency}: unprocessed audio was heard"
+                );
+            }
+            assert!(harness.control.is_settled());
+            assert_eq!(harness.position(), 200, "latency {latency}: the playhead waits");
+
+            let ProbedInsert { mut insert, .. } = FakeInsert::with_probe(latency, 0);
+            insert.gain = GAIN;
+            harness.control.set(Some(insert)).expect("room for the replacement");
+            if latency > 0 {
+                harness.push(200, 1000, |_| LEVEL);
+            }
+            let output = harness.render(latency + 200);
+            assert!(output.iter().all(|sample| sample.abs() <= CEILING));
+            assert_close(output[latency + 199], LEVEL * GAIN, "the replacement plays");
+            assert_eq!(harness.position(), 400, "latency {latency}: no source frame is skipped");
+        }
+    }
+
+    #[test]
+    fn suspending_without_an_insert_keeps_direct_playback() {
+        let ProbedInsert { insert, .. } = FakeInsert::with_probe(0, 0);
+        let mut harness = Harness::with_insert(insert);
+        harness.push(0, 1000, |_| 0.5);
+        harness.control.set(None).expect("room for the removal");
+        harness.control.suspend().expect("nothing to suspend");
+        harness.render(100);
+        assert_eq!(harness.position(), 100);
+        harness.control.hold().expect("room for the hold");
+        assert!(harness.render(100).iter().all(|sample| sample.abs() < f32::EPSILON));
+        assert_eq!(harness.position(), 100);
+        assert_eq!(harness.shared.underruns.load(Ordering::Relaxed), 0);
+        assert!(harness.is_playing());
+        harness.control.set(None).expect("room for the release");
+        harness.render(100);
+        assert_eq!(harness.position(), 200);
+    }
+
+    #[test]
     fn a_chain_change_after_the_end_leaves_the_next_play_starting_over() {
         for transition in ["swap", "removal", "latency", "compensation"] {
             let ProbedInsert { insert, probe } = FakeInsert::with_probe(131, 0);
@@ -1366,6 +1433,7 @@ mod test_insert_playback {
             commands
                 .push(InsertChange {
                     insert: None,
+                    suspended: false,
                     tail: Arc::clone(&tail),
                 })
                 .expect("initial command capacity");
@@ -1380,6 +1448,7 @@ mod test_insert_playback {
                     if commands
                         .push(InsertChange {
                             insert: None,
+                            suspended: false,
                             tail: Arc::clone(&tail),
                         })
                         .is_ok()

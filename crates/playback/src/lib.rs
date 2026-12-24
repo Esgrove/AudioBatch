@@ -465,6 +465,21 @@ impl Player {
         Ok(())
     }
 
+    /// Takes the current insert out to replace it.
+    /// The output stays silent and the playhead still until the next `set_insert`,
+    /// so the file is not heard without its effect while the replacement is prepared.
+    /// Without a current insert, playback goes on.
+    ///
+    /// # Errors
+    ///
+    /// Returns `InsertError::QueueFull` when the audio callback is not taking changes,
+    /// because the stream is not running.
+    pub fn suspend_insert(&mut self) -> Result<(), InsertError> {
+        self.insert.suspend()?;
+        self.apply_insert_changes_when_idle();
+        Ok(())
+    }
+
     /// Forces any queued insert changes to settle on the control thread and returns retired inserts.
     /// Safe to call when a paused or stalled stream has not serviced the queue on its own.
     pub fn flush_insert_changes(&mut self) -> Vec<Box<dyn PreviewInsert>> {

@@ -168,8 +168,8 @@ impl AppView {
     }
 
     /// Gives the player a new chain of the enabled plugins.
-    /// It takes the chain out instead while the preview is off, no plugin is enabled,
-    /// or the instances are not yet prepared for the player's rate, which the next tick does.
+    /// It takes the chain out instead while the preview is off or no plugin is enabled,
+    /// and suspends it while the instances are not yet prepared for the player's rate, which the next tick does.
     /// An enabled plugin that is not ready turns the preview off with its error.
     pub(super) fn refresh_plugin_preview(&mut self, cx: &mut Context<Self>) {
         let Some(ui) = UiThread::current() else {
@@ -185,7 +185,12 @@ impl AppView {
         };
         player.set_latency_compensation(self.settings.compensate_preview_latency);
         self.plugins.preview.detached();
-        let chain = if self.settings.preview_plugin_chain && self.plugins.chain.sample_rate() == player.output_rate() {
+        let chain = if self.settings.preview_plugin_chain {
+            if self.plugins.chain.sample_rate() != player.output_rate() {
+                // The next tick prepares the instances and refreshes the preview, which stays silent until then.
+                retire_player_insert(player);
+                return;
+            }
             self.plugins
                 .chain
                 .replace_preview_chain(&ui, || retire_player_insert(player))
@@ -193,6 +198,7 @@ impl AppView {
             retire_player_insert(player);
             Ok(None)
         };
+        // Every outcome sets the insert, because the player stays silent after the retirement until then.
         match chain {
             Ok(Some(chain)) => {
                 let failure = chain.failure();
@@ -205,13 +211,19 @@ impl AppView {
                     }
                 }
             }
-            Ok(None) => {}
-            Err(error) => self.turn_plugin_preview_off(error.to_string(), cx),
+            Ok(None) => {
+                let _ = player.set_insert(None);
+            }
+            Err(error) => {
+                let _ = player.set_insert(None);
+                self.turn_plugin_preview_off(error.to_string(), cx);
+            }
         }
     }
 
     /// Takes the chain out of the player and waits until the audio callback has let go of it,
     /// so the instances can be prepared again.
+    /// The player is silent from then on, so the caller refreshes the preview when it is done with the instances.
     /// After `DETACH_TIMEOUT` it gives up, which happens only when the stream stopped,
     /// and preparing an instance the callback still holds then fails with a message in the chain window.
     pub(super) fn detach_plugin_preview(&mut self) {
@@ -326,11 +338,12 @@ impl AppView {
 }
 
 /// Returns callback ownership before another chain can lease the same native processors.
+/// A player with a chain stays silent until the next `set_insert`, instead of playing the file unprocessed.
 /// Idle or paused streams settle immediately via control exclusion.
 /// Active streams get one short callback window before control exclusion reclaims the insert
 /// without blocking the UI for 250 ms.
 fn retire_player_insert(player: &mut Player) {
-    let _ = player.set_insert(None);
+    let _ = player.suspend_insert();
     if !player.is_insert_settled() {
         let deadline = Instant::now() + Duration::from_millis(25).min(DETACH_TIMEOUT);
         while !player.is_insert_settled() && Instant::now() < deadline {

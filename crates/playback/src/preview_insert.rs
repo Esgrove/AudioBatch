@@ -5,6 +5,8 @@
 //! The insert it replaces goes back over a second queue, so it is dropped on the player's thread,
 //! never on the audio thread where freeing memory could cause a dropout.
 //! The callback counts the swaps it has made, which tells the player when a detach has taken effect.
+//! Replacing an insert that must be destroyed or reconfigured first takes two changes.
+//! The first one suspends the output, so the file is never heard without its effect in between.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -48,6 +50,8 @@ pub trait PreviewInsert: Send {
 pub struct InsertChange {
     /// The next insert, or none to remove the current one.
     pub(crate) insert: Option<Box<dyn PreviewInsert>>,
+    /// True when another insert is still to come, so the output stays silent and the playhead still until then.
+    pub(crate) suspended: bool,
     /// Tail of this insert, shared only with its own control-thread updates.
     pub(crate) tail: Arc<AtomicUsize>,
 }
@@ -58,6 +62,8 @@ pub struct InsertControl {
     commands: Producer<InsertChange>,
     /// Tail of the latest queued insert, not an earlier insert still awaiting retirement.
     tail: Arc<AtomicUsize>,
+    /// True when the latest queued change holds an insert.
+    attached: bool,
     /// Receives replaced inserts and tail storage for control-thread disposal.
     retired: Consumer<InsertChange>,
     /// Number of changes sent so far.
@@ -82,22 +88,26 @@ impl InsertControl {
     /// Returns an error when earlier changes are still waiting, because the audio callback is not running.
     /// The insert is dropped on this thread then.
     pub fn set(&mut self, insert: Option<Box<dyn PreviewInsert>>) -> Result<(), InsertError> {
-        let tail = Arc::new(AtomicUsize::new(
-            insert.as_ref().map_or(0, |insert| insert.tail_frames()),
-        ));
-        if self
-            .commands
-            .push(InsertChange {
-                insert,
-                tail: Arc::clone(&tail),
-            })
-            .is_err()
-        {
-            return Err(InsertError::QueueFull);
-        }
-        self.tail = tail;
-        self.sent += 1;
-        Ok(())
+        self.send(insert, false)
+    }
+
+    /// Takes the current insert out, and silences the output until the next `set`.
+    /// Without a current insert it changes nothing, so direct playback goes on.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when earlier changes are still waiting, because the audio callback is not running.
+    pub fn suspend(&mut self) -> Result<(), InsertError> {
+        if self.attached { self.hold() } else { Ok(()) }
+    }
+
+    /// Silences the output until the next `set`, also without a current insert.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when earlier changes are still waiting, because the audio callback is not running.
+    pub fn hold(&mut self) -> Result<(), InsertError> {
+        self.send(None, true)
     }
 
     /// Returns the inserts the audio callback has replaced since the last call, for dropping on this thread.
@@ -117,6 +127,25 @@ impl InsertControl {
     pub fn set_tail(&self, frames: usize) {
         self.tail.store(frames, Ordering::Relaxed);
     }
+
+    /// Queues one change for the audio callback.
+    fn send(&mut self, insert: Option<Box<dyn PreviewInsert>>, suspended: bool) -> Result<(), InsertError> {
+        let attached = insert.is_some();
+        let tail = Arc::new(AtomicUsize::new(
+            insert.as_ref().map_or(0, |insert| insert.tail_frames()),
+        ));
+        self.commands
+            .push(InsertChange {
+                insert,
+                suspended,
+                tail: Arc::clone(&tail),
+            })
+            .map_err(|_| InsertError::QueueFull)?;
+        self.tail = tail;
+        self.attached = attached;
+        self.sent += 1;
+        Ok(())
+    }
 }
 
 /// Creates the queues between the player and the audio callback.
@@ -128,6 +157,7 @@ pub fn insert_channel(shared: Arc<SharedState>) -> (InsertControl, InsertRendere
     let control = InsertControl {
         commands: command_producer,
         tail: Arc::new(AtomicUsize::new(0)),
+        attached: false,
         retired: retired_consumer,
         sent: 0,
         shared,
