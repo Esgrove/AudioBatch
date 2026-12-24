@@ -782,6 +782,117 @@ class CliIntegration(unittest.TestCase):
         assert info is not None
         assert info.bits_per_sample == 16
 
+    def check_damaged_source(self, name: str, contents: bytes, frames: int, notice: str | None) -> None:
+        """Analysis and normalization must both see every frame that is present, and only a real loss is reported."""
+        with self.subTest(source=name):
+            source = self.audio / name
+            source.write_bytes(contents)
+            self.analyze(source)
+            assert self.database_row(source)["length_in_samples"] == frames
+            result = self.invoke("--normalize", "--delete", "--peak", "-1", "--output", "json", source)
+            output = Path(str(json.loads(result.stdout)[0]["path"]))
+            info = AIFF(output).info
+            assert info is not None
+            assert info.length * info.sample_rate == frames
+            reported = result.stdout + result.stderr
+            if notice is None:
+                assert "failed to decode" not in reported, reported
+                assert "the file states" not in reported, reported
+            else:
+                assert notice in reported, reported
+
+    def test_wav_sizes_beyond_the_file_keep_the_audio(self) -> None:
+        """Pipes and interrupted downloads leave WAV sizes larger than the file, whose audio is still complete."""
+        tone = (FIXTURES / TONE).read_bytes()
+        sizes = tone.index(b"data") + 4
+        samples = sizes + 4
+        streamed = with_number(with_number(tone, 4, "<I", 0xFFFFFFFF), sizes, "<I", 0xFFFFFFFF)
+        self.check_damaged_source("streamed.wav", streamed, 44100, None)
+        overstated = with_number(with_number(tone, 4, "<I", len(tone) - 4), sizes, "<I", 44100 * 4 + 4)
+        self.check_damaged_source("overstated.wav", overstated, 44100, None)
+        self.check_damaged_source(
+            "cut.wav",
+            tone[: samples + 20000 * 4 + 1],
+            20000,
+            "The audio ended at sample 20000 of the 44100 the file states",
+        )
+
+    def test_damaged_flac_keeps_its_timeline(self) -> None:
+        """A lost frame becomes silence, a cut file ends early, and a copied section starts at its first frame."""
+        tone = (FIXTURES / "sine_stereo_44100_16.flac").read_bytes()
+        damaged = bytearray(tone)
+        start = flac_frame_offset(tone, 5) + 100
+        damaged[start : start + 100] = bytes(100)
+        self.check_damaged_source(
+            "damaged.flac", bytes(damaged), 44100, "1 audio section(s) failed to decode, first at sample 5120"
+        )
+        self.check_damaged_source(
+            "cut.flac",
+            tone[: flac_frame_offset(tone, 20) + 50],
+            20480,
+            "The audio ended at sample 20480 of the 44100 the file states",
+        )
+        self.check_damaged_source(
+            "copied.flac",
+            tone[: flac_frame_offset(tone, 0)] + tone[flac_frame_offset(tone, 10) :],
+            33860,
+            "The audio ended at sample 33860 of the 44100 the file states",
+        )
+
+    def test_mp3_length_counts_the_frames_that_are_present(self) -> None:
+        """MPEG-2 frames hold half as many samples, and a cut file ends at its last complete frame."""
+        for name, frames in [
+            ("sine_stereo_22050_64k.mp3", 41 * 576 - 47 - 990),
+            ("sine_stereo_22050_64k_no_xing.mp3", 41 * 576 - 529),
+            ("sine_mono_11025_32k.mp3", 22 * 576 - 47 - 1071),
+        ]:
+            self.check_damaged_source(name, (FIXTURES / name).read_bytes(), frames, None)
+        tone = (FIXTURES / "sine_stereo_44100_320k.mp3").read_bytes()
+        cut = tone[: len(tone) // 2]
+        # A frame at 320 kbit/s takes up to 1045 bytes. The first one holds the tag instead of audio,
+        # and the delay of the encoder and the decoder takes 1105 samples.
+        frames = (len(cut) // 1045 - 1) * 1152 - 1105
+        self.check_damaged_source(
+            "cut.mp3", cut, frames, f"The audio ended at sample {frames} of the 44100 the file states"
+        )
+
+    def test_truncated_aiff_is_refused_and_kept(self) -> None:
+        """An AIFF that ends inside its audio must never be replaced with what a reader makes of it."""
+        tone = (FIXTURES / "sine_stereo_44100_16.aif").read_bytes()
+        source = self.audio / "cut.aif"
+        for contents in [tone[:-2], tone[: len(tone) // 2]]:
+            source.write_bytes(contents)
+            for _ in range(5):
+                result = self.invoke("--normalize", "--delete", "--refresh", "--output", "json", source, expected=2)
+                assert "Unsupported or unreadable audio file" in result.stdout
+                assert source.read_bytes() == contents
+                assert list(self.audio.iterdir()) == [source]
+
+    def test_extensible_wav_reports_its_valid_bits(self) -> None:
+        """Samples can use fewer bits than their container, and the output then needs only those bits."""
+        subformat = bytes.fromhex("0100000000001000800000aa00389b71")
+        header = struct.pack("<HHIIHHHHI", 0xFFFE, 1, 44100, 44100 * 4, 4, 32, 22, 24, 4) + subformat
+        samples = b"".join(struct.pack("<i", int(0x400000 * math.sin(index * 0.1)) << 8) for index in range(44100))
+        chunks = b"fmt " + struct.pack("<I", len(header)) + header + b"data" + struct.pack("<I", len(samples)) + samples
+        source = self.audio / "valid_bits.wav"
+        source.write_bytes(b"RIFF" + struct.pack("<I", len(chunks) + 4) + b"WAVE" + chunks)
+        assert self.analyze(source)[0]["bitsPerSample"] == 24
+        result = self.invoke("--normalize", "--delete", "--peak", "-1", "--output", "json", source)
+        assert json.loads(result.stdout)[0]["bitsPerSample"] == 24
+
+    def test_processing_refuses_a_source_without_audio(self) -> None:
+        """A plugin chain has nothing to render from an empty file, so the file must stay as it is."""
+        tone = (FIXTURES / TONE).read_bytes()
+        sizes = tone.index(b"data") + 4
+        empty = with_number(with_number(tone, 4, "<I", sizes - 4), sizes, "<I", 0)[: sizes + 4]
+        source = self.audio / "empty.wav"
+        source.write_bytes(empty)
+        preset = self.plugin_preset(1, 1, 256)
+        result = self.invoke("process", "-p", preset, "-D", "-o", "json", source, expected=2)
+        assert "File contains no audio to process" in result.stdout
+        assert source.read_bytes() == empty
+        assert not source.with_suffix(".aif").exists()
+
     def configure_plugin_scan_folder(self, folder: Path) -> None:
         """Point the rescan of the CLI under test at a single custom VST3 folder in its own storage format."""
         if self.executable.name.startswith("audiobatch-rs"):
@@ -1126,6 +1237,21 @@ class PluginDiscoveryContracts(unittest.TestCase):
                 assert isinstance(preset, Path)
                 contents = json.loads(preset.read_text(encoding="utf-8"))
                 assert contents["slots"][0]["plugin"]["bundle"] == str(bundle)
+
+
+def with_number(data: bytes, offset: int, layout: str, value: int) -> bytes:
+    """Return the bytes of a file with one header number replaced."""
+    number = struct.pack(layout, value)
+    return data[:offset] + number + data[offset + len(number) :]
+
+
+def flac_frame_offset(data: bytes, number: int) -> int:
+    """Find a FLAC frame with a number below 128, which its header stores in one byte."""
+    first = data.index(b"\xff\xf8")
+    offset = first
+    while data[offset + 2] != data[first + 2] or data[offset + 4] != number:
+        offset = data.index(b"\xff\xf8", offset + 1)
+    return offset
 
 
 def syncsafe(value: int) -> bytes:
