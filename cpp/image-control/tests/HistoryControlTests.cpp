@@ -183,8 +183,11 @@ float historyX(const SpatialSpectrogramView& view, const double frequency)
 void dispatchHistoryChanges()
 {
 #if JUCE_MAC
-    for (int pass = 0; pass < 8; ++pass) {
-        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.001, static_cast<Boolean>(true));
+    // Each pass delivers one source, and earlier tests can leave some behind.
+    for (int pass = 0; pass < 256
+         && CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.001, static_cast<Boolean>(true)) == kCFRunLoopRunHandledSource;
+         ++pass)
+    {
     }
 #elif JUCE_WINDOWS
     MSG message {};

@@ -566,7 +566,9 @@ TEST(SpectrogramView, PositionProfileLiesOverTheLeftEndOfThePlot)
             EXPECT_EQ(view.targetAt(inside).band, std::optional<std::size_t> {0});
 
             // The lowest crossover follows a drag to the left end, and stops at its own lowest frequency.
-            const juce::Point<float> crossover {xOf(view, DEFAULT_CROSSOVERS.front(), scale), plot.getCentreY()};
+            const juce::Point<float> crossover {
+                xOf(view, static_cast<double>(DEFAULT_CROSSOVERS.front()), scale), plot.getCentreY()
+            };
             dragOnView(view, crossover, {plot.getX() + 1.0F, plot.getCentreY()});
             EXPECT_NEAR(parameterValue(processor, crossoverParameterId(0)), MIN_FREQUENCY, 0.005F);
 
