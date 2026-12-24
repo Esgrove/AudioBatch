@@ -385,6 +385,7 @@ TEST(EditorMenus, ScopeOffersItsOptions)
     openScope(fixture);
     auto& scope = fixture.editor.getScopeView();
     juce::StringArray expected = submenuLines("Scope layout", {"Single", "Grid"}, 0);
+    expected.addArray(submenuLines("Scope placement", {"Auto", "Right", "Left", "Below", "Above"}, 0));
     expected.addArray(submenuLines(
         "Scope display", {"Lissajous", "Polar sample", "Polar level", "Mid/Side history", "Position histogram"}, 0
     ));

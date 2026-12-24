@@ -393,6 +393,7 @@ ScopeViewSettings scopeViewSettings(const juce::ValueTree& editorState)
     return {
         .gridDisplays = gridDisplaysSetting(editorState),
         .layout = namedSetting(editorState, SCOPE_LAYOUT_PROPERTY, SCOPE_LAYOUT_NAMES, defaults.layout),
+        .placement = namedSetting(editorState, SCOPE_PLACEMENT_PROPERTY, SCOPE_PLACEMENT_NAMES, defaults.placement),
         .display = namedSetting(editorState, SCOPE_MODE_PROPERTY, SCOPE_DISPLAY_NAMES, defaults.display),
         .rendering = namedSetting(editorState, SCOPE_RENDERING_PROPERTY, SCOPE_RENDERING_NAMES, defaults.rendering),
         .colours = namedSetting(editorState, SCOPE_COLOURS_PROPERTY, SCOPE_COLOUR_NAMES, defaults.colours),
@@ -455,6 +456,7 @@ void storeScopeDefaults(juce::ValueTree& editorState)
     editorState.setProperty(SHOW_STEREO_SCOPE_PROPERTY, defaults.shown, nullptr);
     editorState.setProperty(SCOPE_PAUSED_PROPERTY, defaults.paused, nullptr);
     editorState.setProperty(SCOPE_LAYOUT_PROPERTY, nameOf(SCOPE_LAYOUT_NAMES, defaults.layout), nullptr);
+    editorState.setProperty(SCOPE_PLACEMENT_PROPERTY, nameOf(SCOPE_PLACEMENT_NAMES, defaults.placement), nullptr);
     editorState.setProperty(SCOPE_GRID_MODES_PROPERTY, gridDisplaysText(defaults.gridDisplays), nullptr);
     editorState.setProperty(SCOPE_MODE_PROPERTY, nameOf(SCOPE_DISPLAY_NAMES, defaults.display), nullptr);
     editorState.setProperty(SCOPE_RENDERING_PROPERTY, nameOf(SCOPE_RENDERING_NAMES, defaults.rendering), nullptr);

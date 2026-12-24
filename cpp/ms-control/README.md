@@ -141,6 +141,8 @@ It is off by default. The handle at the right edge of the editor, or Show stereo
 opens and closes it inside the window, which keeps its size.
 It stands beside the controls in a wide window and below them in a high one.
 In a window too small for both it takes the place of the controls, and the header and the meters stay.
+Scope placement, in Settings and the scope's context menu, keeps it to the right, left, below, or above instead,
+whatever the size of the window.
 While it is closed it copies no audio, analyzes nothing, and draws nothing on the GPU, so it costs nothing.
 
 | Display | What it shows |

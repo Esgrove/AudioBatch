@@ -115,6 +115,7 @@ constexpr int EDITOR_MAX_HEIGHT {1200};
 constexpr auto SHOW_STEREO_SCOPE_PROPERTY {"showStereoScope"};
 constexpr auto SCOPE_PAUSED_PROPERTY {"scopePaused"};
 constexpr auto SCOPE_LAYOUT_PROPERTY {"scopeLayout"};
+constexpr auto SCOPE_PLACEMENT_PROPERTY {"scopePlacement"};
 constexpr auto SCOPE_MODE_PROPERTY {"scopeMode"};
 constexpr auto SCOPE_GRID_MODES_PROPERTY {"scopeGridModes"};
 constexpr auto SCOPE_RENDERING_PROPERTY {"scopeRendering"};
@@ -129,6 +130,7 @@ constexpr std::array SCOPE_PROPERTIES {
     SHOW_STEREO_SCOPE_PROPERTY,
     SCOPE_PAUSED_PROPERTY,
     SCOPE_LAYOUT_PROPERTY,
+    SCOPE_PLACEMENT_PROPERTY,
     SCOPE_MODE_PROPERTY,
     SCOPE_GRID_MODES_PROPERTY,
     SCOPE_RENDERING_PROPERTY,
@@ -142,6 +144,8 @@ constexpr std::array SCOPE_PROPERTIES {
 
 /// Saved names of the scope layouts, in the order of ScopeLayout.
 constexpr std::array<const char*, 2> SCOPE_LAYOUT_NAMES {"single", "grid"};
+/// Saved names of the scope placements, in the order of ScopePlacementChoice.
+constexpr std::array<const char*, 5> SCOPE_PLACEMENT_NAMES {"auto", "right", "left", "below", "above"};
 /// Saved names of the scope displays, in the order of ScopeDisplay.
 constexpr std::array<const char*, 5> SCOPE_DISPLAY_NAMES {
     "lissajous",
@@ -182,6 +186,8 @@ struct ScopeViewSettings final {
     std::array<ScopeDisplay, SCOPE_QUADRANT_COUNT> gridDisplays {DEFAULT_SCOPE_GRID_DISPLAYS};
     /// Whether the plot shows one display or the grid.
     ScopeLayout layout {ScopeLayout::single};
+    /// Side of the control cards that the scope stands on.
+    ScopePlacementChoice placement {ScopePlacementChoice::automatic};
     /// What the plot shows in the single layout.
     ScopeDisplay display {ScopeDisplay::lissajous};
     /// How the picture is drawn.

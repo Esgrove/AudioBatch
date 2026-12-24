@@ -100,9 +100,9 @@ struct BandTrimRow final {
     ParameterSlider width;
 };
 
-/// Where the open stereo scope goes, which follows the size of the editor.
-/// Without room beside or below the cards it takes the place of all cards but the meters.
-enum class ScopePlacement : std::uint8_t { closed, beside, below, inPlace };
+/// Where the open stereo scope goes, which follows its setting and the size of the editor.
+/// Without room on its side of the cards it takes the place of all cards but the meters.
+enum class ScopePlacement : std::uint8_t { closed, right, left, below, above, inPlace };
 
 /// The areas of the cards and of the stereo scope below the header.
 struct EditorSections final {
@@ -130,7 +130,7 @@ private:
 };
 
 [[nodiscard]] juce::String widthReadoutText(float width);
-[[nodiscard]] EditorSections editorSections(juce::Rectangle<int> area, bool scopeShown);
+[[nodiscard]] EditorSections editorSections(juce::Rectangle<int> area, const ScopeViewSettings& settings);
 
 /// MS Control's editor.
 /// All controls live in one content component in logical pixels, which the editor scales by the chosen editor scale,

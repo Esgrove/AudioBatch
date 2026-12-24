@@ -38,6 +38,7 @@ juce::StringArray scopeSettingIds()
     return {
         SHOW_STEREO_SCOPE_PROPERTY,
         SCOPE_LAYOUT_PROPERTY,
+        SCOPE_PLACEMENT_PROPERTY,
         SCOPE_RENDERING_PROPERTY,
         SCOPE_COLOURS_PROPERTY,
         SCOPE_TRACE_PROPERTY,

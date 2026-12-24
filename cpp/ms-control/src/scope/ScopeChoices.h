@@ -16,6 +16,8 @@ namespace esgrove::ms_control
 struct ScopeChoices final {
     /// One display or the grid.
     plugin_shared::SettingsChoice layout;
+    /// Side of the control cards that the scope stands on.
+    plugin_shared::SettingsChoice placement;
     /// What the plot shows in the single layout.
     plugin_shared::SettingsChoice display;
     /// Particles or Solid layers.

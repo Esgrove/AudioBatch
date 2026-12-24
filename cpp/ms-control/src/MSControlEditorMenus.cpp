@@ -54,6 +54,7 @@ void MSControlEditor::addScopeItems(plugin_shared::ContextMenuBuilder& builder, 
     const auto toggles = scopeToggles();
     const auto used = usedScopeOptions(scopeViewSettings(state));
     builder.addStateChoice(choices.layout);
+    builder.addStateChoice(choices.placement);
     builder.addStateChoice(shownDisplayChoice(state, quadrant));
     builder.addStateChoice(choices.rendering);
     builder.addStateChoice(choices.colours);

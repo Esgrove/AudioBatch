@@ -13,8 +13,8 @@
 
 namespace esgrove::ms_control
 {
-/// Rows of the section below its heading: six choices, one slider, and three toggles.
-constexpr int SCOPE_SETTINGS_ROWS {10};
+/// Rows of the section below its heading: seven choices, one slider, and three toggles.
+constexpr int SCOPE_SETTINGS_ROWS {11};
 /// Height of the section, its heading and rows, in pixels. It does not depend on the width.
 constexpr int SCOPE_SETTINGS_HEIGHT {
     plugin_shared::SETTINGS_SECTION_HEIGHT + plugin_shared::SETTINGS_SECTION_BOTTOM_GAP
@@ -71,6 +71,8 @@ private:
     juce::Label layoutLabel;
     /// Persistence choice caption.
     juce::Label persistenceLabel;
+    /// Placement choice caption.
+    juce::Label placementLabel;
     /// Rendering choice caption.
     juce::Label renderingLabel;
     /// Trace choice caption.
@@ -80,6 +82,8 @@ private:
     juce::ComboBox gainChoice;
     /// Selects the span of the Mid/Side history.
     juce::ComboBox historySpanChoice;
+    /// Selects the side of the controls that the scope stands on.
+    juce::ComboBox placementChoice;
 
     /// Sets how long the picture takes to fade.
     plugin_shared::ControlSlider persistenceSlider;

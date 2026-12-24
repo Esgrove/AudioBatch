@@ -8,6 +8,7 @@
 #include "plugin-shared/ui/PluginLookAndFeel.h"
 #include "plugin-shared/ui/ProcessingToolbar.h"
 #include "plugin-shared/ui/Theme.h"
+#include "scope/ScopeSettings.h"
 
 #include <algorithm>
 #include <array>
@@ -125,10 +126,14 @@ constexpr int METERS_CARD_GROWTH {12};
 constexpr float METERS_CARD_GROWTH_SHARE {0.2F};
 /// Smallest width of the cards beside the scope, which keeps the four sliders of a band row readable.
 constexpr int CARDS_MIN_WIDTH {640};
-/// Smallest width of the scope beside the cards, which fits the longest display name in its title row.
+/// Smallest width that Auto gives the scope beside the cards, which fits its whole title row.
 constexpr int SCOPE_MIN_WIDTH {340};
-/// Smallest height of the scope below the cards.
+/// Smallest height that Auto gives the scope below the cards.
 constexpr int SCOPE_MIN_HEIGHT {240};
+/// Smallest width of the scope at a chosen side, which fits the longest display name in its short title row.
+constexpr int CHOSEN_SCOPE_MIN_WIDTH {210};
+/// Smallest height of the scope at a chosen side.
+constexpr int CHOSEN_SCOPE_MIN_HEIGHT {160};
 /// Index of the Bands card among the cards.
 constexpr std::size_t BANDS_CARD {MAIN_CARD_COUNT};
 /// Index of the Meters card among the cards.
@@ -146,6 +151,53 @@ static_assert(
     MARGIN * 2 + HEADER_HEIGHT + HEADER_GAP + plugin_shared::PROCESSING_TOOLBAR_HEIGHT + CARD_GAP + CARDS_MIN_HEIGHT
     == EDITOR_MIN_HEIGHT
 );
+
+/// Returns the width that the scope has beside the cards in an area, which is negative where it has no room.
+/// It shares the width that both have beyond their smallest ones, up to a square,
+/// and gives up its own width first where that is missing.
+int scopeWidthBeside(const juce::Rectangle<int> area)
+{
+    const int spareWidth = area.getWidth() - CARDS_MIN_WIDTH - CARD_GAP - SCOPE_MIN_WIDTH;
+    return spareWidth < 0 ? SCOPE_MIN_WIDTH + spareWidth : std::min(area.getHeight(), SCOPE_MIN_WIDTH + spareWidth / 2);
+}
+
+/// Returns the height that the scope has below or above the cards in an area: all that they do not need.
+int scopeHeightBelow(const juce::Rectangle<int> area)
+{
+    return area.getHeight() - CARDS_MIN_HEIGHT - CARD_GAP;
+}
+
+/// Returns where the open scope goes in an area.
+/// A chosen side stays the same at every size, and only gives way to the place of the cards.
+/// Auto takes the side where the shorter side of the scope is longer.
+ScopePlacement openScopePlacement(const juce::Rectangle<int> area, const ScopePlacementChoice choice)
+{
+    const int widthBeside = scopeWidthBeside(area);
+    const int heightBelow = scopeHeightBelow(area);
+    const auto beside = [widthBeside](const ScopePlacement side) {
+        return widthBeside >= CHOSEN_SCOPE_MIN_WIDTH ? side : ScopePlacement::inPlace;
+    };
+    const auto stacked = [heightBelow](const ScopePlacement side) {
+        return heightBelow >= CHOSEN_SCOPE_MIN_HEIGHT ? side : ScopePlacement::inPlace;
+    };
+    switch (choice) {
+        case ScopePlacementChoice::right:
+            return beside(ScopePlacement::right);
+        case ScopePlacementChoice::left:
+            return beside(ScopePlacement::left);
+        case ScopePlacementChoice::below:
+            return stacked(ScopePlacement::below);
+        case ScopePlacementChoice::above:
+            return stacked(ScopePlacement::above);
+        case ScopePlacementChoice::automatic:
+            break;
+    }
+    const bool fitsBelow = heightBelow >= SCOPE_MIN_HEIGHT;
+    if (widthBeside >= SCOPE_MIN_WIDTH && (!fitsBelow || widthBeside >= std::min(area.getWidth(), heightBelow))) {
+        return ScopePlacement::right;
+    }
+    return fitsBelow ? ScopePlacement::below : ScopePlacement::inPlace;
+}
 
 /// Returns the height that a card gains from the extra height of the editor: its share up to its largest growth.
 int cardGrowth(const int extraHeight, const float share, const int largest)
@@ -168,31 +220,36 @@ juce::Rectangle<int> buttonSlot(const juce::Rectangle<int> slot)
 }  // namespace
 
 /// Divides the area below the header between the cards and the open scope.
-/// Beside the cards the scope shares the width that both have beyond their smallest ones, up to a square.
-/// Below them it takes the full width and all height the cards do not need.
-/// Where both fit, it goes where its shorter side is longer.
-EditorSections editorSections(juce::Rectangle<int> area, const bool scopeShown)
+/// The scope takes its part first, and a gap separates it from the cards.
+EditorSections editorSections(juce::Rectangle<int> area, const ScopeViewSettings& settings)
 {
-    if (!scopeShown) {
-        return {.cards = area, .scope = {}, .placement = ScopePlacement::closed};
+    const auto placement = settings.shown ? openScopePlacement(area, settings.placement) : ScopePlacement::closed;
+    juce::Rectangle<int> scope;
+    switch (placement) {
+        case ScopePlacement::closed:
+            break;
+        case ScopePlacement::right:
+            scope = area.removeFromRight(scopeWidthBeside(area));
+            area.removeFromRight(CARD_GAP);
+            break;
+        case ScopePlacement::left:
+            scope = area.removeFromLeft(scopeWidthBeside(area));
+            area.removeFromLeft(CARD_GAP);
+            break;
+        case ScopePlacement::below:
+            scope = area.removeFromBottom(scopeHeightBelow(area));
+            area.removeFromBottom(CARD_GAP);
+            break;
+        case ScopePlacement::above:
+            scope = area.removeFromTop(scopeHeightBelow(area));
+            area.removeFromTop(CARD_GAP);
+            break;
+        case ScopePlacement::inPlace:
+            scope = area.removeFromTop(area.getHeight() - METERS_CARD_HEIGHT - CARD_GAP);
+            area.removeFromTop(CARD_GAP);
+            break;
     }
-    const int spareWidth = area.getWidth() - CARDS_MIN_WIDTH - CARD_GAP - SCOPE_MIN_WIDTH;
-    const int widthBeside = std::min(area.getHeight(), SCOPE_MIN_WIDTH + spareWidth / 2);
-    const int heightBelow = area.getHeight() - CARDS_MIN_HEIGHT - CARD_GAP;
-    const bool fitsBeside = spareWidth >= 0;
-    const bool fitsBelow = heightBelow >= SCOPE_MIN_HEIGHT;
-    if (fitsBeside && (!fitsBelow || widthBeside >= std::min(area.getWidth(), heightBelow))) {
-        const auto scope = area.removeFromRight(widthBeside);
-        area.removeFromRight(CARD_GAP);
-        return {.cards = area, .scope = scope, .placement = ScopePlacement::beside};
-    }
-    const auto cards = fitsBelow ? area.removeFromTop(CARDS_MIN_HEIGHT) : area.removeFromBottom(METERS_CARD_HEIGHT);
-    if (fitsBelow) {
-        area.removeFromTop(CARD_GAP);
-        return {.cards = cards, .scope = area, .placement = ScopePlacement::below};
-    }
-    area.removeFromBottom(CARD_GAP);
-    return {.cards = cards, .scope = area, .placement = ScopePlacement::inPlace};
+    return {.cards = area, .scope = scope, .placement = placement};
 }
 
 /// Returns the bounds of the cards, from the Input card to the Meters card.
@@ -329,7 +386,7 @@ void MSControlEditor::layoutContent()
         juce::Rectangle<int>(content.getWidth() - MARGIN, area.getY(), MARGIN, area.getHeight())
             .withSizeKeepingCentre(MARGIN, DISCLOSURE_LENGTH)
     );
-    const auto sections = editorSections(area, scopeSettings.shown);
+    const auto sections = editorSections(area, scopeSettings);
     scopeView.setBounds(sections.scope);
     area = sections.cards;
 

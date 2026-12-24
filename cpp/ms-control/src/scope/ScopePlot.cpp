@@ -50,6 +50,8 @@ constexpr float LABEL_WIDTH {36.0F};
 constexpr float LABEL_HEIGHT {14.0F};
 /// Distance of a label from the edge of the plot or from the guide it names.
 constexpr float LABEL_INSET {4.0F};
+/// Smallest number of labels that a small pane shows.
+constexpr std::size_t LEAST_LABELS {3};
 /// Distance from a guide line to the centre of the label beside it.
 constexpr float LABEL_BESIDE {14.0F};
 /// Distance from a level guide to the centre of the label below it.
@@ -128,6 +130,24 @@ ScopeLabel labelAt(const juce::String& text, const juce::Point<float> centre, co
                       .withCentre(centre)
                       .constrainedWithin(area.reduced(LABEL_INSET)),
     };
+}
+
+/// Returns the labels without those that touch an earlier one, which happens in a small pane.
+/// A pane with room for only one or two has none, because they would explain nothing without the others.
+std::vector<ScopeLabel> labelsWithRoom(const std::vector<ScopeLabel>& labels)
+{
+    std::vector<ScopeLabel> kept;
+    kept.reserve(labels.size());
+    for (const auto& label : labels) {
+        const auto touches = [&label](const ScopeLabel& other) { return label.bounds.intersects(other.bounds); };
+        if (std::ranges::none_of(kept, touches)) {
+            kept.push_back(label);
+        }
+    }
+    if (kept.size() < LEAST_LABELS) {
+        kept.clear();
+    }
+    return kept;
 }
 
 /// Returns the distance in dB between the labelled guide levels,
@@ -260,7 +280,7 @@ juce::Rectangle<float> ScopePlot::getSideSoloArea() const
 
 /// Returns the labels of a pane, which all lie inside it: the names of the channels, of Mid and Side,
 /// and of the ends of the axes, and the guide levels where there is room for them.
-/// A label in the place of a shown readout is left out.
+/// A label that touches another one or a shown readout is left out.
 std::vector<ScopeLabel> ScopePlot::getLabels(const ScopePane& pane) const
 {
     const auto area = paneArea(pane);
@@ -331,6 +351,7 @@ std::vector<ScopeLabel> ScopePlot::getLabels(const ScopePane& pane) const
             break;
         }
     }
+    labels = labelsWithRoom(labels);
     if (framesPerSecond.has_value()) {
         std::erase_if(labels, [rate = getFrameRateArea()](const ScopeLabel& label) {
             return label.bounds.intersects(rate);

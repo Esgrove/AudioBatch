@@ -28,6 +28,8 @@ constexpr int TITLE_GAP {6};
 constexpr int STEP_WIDTH {22};
 /// Width of the Colours and Rendering buttons, which fits "Frequency" and "Particles".
 constexpr int CYCLE_WIDTH {74};
+/// Smallest width of the display name beside those buttons, which fits the longest name.
+constexpr int DISPLAY_NAME_MIN_WIDTH {96};
 /// Gap between the controls of the title row.
 constexpr int CONTROL_GAP {4};
 /// Width of the arrow of a step button.
@@ -185,6 +187,8 @@ void ScopeView::paint(juce::Graphics& graphics)
 
 /// Lays out the title row above the plot, which takes the rest of the card.
 /// The name takes the width that the other controls leave.
+/// A card too narrow for all of them leaves out the Colours and Rendering buttons,
+/// which Settings and the context menu offer too.
 void ScopeView::resized()
 {
     auto area = getLocalBounds().reduced(PADDING);
@@ -192,10 +196,16 @@ void ScopeView::resized()
     area.removeFromTop(TITLE_GAP);
     plot.setBounds(area);
     previousButton.setBounds(title.removeFromLeft(STEP_WIDTH));
-    renderingButton.setBounds(title.removeFromRight(CYCLE_WIDTH));
-    title.removeFromRight(CONTROL_GAP);
-    coloursButton.setBounds(title.removeFromRight(CYCLE_WIDTH));
-    title.removeFromRight(CONTROL_GAP);
+    constexpr int navigationWidth {STEP_WIDTH * 2 + CONTROL_GAP + GRID_WIDTH};
+    constexpr int cycleButtonsWidth {(CYCLE_WIDTH + CONTROL_GAP) * 2};
+    const bool cyclesFit = title.getWidth() >= navigationWidth + DISPLAY_NAME_MIN_WIDTH + cycleButtonsWidth;
+    for (auto* button : {&renderingButton, &coloursButton}) {
+        button->setVisible(cyclesFit);
+        if (cyclesFit) {
+            button->setBounds(title.removeFromRight(CYCLE_WIDTH));
+            title.removeFromRight(CONTROL_GAP);
+        }
+    }
     gridButton.setBounds(title.removeFromRight(GRID_WIDTH));
     title.removeFromRight(CONTROL_GAP);
     nextButton.setBounds(title.removeFromRight(STEP_WIDTH));

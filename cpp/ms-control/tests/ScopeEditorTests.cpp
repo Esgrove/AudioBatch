@@ -133,7 +133,7 @@ void doubleClickQuadrant(ScopePlot& plot, const std::size_t quadrant)
 }
 
 /// Expects the labels of every pane to lie inside it without touching each other, and their texts to fit their boxes.
-void expectTidyLabels(const ScopePlot& plot)
+void expectTidyLabels(const ScopePlot& plot, const std::size_t leastLabels = 3)
 {
     for (const auto& pane : plot.getPanes()) {
         const auto size = plot.getLocalBounds().toFloat();
@@ -144,7 +144,7 @@ void expectTidyLabels(const ScopePlot& plot)
             pane.viewport.height * size.getHeight(),
         };
         const auto labels = plot.getLabels(pane);
-        EXPECT_GE(labels.size(), 3U);
+        EXPECT_GE(labels.size(), leastLabels);
         EXPECT_TRUE(size.contains(plot.getFrameRateArea()));
         for (std::size_t first = 0; first < labels.size(); ++first) {
             const auto& label = labels.at(first);
@@ -257,6 +257,7 @@ TEST(ScopeEditor, SettingsFallBackToTheirDefaults)
         EXPECT_FALSE(settings.paused);
         EXPECT_FALSE(settings.framesPerSecondShown);
         EXPECT_EQ(settings.layout, ScopeLayout::single);
+        EXPECT_EQ(settings.placement, ScopePlacementChoice::automatic);
         EXPECT_EQ(settings.gridDisplays, DEFAULT_SCOPE_GRID_DISPLAYS);
         EXPECT_EQ(settings.display, ScopeDisplay::lissajous);
         EXPECT_EQ(settings.rendering, ScopeRendering::particles);
@@ -662,6 +663,43 @@ TEST(ScopeGrid, LabelsFitTheSmallestQuadrants)
     }
 }
 
+/// The smallest scope at a chosen side keeps the labels of a single display,
+/// and the grid leaves out the labels of a quadrant that has no room for them.
+TEST(ScopeGrid, LabelsFitTheSmallestChosenScope)
+{
+    MSControlProcessor processor;
+    setScopeShown(processor, true);
+    auto& state = processor.getEditorState();
+    MSControlEditor editor(processor);
+    auto& plot = editor.getScopeView().getPlot();
+    const auto expectTidyDisplays = [&state, &plot](const std::size_t leastLabels) {
+        for (const auto* display : SCOPE_DISPLAY_NAMES) {
+            SCOPED_TRACE(display);
+            state.setProperty(SCOPE_MODE_PROPERTY, display, nullptr);
+            juce::StringArray names;
+            for (std::size_t quadrant = 0; quadrant < SCOPE_QUADRANT_COUNT; ++quadrant) {
+                names.add(display);
+            }
+            state.setProperty(SCOPE_GRID_MODES_PROPERTY, names.joinIntoString(","), nullptr);
+            expectTidyLabels(plot, leastLabels);
+        }
+    };
+    for (const auto& [placement, width, height] :
+         {
+             std::tuple {"right", 878, EDITOR_MIN_HEIGHT},
+             std::tuple {"above", EDITOR_MIN_WIDTH, 680},
+         })
+    {
+        SCOPED_TRACE(placement);
+        state.setProperty(SCOPE_PLACEMENT_PROPERTY, placement, nullptr);
+        editor.setSize(width, height);
+        state.setProperty(SCOPE_LAYOUT_PROPERTY, "single", nullptr);
+        expectTidyDisplays(3);
+        state.setProperty(SCOPE_LAYOUT_PROPERTY, "grid", nullptr);
+        expectTidyDisplays(0);
+    }
+}
+
 /// Every scope option writes the same value from Settings and from the context menu,
 /// each shows what the other selected, and none of them enters undo or the sound.
 TEST(ScopeOptions, SettingsAndTheMenuFollowEachOther)
@@ -692,6 +730,7 @@ TEST(ScopeOptions, SettingsAndTheMenuFollowEachOther)
              &choices.persistence,
              &choices.gain,
              &choices.historySpan,
+             &choices.placement,
              &choices.layout,
          })
     {

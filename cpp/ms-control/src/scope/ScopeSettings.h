@@ -1,4 +1,5 @@
-/// Declares the choices of MS Control's stereo scope: its displays, layout, rendering, colours, trace, and gain.
+/// Declares the choices of MS Control's stereo scope: its displays, layout, placement,
+/// rendering, colours, trace, and gain.
 /// They are editor settings, so they never reach the processing, automation, or sound snapshots.
 
 #pragma once
@@ -14,6 +15,10 @@ enum class ScopeDisplay : std::uint8_t { lissajous, polarSample, polarLevel, mid
 
 /// Whether the scope shows one display or four in a two by two grid.
 enum class ScopeLayout : std::uint8_t { single, grid };
+
+/// Side of the control cards that the open scope stands on.
+/// Automatic takes the side where the scope is larger, and the others stay when the window changes its size.
+enum class ScopePlacementChoice : std::uint8_t { automatic, right, left, below, above };
 
 /// Whether the picture is drawn as particles or as solid density layers.
 enum class ScopeRendering : std::uint8_t { particles, solid };

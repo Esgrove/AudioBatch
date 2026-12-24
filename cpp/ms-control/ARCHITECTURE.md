@@ -344,6 +344,11 @@ Opening the scope never resizes the window, because some hosts handle such a req
 or below them with the full width and all the height they do not need.
 Where both fit, the card goes where its shorter side is longer.
 Where neither fits, it takes the place of every card but Meters.
+The Scope placement setting fixes one side instead: right, left, below, or above.
+The scope then never changes sides with the size of the window.
+It shrinks below its preferred size first, and covers the cards only where even that has no room.
+A narrow scope leaves the Colours and Rendering buttons out of its title row,
+and a small pane leaves out the labels that would touch.
 The look of the particles is the scope's own,
 because it draws far more particles into each place than a spectrogram.
 The width of a trace shows how much Side a signal has, so nothing spreads it:

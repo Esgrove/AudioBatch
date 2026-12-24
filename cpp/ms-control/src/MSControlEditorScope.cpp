@@ -126,6 +126,7 @@ bool MSControlEditor::isScopeRunning() const
 void MSControlEditor::applyScopeSettings()
 {
     const bool wasShown = scopeSettings.shown;
+    const auto previousPlacement = scopeSettings.placement;
     scopeSettings = scopeViewSettings(editorState);
     scopeView.setSettings(scopeSettings);
     if (wasShown != scopeSettings.shown) {
@@ -141,6 +142,9 @@ void MSControlEditor::applyScopeSettings()
         if (scopeSettings.shown) {
             scopeEngine = std::make_unique<ScopeEngine>(msControlProcessor.getScopeFifo(), *this);
         }
+        repaint();
+    } else if (scopeSettings.shown && previousPlacement != scopeSettings.placement) {
+        layoutContent();
         repaint();
     }
     updateScopeTap();

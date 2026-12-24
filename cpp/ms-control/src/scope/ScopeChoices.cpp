@@ -70,6 +70,18 @@ ScopeChoices scopeChoices()
             },
             .store = {},
         },
+        .placement = {
+            .property = SCOPE_PLACEMENT_PROPERTY,
+            .caption = "Placement",
+            .title = "Scope placement",
+            .tooltip = "Side of the controls that the scope stands on. Auto picks the larger place. "
+                       "In a window too small for both, the scope covers the controls",
+            .options = namedOptions({"Auto", "Right", "Left", "Below", "Above"}, SCOPE_PLACEMENT_NAMES),
+            .selectedIndex = [](const juce::ValueTree& state) {
+                return static_cast<std::size_t>(scopeViewSettings(state).placement);
+            },
+            .store = {},
+        },
         .display = {
             .property = SCOPE_MODE_PROPERTY,
             .caption = "Display",

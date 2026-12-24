@@ -24,6 +24,7 @@ ScopeSettingsSection::ScopeSettingsSection(juce::ValueTree& editorState) : state
     addAndMakeVisible(headingLabel);
     addToggle(showButton, toggles.shown);
     addChoice(layoutLabel, layoutChoice, choices.layout);
+    addChoice(placementLabel, placementChoice, choices.placement);
     addChoice(renderingLabel, renderingChoice, choices.rendering);
     addChoice(coloursLabel, coloursChoice, choices.colours);
     addChoice(traceLabel, traceChoice, choices.trace);
@@ -55,6 +56,7 @@ void ScopeSettingsSection::resized()
     for (const auto& [label, control] :
          std::array {
              std::pair<juce::Label*, juce::Component*> {&layoutLabel, &layoutChoice},
+             std::pair<juce::Label*, juce::Component*> {&placementLabel, &placementChoice},
              std::pair<juce::Label*, juce::Component*> {&renderingLabel, &renderingChoice},
              std::pair<juce::Label*, juce::Component*> {&coloursLabel, &coloursChoice},
              std::pair<juce::Label*, juce::Component*> {&traceLabel, &traceChoice},
@@ -136,6 +138,7 @@ void ScopeSettingsSection::syncControls()
     renderingChoice.setSelectedIndex(choices.rendering.selectedIndex(state), juce::dontSendNotification);
     coloursChoice.setSelectedIndex(choices.colours.selectedIndex(state), juce::dontSendNotification);
     traceChoice.setSelectedIndex(choices.trace.selectedIndex(state), juce::dontSendNotification);
+    select(placementChoice, choices.placement);
     select(gainChoice, choices.gain);
     select(historySpanChoice, choices.historySpan);
 
