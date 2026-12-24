@@ -61,6 +61,7 @@ int resolveMp4BitsPerSample(const juce::File& file)
 /// Determines the best available source bit depth for the analyzed file.
 ///
 /// Lossless formats report the depth stored in the file.
+/// A WAV file with an extensible header can store fewer valid bits than its samples take, such as 24 bits in 32.
 /// MP3 and AAC files use the default of 16,
 /// because the formats store no sample depth and the decoder does not expose the original encoding depth.
 /// ALAC files read through a platform decoder report the depth in their sample description,
@@ -74,6 +75,8 @@ int resolveSourceBitsPerSample(const juce::AudioFormatReader& reader, const juce
         return resolveMp4BitsPerSample(file);
     }
 
-    return static_cast<int>(reader.bitsPerSample);
+    const auto containerBits = static_cast<int>(reader.bitsPerSample);
+    const auto validBits = reader.metadataValues.getValue("ValidBitsPerSample", {}).getIntValue();
+    return validBits > 0 && validBits < containerBits ? validBits : containerBits;
 }
 }  // namespace audiobatch::analysis

@@ -438,6 +438,22 @@ void AudioReaderTests::runWavTests()
             = readFile(write("cut.wav", bytes), 20'000, "The audio ended at sample 20000 of the 44100 the file states");
         expect(samplesMatch(samples, 0, intact, 0, samples.size()));
     }
+
+    beginTest("An extensible WAV reports the bits that its samples use");
+    {
+        constexpr std::array<std::uint8_t, 68> header {
+            'R', 'I',  'F', 'F',  68,   0, 0,    0,    'W',  'A', 'V', 'E',  'f',  'm', 't', ' ', 40,
+            0,   0,    0,   0xfe, 0xff, 1, 0,    0x44, 0xac, 0,   0,   0x10, 0xb1, 2,   0,   4,   0,
+            32,  0,    22,  0,    24,   0, 4,    0,    0,    0,   1,   0,    0,    0,   0,   0,   0x10,
+            0,   0x80, 0,   0,    0xaa, 0, 0x38, 0x9b, 0x71, 'd', 'a', 't',  'a',  8,   0,   0,   0,
+        };
+        Bytes bytes(header.begin(), header.end());
+        bytes.insert(bytes.end(), 8, 0);
+        const auto record = analyzeFile(write("valid_bits.wav", bytes));
+        expect(!record.hasError(), record.errorMessage);
+        expectEquals(record.lengthInSamples, std::int64_t {2});
+        expectEquals(record.bitsPerSample, 24);
+    }
 }
 
 std::unique_ptr<juce::UnitTest> createAudioReaderTests()
