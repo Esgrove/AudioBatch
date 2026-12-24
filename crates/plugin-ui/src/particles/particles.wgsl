@@ -5,6 +5,7 @@ override solid_layer_level_0: f32;
 override solid_layer_level_1: f32;
 override solid_layer_level_2: f32;
 override solid_layer_level_3: f32;
+override solid_reach_gain: f32;
 override exposure: f32;
 override glow_strength: f32;
 override halo_weight: f32;
@@ -204,9 +205,37 @@ fn bicubic_field(uv: vec2<f32>) -> vec3<f32> {
     );
 }
 
+fn tap_picture(uv: vec2<f32>, x: f32, y: f32) -> vec3<f32> {
+    return textureSampleLevel(source, linear_sampler, uv + vec2<f32>(x, y) / parameters.size, 0.0).rgb;
+}
+
+// The energy within a few pixels of a place, with the 13-tap filter of the glow chain.
+fn nearby_energy(uv: vec2<f32>) -> vec3<f32> {
+    let corners = tap_picture(uv, -2.0, 2.0) + tap_picture(uv, 2.0, 2.0)
+        + tap_picture(uv, -2.0, -2.0) + tap_picture(uv, 2.0, -2.0);
+    let edges = tap_picture(uv, 0.0, 2.0) + tap_picture(uv, -2.0, 0.0)
+        + tap_picture(uv, 2.0, 0.0) + tap_picture(uv, 0.0, -2.0);
+    let inner = tap_picture(uv, -1.0, 1.0) + tap_picture(uv, 1.0, 1.0)
+        + tap_picture(uv, -1.0, -1.0) + tap_picture(uv, 1.0, -1.0);
+    return tap_picture(uv, 0.0, 0.0) * 0.125 + corners * 0.03125 + edges * 0.0625 + inner * 0.125;
+}
+
+// The density field ends where the particles do when the look bounds its reach.
+// The bound scales the colour as a whole, so it keeps the hue.
+fn bounded_field(uv: vec2<f32>) -> vec3<f32> {
+    let density = max(bicubic_field(uv), vec3<f32>(0.0));
+    if solid_reach_gain <= 0.0 {
+        return density;
+    }
+    let peak = max(max(density.r, density.g), density.b);
+    let nearby = nearby_energy(uv);
+    let nearby_peak = max(max(nearby.r, nearby.g), nearby.b);
+    return density * min(1.0, solid_reach_gain * nearby_peak / max(peak, 0.000001));
+}
+
 // The copied quarter-size field excludes the broad energy added by the glow upsample passes.
 fn solid_layers(uv: vec2<f32>) -> vec3<f32> {
-    let energy = exposure * SOLID_FIELD_GAIN * max(bicubic_field(uv), vec3<f32>(0.0));
+    let energy = exposure * SOLID_FIELD_GAIN * bounded_field(uv);
     let peak = max(max(energy.r, energy.g), energy.b);
     let hue = energy / max(peak, 0.000001);
     let density = 1.0 - exp(-peak);

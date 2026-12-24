@@ -433,6 +433,8 @@ Its `ParticleStyle` sets the solid layer levels, corner radius, and plot backgro
 6. Tent-upsample glow additively and composite tone-mapped energy with the rounded plot background.
    Solid mode uses bicubic reconstruction of that preserved field for layered contours,
    with separate glow and sharp highlights rather than thresholding the accumulated bloom.
+   A style can bound the field by the energy right around each pixel, as MS Control does,
+   so a dense line stays as thin as its particles.
 
 Accumulation uses half-float textures and ping-pong targets.
 Zero-sized or invalid layouts allocate no history, and target dimensions are bounded by device limits and 4096 pixels.

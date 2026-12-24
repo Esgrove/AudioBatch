@@ -18,6 +18,11 @@ static NEXT_KEY: AtomicU64 = AtomicU64::new(1);
 pub struct ParticleStyle {
     /// Tone-mapped density from 0 to 1 at which each solid layer starts, from the outermost to the innermost.
     pub solid_layer_levels: [f32; SOLID_LAYER_COUNT],
+    /// Bound of the solid layers' density at each place, as a multiple of the energy right around it, or 0 for none.
+    ///
+    /// The blur of the density field spreads a line more widely the more energy it holds.
+    /// The bound keeps it as thin as its particles, and leaves content that covers an area as it is.
+    pub solid_reach_gain: f32,
     /// Scale from the accumulated energy of the particles to the tone curve.
     pub exposure: f32,
     /// Strength of the glow around dense content relative to the sharp particles.
@@ -109,6 +114,7 @@ impl ParticleStyle {
     /// Look that suits a sparse picture in a plot with the default corners.
     pub const DEFAULT: Self = Self {
         solid_layer_levels: [0.06, 0.18, 0.38, 0.62],
+        solid_reach_gain: 0.0,
         exposure: 1.2,
         glow_strength: 0.8,
         halo_weight: 0.2,
@@ -123,13 +129,14 @@ impl ParticleStyle {
     };
 
     /// Returns the values of the shader's overridable constants. Every `f32` converts exactly.
-    pub(super) fn shader_constants(&self) -> [(&'static str, f64); 12] {
+    pub(super) fn shader_constants(&self) -> [(&'static str, f64); 13] {
         let [first, second, third, fourth] = self.solid_layer_levels;
         [
             ("solid_layer_level_0", first),
             ("solid_layer_level_1", second),
             ("solid_layer_level_2", third),
             ("solid_layer_level_3", fourth),
+            ("solid_reach_gain", self.solid_reach_gain),
             ("exposure", self.exposure),
             ("glow_strength", self.glow_strength),
             ("halo_weight", self.halo_weight),

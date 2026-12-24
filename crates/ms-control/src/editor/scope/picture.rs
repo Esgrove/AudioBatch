@@ -96,10 +96,13 @@ impl ParticleSource for ScopePicture {
     type Configuration = PictureConfiguration;
 
     /// The scope draws far more particles into each place than the spectrogram that the default look suits,
-    /// so it has little glow and keeps the colors of its densest content.
+    /// so it keeps the colors of its densest content.
+    /// The width of a trace shows how much Side a signal has, so nothing may spread it:
+    /// there is no glow or halo, and the solid layers end where the particles do.
     const STYLE: ParticleStyle = ParticleStyle {
+        solid_reach_gain: 4.0,
         exposure: 5.0,
-        glow_strength: 0.12,
+        glow_strength: 0.0,
         halo_weight: 0.0,
         highlight_mix: 0.1,
         ..ParticleStyle::DEFAULT
