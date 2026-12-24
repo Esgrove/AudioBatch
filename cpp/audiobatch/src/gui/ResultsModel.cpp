@@ -78,19 +78,27 @@ bool ResultsModel::addPending(const juce::File& file)
     return true;
 }
 
-/// Sets or clears the custom gain of a row, which must exist.
+/// Sets or clears the custom gain of a row, which must exist, for the version of the file that its record describes.
 /// Returns true when the gain changed.
 bool ResultsModel::setCustomGain(const int row, const std::optional<Decibels> gain)
+{
+    const auto& record = (*this)[row];
+    return setCustomGain(
+        row, CustomGainEdit {.fileSize = record.fileSize, .modifiedTimeMs = record.modifiedTimeMs, .gain = gain}
+    );
+}
+
+/// Sets or clears the custom gain of a row, which must exist, for the version of the file that the edit names.
+/// The row shows the gain at once, and the result of that version keeps it when it arrives.
+/// Returns true when the gain changed.
+bool ResultsModel::setCustomGain(const int row, const CustomGainEdit& edit)
 {
     jassert(containsRow(row));
     auto& record = records[static_cast<std::size_t>(row)];
 
-    customGainEdits.insert_or_assign(
-        record.fullPath,
-        CustomGainEdit {.fileSize = record.fileSize, .modifiedTimeMs = record.modifiedTimeMs, .gain = gain}
-    );
-    const auto changed = !sameCustomGain(record.customGain, gain);
-    record.customGain = gain;
+    customGainEdits.insert_or_assign(record.fullPath, edit);
+    const auto changed = !sameCustomGain(record.customGain, edit.gain);
+    record.customGain = edit.gain;
     return changed;
 }
 

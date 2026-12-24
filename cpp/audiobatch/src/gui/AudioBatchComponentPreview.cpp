@@ -606,15 +606,22 @@ void AudioBatchComponent::applyCustomGainToSelection(const std::optional<Decibel
             continue;
         }
 
-        static_cast<void>(analysisResults.setCustomGain(rowNumber, gain));
         const auto& record = analysisResults[rowNumber];
+        CustomGainEdit edit {.fileSize = record.fileSize, .modifiedTimeMs = record.modifiedTimeMs, .gain = gain};
+        if (backgroundWork.isAnalysisInProgress()) {
+            // The record can describe an earlier version of the file than the one that is being analyzed.
+            const auto current = AudioAnalysisRecord::fromFile(record.file);
+            edit.fileSize = current.fileSize;
+            edit.modifiedTimeMs = current.modifiedTimeMs;
+        }
+        static_cast<void>(analysisResults.setCustomGain(rowNumber, edit));
         // A new explicit edit still matters when another application changed the persisted value.
         // In particular, clearing an already empty local value must clear a newer persisted gain.
         changedGains.push_back({
             .file = record.file,
             .customGain = gain,
-            .fileSize = record.fileSize,
-            .modifiedTimeMs = record.modifiedTimeMs,
+            .fileSize = edit.fileSize,
+            .modifiedTimeMs = edit.modifiedTimeMs,
         });
     }
 

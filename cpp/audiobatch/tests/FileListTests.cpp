@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <set>
 #include <variant>
 
@@ -59,6 +60,7 @@ private:
     void testCancelledReanalysis();
     void testClearedFolders();
     void testFoldersDroppedWithFiles();
+    void testGainDuringAnalysis();
     void testIndividualFiles();
     void testNestedRoots();
     void testRemovedFiles();
@@ -112,6 +114,7 @@ void FileListTests::runTest()
     testNestedRoots();
     testRemovedFiles();
     testRemovedFilesDuringAnalysis();
+    testGainDuringAnalysis();
 }
 
 /// Cancels a re-analysis while its files are waiting or being decoded.
@@ -124,7 +127,7 @@ void FileListTests::testCancelledReanalysis()
     juce::StringArray paths;
     for (int index = 0; index < fileCount; ++index) {
         const auto file = directory.getChildFile(utils::format("tone {}.wav", index));
-        expect(writeTone(file, 20.0));
+        expect(writeTone(file, 10.0));
         paths.add(file.getFullPathName());
     }
 
@@ -150,7 +153,7 @@ void FileListTests::testCancelledReanalysis()
 
     // A new file has no earlier result to return to, so it still needs a message that tells how to continue.
     const auto added = directory.getChildFile("added.wav");
-    expect(writeTone(added, 20.0));
+    expect(writeTone(added, 10.0));
     view.openPaths({added.getFullPathName()}, false);
     expect(dispatchUntil([&view] { return view.fileActivity.isAnyActive(); }));
     view.cancelCurrentWork();
@@ -367,7 +370,7 @@ void FileListTests::testRemovedFilesDuringAnalysis()
     expect(folder.createDirectory());
     expect(other.createDirectory());
     for (const auto* fileName : {"music/one.wav", "music/two.wav", "music/three.wav"}) {
-        expect(writeTone(directory.getChildFile(fileName), 20.0));
+        expect(writeTone(directory.getChildFile(fileName), 10.0));
     }
     expect(directory.copyFixture(FIXTURE, "other/four.wav").existsAsFile());
 
@@ -400,6 +403,47 @@ void FileListTests::testRemovedFilesDuringAnalysis()
     expect(waitUntilSettled(view));
     expectEquals(describeRows(view), juce::String("four.wav one.wav"));
     expectEquals(countReadyRows(view), 2);
+}
+
+/// Sets a gain while a file waits for its first result, while it is analyzed again,
+/// and while a version that was written after its last result is analyzed.
+void FileListTests::testGainDuringAnalysis()
+{
+    const TemporaryDirectory directory;
+    const auto file = directory.getChildFile("tone.wav");
+    expect(writeTone(file, 10.0));
+
+    AudioBatchComponent view;
+    const auto gainOf = [](const std::optional<AudioAnalysisRecord>& record) {
+        return record && record->customGain ? record->customGain->value : 0.0f;
+    };
+    const auto setGainDuringRun = [&](const float gain) {
+        expect(dispatchUntil([&view] { return view.fileActivity.isAnyActive(); }));
+        expect(selectFile(view, file.getFileName()));
+        view.applyCustomGainToSelection(Decibels {gain});
+        expect(view.isBackgroundWorkRunning(), "The run finished before the gain was set");
+        expect(waitUntilSettled(view));
+        expectEquals(countReadyRows(view), 1);
+        expectEquals(gainOf(view.analysisResults[0]), gain, "the table lost the gain");
+        expect(
+            dispatchUntil([&] { return juce::approximatelyEqual(gainOf(view.analysisCache.getAnalysis(file)), gain); }),
+            "the database lost the gain"
+        );
+    };
+
+    beginTest("A gain set during the first analysis of a file is kept");
+    view.openPaths({file.getFullPathName()}, false);
+    setGainDuringRun(-3.0f);
+
+    beginTest("A gain set while a file is analyzed again is kept");
+    view.selectAllRecords();
+    view.reanalyzeSelectedRecords();
+    setGainDuringRun(-4.0f);
+
+    beginTest("A gain set while a changed file is analyzed is kept");
+    expect(writeTone(file, 11.0));
+    view.rescanCurrentRoot();
+    setGainDuringRun(-5.0f);
 }
 
 /// Creates the suite for the test main.

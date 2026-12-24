@@ -58,6 +58,7 @@ public:
     [[nodiscard]] bool containsRow(int row) const noexcept;
     [[nodiscard]] bool empty() const noexcept;
     bool setCustomGain(int row, std::optional<Decibels> gain);
+    bool setCustomGain(int row, const CustomGainEdit& edit);
     [[nodiscard]] int size() const noexcept;
 
     void beginLoad();
