@@ -938,6 +938,8 @@ The frame pipeline is:
    sharing each particle's weight with a wide, coreless haze Gaussian by its haze share.
 4. Downsample into five glow levels and upsample additively to build bloom.
 5. In solid mode, retain a smooth density field for translucent layers and contour treatment.
+   A style can bound the field by the energy right around each pixel, as MS Control does,
+   so a dense line stays as thin as its particles.
 6. Composite accumulated energy and glow with exposure, tone mapping, background, and rounded plot edges.
 
 macOS uses half-float accumulation textures.

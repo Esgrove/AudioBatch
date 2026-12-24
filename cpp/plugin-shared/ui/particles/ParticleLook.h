@@ -65,6 +65,11 @@ constexpr float PARTICLE_SOLID_GLOW_SHARE {0.5F};
 struct ParticleRendererStyle {
     /// Tone-mapped density from 0 to 1 at which each solid layer starts, from the outermost to the innermost.
     std::array<float, PARTICLE_SOLID_LAYER_COUNT> solidLayerLevels {0.06F, 0.18F, 0.38F, 0.62F};
+    /// Bounds the density of the solid layers at each place to this many times the energy right around it,
+    /// or 0 for no bound.
+    /// The blur of the density field spreads a line more widely the more energy it holds.
+    /// The bound keeps it as thin as its particles, and leaves content that covers an area as it is.
+    float solidReachGain {0.0F};
     /// Scale from the accumulated particle energy to the tone curve.
     float exposure {1.2F};
     /// Strength of the glow around dense content relative to the sharp particles.

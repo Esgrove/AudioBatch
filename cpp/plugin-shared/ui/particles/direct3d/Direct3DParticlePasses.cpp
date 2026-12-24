@@ -82,7 +82,8 @@ struct CompositeConstants {
     float fieldGain {PARTICLE_SOLID_FIELD_GAIN};
     float cornerRadius {0.0F};
     float outlineWidth {0.0F};
-    std::array<float, 3> unused {};
+    float reachGain {0.0F};
+    std::array<float, 2> unused {};
 };
 
 static_assert(sizeof(ParticleConstants) == 2 * CONSTANT_REGISTER_BYTES);
@@ -497,6 +498,7 @@ void Direct3DParticlePasses::drawComposite(
             .fieldSize = {static_cast<float>(solidField.width), static_cast<float>(solidField.height)},
             .cornerRadius = rendererStyle.plotCornerRadius * scale,
             .outlineWidth = PARTICLE_SOLID_OUTLINE_PIXELS * scale,
+            .reachGain = rendererStyle.solidReachGain,
         }
     );
     drawScreen(solid ? *shaders.compositeSolid.Get() : *shaders.compositeParticles.Get());

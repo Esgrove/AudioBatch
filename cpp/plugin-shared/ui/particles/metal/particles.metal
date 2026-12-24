@@ -88,14 +88,47 @@ float3 toneMap(float3 energy, float3 highlight)
     return mix(mapped, float3(toned), smoothstep(highlight.x, highlight.y, peak) * highlight.z);
 }
 
+/// Returns the energy within a few pixels of a place, with the 13-tap filter of the glow chain.
+float3 nearbyEnergy(texture2d<float> accumulation, float2 uv, float2 plotSize)
+{
+    const auto tap = [&](float x, float y) {
+        return accumulation.sample(linearSampler, uv + float2(x, y) / plotSize, level(0.0)).rgb;
+    };
+    const float3 corners = tap(-2.0, 2.0) + tap(2.0, 2.0) + tap(-2.0, -2.0) + tap(2.0, -2.0);
+    const float3 edges = tap(0.0, 2.0) + tap(-2.0, 0.0) + tap(2.0, 0.0) + tap(0.0, -2.0);
+    const float3 inner = tap(-1.0, 1.0) + tap(1.0, 1.0) + tap(-1.0, -1.0) + tap(1.0, -1.0);
+    return tap(0.0, 0.0) * 0.125 + corners * 0.03125 + edges * 0.0625 + inner * 0.125;
+}
+
+/// Returns the density field, which ends where the particles do when the look bounds its reach.
+/// The bound scales the colour as a whole, so it keeps the hue.
+float3 boundedField(
+    texture2d<float> field,
+    texture2d<float> accumulation,
+    float2 uv,
+    constant ParticleCompositeInputs& inputs
+)
+{
+    const float3 density = max(bicubic(field, uv, inputs.fieldSize), float3(0.0));
+    if (inputs.reachGain <= 0.0) {
+        return density;
+    }
+    const float nearby = peakOf(nearbyEnergy(accumulation, uv, inputs.plotSize));
+    return density * min(1.0, inputs.reachGain * nearby / max(peakOf(density), 1.0e-6));
+}
+
 /// Stacks the solid layers over each other.
 /// Each layer fills where the tone-mapped density passes its level, tinted by the colour of the density field,
 /// and is outlined with an antialiased line.
 /// The derivative is taken before the early return, because it needs every pixel of its group.
-float3 solidLayers(texture2d<float> field, float2 uv, constant ParticleCompositeInputs& inputs)
+float3 solidLayers(
+    texture2d<float> field,
+    texture2d<float> accumulation,
+    float2 uv,
+    constant ParticleCompositeInputs& inputs
+)
 {
-    const float3 fieldEnergy
-        = inputs.exposure * inputs.fieldGain * max(bicubic(field, uv, inputs.fieldSize), float3(0.0));
+    const float3 fieldEnergy = inputs.exposure * inputs.fieldGain * boundedField(field, accumulation, uv, inputs);
     const float fieldPeak = peakOf(fieldEnergy);
     const float density = 1.0 - exp(-fieldPeak);
     const float fieldStep = max(fwidth(density), 1.0e-5);
@@ -285,7 +318,7 @@ fragment float4 compositeSolidFragment(
     const float3 sharp = toneMap(inputs.exposure * accumulation.sample(linearSampler, uv).rgb, inputs.highlight);
     const float3 glow
         = toneMap(inputs.exposure * inputs.glowStrength * bloom.sample(linearSampler, uv).rgb, inputs.highlight);
-    const float3 mapped = solidLayers(field, uv, inputs) + glow
+    const float3 mapped = solidLayers(field, accumulation, uv, inputs) + glow
         + sharp * smoothstep(inputs.solidHighlight.x, inputs.solidHighlight.y, peakOf(sharp));
     return plotColour(min(mapped, float3(1.0)), in.position.xy, inputs);
 }

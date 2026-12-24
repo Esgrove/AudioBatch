@@ -64,5 +64,7 @@ struct ParticleCompositeInputs {
     float glowStrength;
     /// Width of the outlines in physical pixels.
     float outlineWidth;
+    /// Limit of the density field relative to the energy right around a pixel, or 0 for none.
+    float reachGain;
 };
 }  // namespace esgrove::plugin_shared

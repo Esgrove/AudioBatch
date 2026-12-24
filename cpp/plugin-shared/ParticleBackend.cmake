@@ -68,9 +68,11 @@ if(APPLE)
         "-framework Metal"
         "-framework QuartzCore"
     )
-    set(PLUGIN_PARTICLE_TEST_SOURCES
-        "${PLUGIN_SHARED_DIR}/tests/MetalParticlePicture.mm"
+    set(PLUGIN_PARTICLE_PICTURE_SOURCES "${PLUGIN_SHARED_DIR}/tests/MetalParticlePicture.mm"
         "${PLUGIN_SHARED_DIR}/tests/ParticlePictureSupport.h"
+    )
+    set(PLUGIN_PARTICLE_TEST_SOURCES
+        ${PLUGIN_PARTICLE_PICTURE_SOURCES}
         "${IMAGE_CONTROL_DIR}/tests/ParticlePictureTests.cpp"
         "${IMAGE_CONTROL_DIR}/tests/ParticlePresenterTests.cpp"
     )
@@ -90,6 +92,9 @@ elseif(WIN32)
     set(PLUGIN_PARTICLE_BENCHMARK_SOURCES "${PLUGIN_SHARED_DIR}/ui/particles/direct3d/Direct3DParticleBenchmark.cpp")
     set(PLUGIN_PARTICLE_DEFINITIONS PLUGIN_PARTICLES_DIRECT3D=1)
     set(PLUGIN_PARTICLE_LIBRARIES PluginDirect3DShaders d3d11 dxgi)
+    set(PLUGIN_PARTICLE_PICTURE_SOURCES "${PLUGIN_SHARED_DIR}/tests/Direct3DParticlePicture.cpp"
+        "${PLUGIN_SHARED_DIR}/tests/ParticlePictureSupport.h"
+    )
     set(PLUGIN_PARTICLE_TEST_SOURCES "${IMAGE_CONTROL_DIR}/tests/Direct3DParticleTests.cpp"
         "${IMAGE_CONTROL_DIR}/tests/Direct3DPresenterTests.cpp"
     )

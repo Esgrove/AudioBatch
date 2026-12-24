@@ -402,6 +402,7 @@ void MetalParticlePasses::encodeComposite(
         .fieldGain = PARTICLE_SOLID_FIELD_GAIN,
         .glowStrength = solid ? glowPerLevel * PARTICLE_SOLID_GLOW_SHARE : glowPerLevel,
         .outlineWidth = PARTICLE_SOLID_OUTLINE_PIXELS * scale,
+        .reachGain = rendererStyle.solidReachGain,
     };
     const auto panel = juce::Colour(activePalette().panel);
     id<MTLRenderCommandEncoder> encoder = beginPass(

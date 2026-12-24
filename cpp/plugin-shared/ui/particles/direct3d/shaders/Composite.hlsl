@@ -32,7 +32,9 @@ cbuffer CompositeConstants : register(b0)
     /// Corner radius of the plot and width of the outlines, in physical pixels.
     float cornerRadius;
     float outlineWidth;
-    float3 unused;
+    /// Limit of the density field relative to the energy right around a pixel, or 0 for none.
+    float reachGain;
+    float2 unused;
 };
 
 Texture2D<float4> accumulation : register(t0);
@@ -74,6 +76,35 @@ float peakOf(float3 value)
     return max(max(value.r, value.g), value.b);
 }
 
+/// Samples the accumulated picture at an offset in its pixels.
+float3 tapPicture(float2 uv, float x, float y)
+{
+    return accumulation.SampleLevel(linearClamp, uv + float2(x, y) / plotSize, 0.0).rgb;
+}
+
+/// Returns the energy within a few pixels of a place, with the 13-tap filter of the glow chain.
+float3 nearbyEnergy(float2 uv)
+{
+    const float3 corners
+        = tapPicture(uv, -2.0, 2.0) + tapPicture(uv, 2.0, 2.0) + tapPicture(uv, -2.0, -2.0) + tapPicture(uv, 2.0, -2.0);
+    const float3 edges
+        = tapPicture(uv, 0.0, 2.0) + tapPicture(uv, -2.0, 0.0) + tapPicture(uv, 2.0, 0.0) + tapPicture(uv, 0.0, -2.0);
+    const float3 inner
+        = tapPicture(uv, -1.0, 1.0) + tapPicture(uv, 1.0, 1.0) + tapPicture(uv, -1.0, -1.0) + tapPicture(uv, 1.0, -1.0);
+    return tapPicture(uv, 0.0, 0.0) * 0.125 + corners * 0.03125 + edges * 0.0625 + inner * 0.125;
+}
+
+/// Returns the density field, which ends where the particles do when the look bounds its reach.
+/// The bound scales the colour as a whole, so it keeps the hue.
+float3 boundedField(float2 uv)
+{
+    const float3 density = max(sampleField(uv), float3(0.0, 0.0, 0.0));
+    if (reachGain <= 0.0) {
+        return density;
+    }
+    return density * min(1.0, reachGain * peakOf(nearbyEnergy(uv)) / max(peakOf(density), 1.0e-6));
+}
+
 /// Maps energy to brightness from 0 to 1.
 float3 toneMap(float3 energy)
 {
@@ -91,7 +122,7 @@ float3 toneMap(float3 energy)
 /// and is outlined with an antialiased line one to two pixels wide.
 float3 solidLayers(float2 uv)
 {
-    const float3 fieldEnergy = exposure * fieldGain * max(sampleField(uv), float3(0.0, 0.0, 0.0));
+    const float3 fieldEnergy = exposure * fieldGain * boundedField(uv);
     const float fieldPeak = peakOf(fieldEnergy);
     const float density = 1.0 - exp(-fieldPeak);
     // Derivatives need every pixel, so this comes before the exit of the empty ones.
