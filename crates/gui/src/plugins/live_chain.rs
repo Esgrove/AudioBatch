@@ -600,26 +600,38 @@ impl LiveChain {
         chain_tail_frames(ui, instances, f64::from(self.sample_rate))
     }
 
-    /// Captures the current settings of every instance into the saved slots atomically.
+    /// Captures the current settings of every instance into the saved slots.
     /// Every processor must be retired first, so queued edits can be completely delivered.
+    /// A plugin that refuses keeps its earlier settings, and does not stop the settings of the others.
     ///
     /// # Errors
     ///
-    /// Returns an error without changing saved slots when any instance cannot flush its queued edits.
+    /// Returns `<name>: <error>` for the first instance that cannot be captured, after capturing the others.
     pub fn capture_states(&mut self, ui: &UiThread) -> Result<()> {
-        self.publish_states(|instance| instance.state(ui))
+        let captured = self.captured_states(|instance| instance.state(ui));
+        self.publish_states(captured)
     }
 
-    /// Captures the current settings of every instance into the saved slots atomically,
+    /// Captures the current settings of every instance into the saved slots
     /// while the preview may keep processing, so the audio does not stop.
     ///
     /// # Errors
     ///
-    /// Returns an error without changing saved slots when any instance cannot be captured.
-    /// The error wraps `HostError` with pending edits while a live processor has not yet received every edit,
-    /// and the caller tries again after the next audio blocks.
+    /// Returns a `HostError` with pending edits, without changing any saved slot,
+    /// while a live processor has not yet received every edit.
+    /// The caller tries again after the next audio blocks.
+    /// Otherwise returns the same errors as `capture_states`.
     pub fn capture_states_live(&mut self, ui: &UiThread) -> Result<()> {
-        self.publish_states(|instance| instance.live_state(ui))
+        let mut captured = self.captured_states(|instance| instance.live_state(ui));
+        let pending = captured.iter().position(|state| {
+            state
+                .as_ref()
+                .is_err_and(|error| error.downcast_ref().is_some_and(HostError::is_edits_pending))
+        });
+        if let Some(index) = pending {
+            return captured.swap_remove(index).map(|_| ());
+        }
+        self.publish_states(captured)
     }
 
     /// Shows the editor of a slot, opening a window titled with the plugin's name when it has none.
@@ -658,7 +670,7 @@ impl LiveChain {
     }
 
     /// Destroys the editor windows the user closed, on the UI thread.
-    /// Returns true when any editor was closed, so the caller detaches processors and captures all slots atomically.
+    /// Returns true when any editor was closed, so the caller captures the settings and saves the chain.
     pub fn reap_closed_editors(&mut self, _ui: &UiThread) -> bool {
         let mut reaped = false;
         for slot in &mut self.slots {
@@ -744,33 +756,42 @@ impl LiveChain {
         audiobatch_plugins::service_plugin_callbacks(ui);
     }
 
-    /// Captures every instance with `capture` and publishes the settings into the saved slots,
-    /// only once all of them succeeded, so a failed slot cannot produce a mixed saved snapshot.
-    /// Slots that keep their saved settings, or have no instance, are left as they are.
-    fn publish_states(&mut self, capture: impl Fn(&HostInstance) -> Result<HostState, HostError>) -> Result<()> {
-        let states = self
-            .slots
+    /// Captures every instance with `capture`, in chain order.
+    /// Slots that keep their saved settings, or have no instance, give `None`.
+    fn captured_states(
+        &self,
+        capture: impl Fn(&HostInstance) -> Result<HostState, HostError>,
+    ) -> Vec<Result<Option<HostState>>> {
+        self.slots
             .iter()
             .map(|slot| {
-                if slot.keep_saved_state {
-                    Ok(None)
-                } else {
-                    slot.instance
-                        .as_ref()
-                        .map(|instance| {
-                            capture(instance)
-                                .with_context(|| format!("{}: Could not capture settings", slot.slot.plugin.name))
-                        })
-                        .transpose()
-                }
+                slot.instance
+                    .as_ref()
+                    .filter(|_| !slot.keep_saved_state)
+                    .map(|instance| {
+                        capture(instance)
+                            .with_context(|| format!("{}: Could not capture settings", slot.slot.plugin.name))
+                    })
+                    .transpose()
             })
-            .collect::<Result<Vec<_>>>()?;
-        for (slot, state) in self.slots.iter_mut().zip(states) {
-            if let Some(state) = state {
-                slot.slot.set_state(state)?;
+            .collect()
+    }
+
+    /// Puts the captured settings into the saved slots, leaving the slots without any as they are.
+    /// Returns the first error once every slot is done, and logs the others.
+    fn publish_states(&mut self, captured: Vec<Result<Option<HostState>>>) -> Result<()> {
+        let mut published = Ok(());
+        for (slot, state) in self.slots.iter_mut().zip(captured) {
+            let result = state.and_then(|state| state.map_or(Ok(()), |state| Ok(slot.slot.set_state(state)?)));
+            if let Err(error) = result {
+                if published.is_ok() {
+                    published = Err(error);
+                } else {
+                    tracing::warn!("{error:#}");
+                }
             }
         }
-        Ok(())
+        published
     }
 
     /// Returns the index of a slot.
@@ -1120,10 +1141,13 @@ mod test_restarts {
     }
 
     #[test]
-    fn one_failed_slot_prevents_publishing_a_partially_updated_chain_snapshot() {
+    fn a_plugin_that_refuses_its_state_keeps_its_earlier_one_and_the_others_are_saved() {
         on_ui(|ui, chain| {
-            fake_slot(ui, chain, Kind::Gain);
-            fake_slot(ui, chain, Kind::FlushFailing);
+            let directory = tempfile::tempdir().expect("temporary directory");
+            chain.path = directory.path().join("plugin-chain.json");
+            for kind in [Kind::Gain, Kind::FlushFailing, Kind::Gain] {
+                fake_slot(ui, chain, kind);
+            }
             let previous = chain.chain();
             for slot in &chain.slots {
                 slot.instance
@@ -1132,8 +1156,17 @@ mod test_restarts {
                     .set_parameter(ui, 0, 0.25)
                     .expect("edit");
             }
-            assert!(chain.capture_states(ui).is_err());
-            assert_eq!(chain.chain(), previous);
+            let error = format!("{:#}", chain.capture_states(ui).expect_err("one plugin refuses"));
+            assert!(error.starts_with(Kind::FlushFailing.name()), "{error}");
+            chain.save().expect("saved");
+            let saved = PluginChain::load_from(&chain.path).expect("saved chain");
+            let states = |chain: &PluginChain| -> Vec<Vec<u8>> {
+                chain.slots.iter().map(|slot| slot.component_state.clone()).collect()
+            };
+            let edited = 0.25_f64.to_le_bytes().to_vec();
+            let refused = states(&previous).swap_remove(1);
+            assert_ne!(refused, edited);
+            assert_eq!(states(&saved), [edited.clone(), refused, edited]);
         });
     }
 

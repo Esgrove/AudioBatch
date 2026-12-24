@@ -236,7 +236,8 @@ impl AppView {
 
     /// Captures the settings of the live instances into the chain.
     /// The chain is detached and all processors retired before draining edits, even during playback.
-    /// A failed capture keeps the previous saved settings and is reported to the operation that requested it.
+    /// A plugin that cannot be captured keeps its previous saved settings,
+    /// and is reported to the operation that requested it.
     ///
     /// # Errors
     ///

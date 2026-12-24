@@ -795,6 +795,8 @@ because gpui draws its Windows content on top of child windows, which would hide
 Closing the window only hides it, so the next tick destroys it and `LiveChain` captures the settings.
 `PluginInstance::live_state` captures them while the preview keeps processing,
 once the processor has received every queued edit, so closing an editor does not interrupt the audio.
+A plugin that refuses its state keeps its earlier settings and is named in the status bar,
+while the chain is saved with the settings of the others.
 
 **Unsafe code.**
 Each module of `vst3-host` that needs unsafe code opts in with `#![expect(unsafe_code, reason = "...")]`,

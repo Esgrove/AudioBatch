@@ -269,7 +269,6 @@ impl AppView {
             && let Err(error) = self.plugins.chain.capture_states(&ui)
         {
             tracing::error!("{error:#}");
-            return;
         }
         if let Err(error) = self.plugins.chain.save() {
             tracing::error!("{error:#}");
@@ -547,24 +546,18 @@ impl AppView {
         };
         // Capture must not reattach an intermediate chain before the structural refresh below.
         self.detach_plugin_preview();
-        match self.plugins.chain.capture_states(&ui) {
-            Ok(()) => self.save_captured_chain(cx),
-            Err(error) => self.report_status(format!("Could not save plugin settings: {error:#}"), cx),
-        }
+        let captured = self.plugins.chain.capture_states(&ui);
+        self.save_captured_chain(captured, cx);
         self.refresh_plugin_preview(cx);
     }
 
-    /// Captures the settings of the instances, saves the chain, and shows it in the menus and the windows.
-    fn save_chain_settings(&mut self, cx: &mut Context<Self>) {
-        if let Err(error) = self.capture_plugin_states(cx) {
-            self.report_status(format!("Could not save plugin settings: {error:#}"), cx);
-            return;
-        }
-        self.save_captured_chain(cx);
-    }
-
     /// Saves the chain with the settings captured last, and shows it in the menus and the windows.
-    fn save_captured_chain(&mut self, cx: &mut Context<Self>) {
+    /// It is saved after a failed capture too, which left a plugin its earlier settings and names it in the status bar,
+    /// so one plugin cannot keep the other changes to the chain from being saved.
+    fn save_captured_chain(&mut self, captured: anyhow::Result<()>, cx: &mut Context<Self>) {
+        if let Err(error) = captured {
+            self.report_status(format!("Could not save plugin settings: {error:#}"), cx);
+        }
         if let Err(error) = self.plugins.chain.save() {
             self.status = format!("{error:#}").into();
         }
@@ -579,32 +572,19 @@ impl AppView {
         let Some(attempts) = self.plugins.pending_editor_capture else {
             return;
         };
-        match self.plugins.chain.capture_states_live(ui) {
-            Ok(()) => {
-                self.plugins.pending_editor_capture = None;
-                self.save_captured_chain(cx);
-            }
-            Err(error)
-                if error
-                    .downcast_ref::<HostError>()
-                    .is_some_and(HostError::is_edits_pending)
-                    && attempts > 1 =>
-            {
+        let mut captured = self.plugins.chain.capture_states_live(ui);
+        if captured
+            .as_ref()
+            .is_err_and(|error| error.downcast_ref().is_some_and(HostError::is_edits_pending))
+        {
+            if attempts > 1 {
                 self.plugins.pending_editor_capture = Some(attempts - 1);
+                return;
             }
-            Err(error)
-                if error
-                    .downcast_ref::<HostError>()
-                    .is_some_and(HostError::is_edits_pending) =>
-            {
-                self.plugins.pending_editor_capture = None;
-                self.save_chain_settings(cx);
-            }
-            Err(error) => {
-                self.plugins.pending_editor_capture = None;
-                self.report_status(format!("Could not save plugin settings: {error:#}"), cx);
-            }
+            captured = self.capture_plugin_states(cx);
         }
+        self.plugins.pending_editor_capture = None;
+        self.save_captured_chain(captured, cx);
     }
 
     /// Saves the chain, with the current settings of each plugin, as the named preset.
@@ -625,7 +605,7 @@ impl AppView {
             }
             Err(error) => self.status = format!("{:#}", anyhow::Error::from(error)).into(),
         }
-        self.save_captured_chain(cx);
+        self.save_captured_chain(Ok(()), cx);
     }
 
     /// Deletes the named preset. The chain itself is not changed.
@@ -929,6 +909,25 @@ mod integration_tests {
                 "unchanged persisted chain"
             );
         });
+    }
+
+    /// The plugins themselves need the plugin UI thread, so the refusal of one is passed in here.
+    #[gpui_kit::test]
+    fn a_refused_plugin_state_is_named_and_the_chain_is_saved(cx: &mut TestAppContext) {
+        let (main_window, app) = open_app(cx);
+        cx.update_window(main_window, |_, _, cx| {
+            app.update(cx, |view, cx| {
+                assert!(!view.plugins.paths.chain.exists());
+                let refused = anyhow::anyhow!("Limiter: Could not capture settings");
+                view.save_captured_chain(Err(refused), cx);
+                assert_eq!(
+                    view.status,
+                    "Could not save plugin settings: Limiter: Could not capture settings"
+                );
+                PluginChain::load_from(&view.plugins.paths.chain).expect("the chain was saved");
+            });
+        })
+        .expect("saves the chain of the production view");
     }
 
     #[gpui_kit::test]
