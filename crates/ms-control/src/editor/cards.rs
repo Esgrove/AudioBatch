@@ -18,7 +18,7 @@ use super::choices::band_count_choice;
 use super::effects::ControlEffects;
 use super::hints::{CORRELATION_HINT, WIDTH_READOUT_HINT};
 use super::layout::{
-    BAND_COLUMN_COUNT, BandsLayout, ControlCards, InputLayout, MetersLayout, SLIDER_HEIGHT, band_name,
+    BAND_SLIDER_COUNT, BandsLayout, ControlCards, InputLayout, MetersLayout, SLIDER_HEIGHT, band_name,
 };
 use super::menus::{MenuTarget, with_menu};
 use super::view::{SwitchButton, filling_stack};
@@ -33,8 +33,8 @@ use crate::params::{
 const VALUE_SIZE: Size = Size::new(64.0, 22.0);
 /// Space at both ends of a slider, which keeps its handle clear of the edge.
 const SLIDER_PADDING: f32 = 6.0;
-/// Captions above the slider columns of the bands.
-const COLUMN_CAPTIONS: [&str; BAND_COLUMN_COUNT] = ["Mid", "Side", "Width", "Crossover"];
+/// Captions of the sliders of a band.
+const BAND_CAPTIONS: [&str; BAND_SLIDER_COUNT] = ["Mid", "Side", "Width", "Crossover"];
 
 /// Cards of the main sliders from the left.
 const SLIDER_CARDS: [SliderCard; 3] = [
@@ -175,7 +175,11 @@ impl EditorState {
             .push(at(with_menu(MenuTarget::Bands, surface()), layout.card))
             .push(card_title("Bands", layout.title))
             .push(at(with_menu(MenuTarget::Bands, count), layout.count));
-        for ((name, is_effective), bounds) in COLUMN_CAPTIONS.into_iter().zip(columns).zip(layout.captions) {
+        for ((name, is_effective), bounds) in BAND_CAPTIONS
+            .into_iter()
+            .zip(columns)
+            .zip(layout.captions.into_iter().flatten())
+        {
             content = content.push(caption(name, is_effective, bounds));
         }
         for (index, (row, band)) in layout.rows.iter().zip(BAND_PARAMETERS).enumerate() {
@@ -200,6 +204,15 @@ impl EditorState {
                 .push(self.slider(band.width, effects.is_effective(band.width), row.width));
             if let (Some(bounds), Some(&id)) = (row.crossover, CROSSOVER_PARAMETERS.get(index)) {
                 content = content.push(self.slider(id, true, bounds));
+            }
+            let shown = BAND_SLIDER_COUNT - usize::from(row.crossover.is_none());
+            for ((name, is_effective), bounds) in BAND_CAPTIONS
+                .into_iter()
+                .zip(columns)
+                .zip(row.captions.into_iter().flatten())
+                .take(shown)
+            {
+                content = content.push(caption(name, is_effective, bounds));
             }
         }
         content.into()

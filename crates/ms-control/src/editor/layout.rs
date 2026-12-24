@@ -18,8 +18,8 @@ pub const MAIN_CARD_COUNT: usize = 4;
 const SLIDER_CARD_COUNT: usize = MAIN_CARD_COUNT - 1;
 /// Number of switches in the Input card.
 pub const INPUT_SWITCH_COUNT: usize = 3;
-/// Number of slider columns in a band row: Mid, Side, Width, and the crossover above the band.
-pub const BAND_COLUMN_COUNT: usize = 4;
+/// Number of sliders of a band: the Mid, Side, and Width trims, and the crossover above the band.
+pub const BAND_SLIDER_COUNT: usize = 4;
 
 /// Space around the content.
 const MARGIN: f32 = 10.0;
@@ -81,6 +81,16 @@ const SOLO_SIZE: f32 = 22.0;
 const BAND_ROW_MIN_HEIGHT: f32 = 28.0;
 /// Largest height of a band row, which keeps the rows of a high window together below their captions.
 const BAND_ROW_MAX_HEIGHT: f32 = 56.0;
+/// Smallest height of one of several lines of sliders in a band.
+const BAND_LINE_MIN_HEIGHT: f32 = 28.0;
+/// Largest height of one of several lines of sliders in a band.
+const BAND_LINE_MAX_HEIGHT: f32 = 34.0;
+/// Smallest gap between bands with several lines.
+const BAND_MIN_GAP: f32 = 8.0;
+/// Largest gap between bands with several lines, which keeps the lines of a band together.
+const BAND_MAX_GAP: f32 = 32.0;
+/// Width of the caption beside a slider in a band with several lines, which fits "Crossover".
+const BAND_CAPTION_WIDTH: f32 = 66.0;
 /// Smallest height of one horizontal peak meter.
 const METER_ROW_HEIGHT: f32 = 14.0;
 /// Gap between the Mid and Side peak meters.
@@ -231,8 +241,8 @@ pub struct BandsLayout {
     pub title: Rectangle,
     /// Band count segments.
     pub count: Rectangle,
-    /// Captions above the slider columns.
-    pub captions: [Rectangle; BAND_COLUMN_COUNT],
+    /// Captions above the sliders, while each band has all of them on one line.
+    pub captions: Option<[Rectangle; BAND_SLIDER_COUNT]>,
     /// One row per band, from the lowest.
     pub rows: Vec<BandRowLayout>,
 }
@@ -244,6 +254,8 @@ pub struct BandRowLayout {
     pub name: Rectangle,
     /// Solo button.
     pub solo: Rectangle,
+    /// Captions beside the sliders, while they stand on several lines.
+    pub captions: Option<[Rectangle; BAND_SLIDER_COUNT]>,
     /// Mid trim.
     pub mid: Rectangle,
     /// Side trim.
@@ -282,6 +294,16 @@ struct Sections {
     scope: Option<Rectangle>,
     /// Whether the cards with the controls are shown, and not only the Meters card.
     shows_controls: bool,
+}
+
+/// Columns that the sliders of the bands stand in.
+struct SliderColumns {
+    /// Number of columns.
+    count: usize,
+    /// Distance of the first column from the left edge of a band.
+    start: f32,
+    /// Width of a column.
+    width: f32,
 }
 
 /// Rest of an area that places are cut from.
@@ -450,43 +472,37 @@ impl SliderCardLayout {
 }
 
 impl BandsLayout {
-    /// Places the title row, the column captions, and one row per band.
-    /// The rows share the height below the captions up to their largest height.
+    /// Places the title row and the sliders of each band.
+    ///
+    /// A low card has the sliders of a band on one line below shared captions.
+    /// A higher one has them on two lines, Mid and Side above Width and the crossover, or each on a line of its own,
+    /// with a caption beside each slider.
+    /// The bands share the height up to their largest height.
     fn new(card: Rectangle, band_count: usize) -> Self {
         let mut area = Area(inset(card, CARD_PADDING));
         let mut header = Area(area.top(BUTTON_HEIGHT));
         let title = header.left(BANDS_TITLE_WIDTH);
         let count = header.left(BAND_COUNT_WIDTH);
         area.skip_top(BAND_HEADER_GAP);
-        let mut captions = Area(area.top(CAPTION_HEIGHT));
-        captions.skip_left(BAND_NAME_WIDTH + TIGHT_GAP + SOLO_SIZE + CONTROL_GAP);
-        let columns = BAND_COLUMN_COUNT as f32;
-        let column_width = (CONTROL_GAP.mul_add(-(columns - 1.0), captions.0.width) / columns).floor();
-        let column = |row: &mut Area| {
-            let place = row.left(column_width);
-            row.skip_left(CONTROL_GAP);
-            place
-        };
-        let captions = std::array::from_fn(|_| column(&mut captions));
         let bands = clamped_band_count(band_count);
-        let row_height = (area.0.height / bands as f32).floor().min(BAND_ROW_MAX_HEIGHT);
+        let lines = band_line_count(area.0.height, bands);
+        let columns = SliderColumns::new(area.0, BAND_SLIDER_COUNT / lines);
+        let captions = (lines == 1).then(|| {
+            let line = area.top(CAPTION_HEIGHT);
+            std::array::from_fn(|slider| columns.place(line, slider))
+        });
+        let share = (area.0.height / bands as f32).floor();
+        let (line_height, band_height) = if lines == 1 {
+            let height = share.min(BAND_ROW_MAX_HEIGHT);
+            (height, height)
+        } else {
+            let height = ((share - BAND_MIN_GAP) / lines as f32)
+                .floor()
+                .min(BAND_LINE_MAX_HEIGHT);
+            (height, height.mul_add(lines as f32, BAND_MAX_GAP).min(share))
+        };
         let rows = (0..bands)
-            .map(|band| {
-                let row = area.top(row_height);
-                let mut row = Area(centered(row, Size::new(row.width, SLIDER_HEIGHT)));
-                let name = row.left(BAND_NAME_WIDTH);
-                row.skip_left(TIGHT_GAP);
-                let solo = centered(row.left(SOLO_SIZE), Size::new(SOLO_SIZE, SOLO_SIZE));
-                row.skip_left(CONTROL_GAP);
-                BandRowLayout {
-                    name,
-                    solo,
-                    mid: column(&mut row),
-                    side: column(&mut row),
-                    width: column(&mut row),
-                    crossover: (band + 1 < bands).then(|| column(&mut row)),
-                }
-            })
+            .map(|band| BandRowLayout::new(area.top(band_height), line_height, &columns, band + 1 < bands))
             .collect();
         Self {
             card,
@@ -494,6 +510,47 @@ impl BandsLayout {
             count,
             captions,
             rows,
+        }
+    }
+}
+
+impl BandRowLayout {
+    /// Places the sliders of a band on lines of a height in the middle of its area, in the order of the keyboard.
+    /// The name and the Solo button stand on the first line.
+    fn new(area: Rectangle, line_height: f32, columns: &SliderColumns, has_crossover: bool) -> Self {
+        let lines = BAND_SLIDER_COUNT / columns.count;
+        let top = area.y + (line_height.mul_add(-(lines as f32), area.height) * 0.5).floor();
+        let line = |index: usize| {
+            let line = rectangle(area.x, line_height.mul_add(index as f32, top), area.width, line_height);
+            centered(line, Size::new(area.width, SLIDER_HEIGHT))
+        };
+        let mut first = Area(line(0));
+        let name = first.left(BAND_NAME_WIDTH);
+        first.skip_left(TIGHT_GAP);
+        let solo = centered(first.left(SOLO_SIZE), Size::new(SOLO_SIZE, SOLO_SIZE));
+        let places: [Rectangle; BAND_SLIDER_COUNT] =
+            std::array::from_fn(|slider| columns.place(line(slider / columns.count), slider));
+        let captions = (lines > 1).then(|| {
+            places.map(|place| Rectangle {
+                width: BAND_CAPTION_WIDTH,
+                ..place
+            })
+        });
+        let [mid, side, width, crossover] = places.map(|place| {
+            let mut place = Area(place);
+            if captions.is_some() {
+                place.skip_left(BAND_CAPTION_WIDTH);
+            }
+            place.0
+        });
+        Self {
+            name,
+            solo,
+            captions,
+            mid,
+            side,
+            width,
+            crossover: has_crossover.then_some(crossover),
         }
     }
 }
@@ -588,6 +645,29 @@ impl Sections {
     }
 }
 
+impl SliderColumns {
+    /// Divides the width after the name and the Solo button of a band into columns.
+    fn new(area: Rectangle, count: usize) -> Self {
+        let start = BAND_NAME_WIDTH + TIGHT_GAP + SOLO_SIZE + CONTROL_GAP;
+        let gaps = CONTROL_GAP * (count - 1) as f32;
+        Self {
+            count,
+            start,
+            width: ((area.width - start - gaps) / count as f32).floor(),
+        }
+    }
+
+    /// Returns the place of a slider with its caption on its line.
+    fn place(&self, line: Rectangle, slider: usize) -> Rectangle {
+        let column = (slider % self.count) as f32;
+        Rectangle {
+            x: (self.width + CONTROL_GAP).mul_add(column, line.x + self.start),
+            width: self.width,
+            ..line
+        }
+    }
+}
+
 impl Area {
     /// Cuts a place from the left.
     fn left(&mut self, width: f32) -> Rectangle {
@@ -667,6 +747,17 @@ pub fn band_name(band_count: usize, band: usize) -> &'static str {
 #[must_use]
 pub const fn rectangle(x: f32, y: f32, width: f32, height: f32) -> Rectangle {
     Rectangle::new(Point::new(x, y), Size::new(width, height))
+}
+
+/// Returns the number of lines that the sliders of every band stand on: 1, 2, or as many as there are sliders.
+/// Lines need room for all bands, so the number depends only on the height of the bands and their count.
+fn band_line_count(height: f32, bands: usize) -> usize {
+    let share = (height / bands as f32).floor();
+    let fits = |lines: usize| share >= BAND_LINE_MIN_HEIGHT.mul_add(lines as f32, BAND_MIN_GAP);
+    [BAND_SLIDER_COUNT, 2]
+        .into_iter()
+        .find(|lines| fits(*lines))
+        .unwrap_or(1)
 }
 
 /// Returns the side where the shorter side of the scope is longer, or none where no side has room for it.
@@ -793,13 +884,25 @@ mod tests {
                 places.push(card.title);
                 places.extend(card.rows.iter().flat_map(|row| [row.caption, row.slider]));
             }
-            places.extend(bands.captions);
+            places.extend(bands.captions.into_iter().flatten());
             for row in &bands.rows {
+                let captions = row.captions.into_iter().flatten().enumerate();
+                places.extend(
+                    captions.filter_map(|(slider, caption)| (slider < 3 || row.crossover.is_some()).then_some(caption)),
+                );
                 places.extend([row.name, row.solo, row.mid, row.side, row.width]);
                 places.extend(row.crossover);
             }
         }
         places
+    }
+
+    /// Returns the sliders of a band in the order of the keyboard.
+    fn sliders(row: &BandRowLayout) -> Vec<Rectangle> {
+        [row.mid, row.side, row.width]
+            .into_iter()
+            .chain(row.crossover)
+            .collect()
     }
 
     /// Lists the cards of a layout, from the Input card to the Meters card.
@@ -917,26 +1020,48 @@ mod tests {
         assert_eq!(bands.title, rectangle(22.0, 250.0, 52.0, 24.0));
         assert_eq!(bands.count, rectangle(74.0, 250.0, 120.0, 24.0));
         assert_eq!(
-            bands.captions,
-            [114.0, 283.0, 452.0, 621.0].map(|x| rectangle(x, 280.0, 157.0, 18.0))
+            controls(NARROW, 3).bands.captions,
+            Some([114.0, 283.0, 452.0, 621.0].map(|x| rectangle(x, 280.0, 157.0, 18.0)))
         );
+        assert_eq!(
+            controls(NARROW, 3).bands.rows[1],
+            BandRowLayout {
+                name: rectangle(22.0, 341.5, 54.0, 24.0),
+                solo: rectangle(80.0, 342.5, 22.0, 22.0),
+                captions: None,
+                mid: rectangle(114.0, 341.5, 157.0, 24.0),
+                side: rectangle(283.0, 341.5, 157.0, 24.0),
+                width: rectangle(452.0, 341.5, 157.0, 24.0),
+                crossover: Some(rectangle(621.0, 341.5, 157.0, 24.0)),
+            }
+        );
+        // Two bands have room for two lines of sliders each.
+        assert_eq!(bands.captions, None);
+        let captions = |top: f32| {
+            Some(
+                [(114.0, top), (452.0, top), (114.0, top + 28.0), (452.0, top + 28.0)]
+                    .map(|(x, y)| rectangle(x, y, 66.0, 24.0)),
+            )
+        };
         assert_eq!(
             bands.rows,
             [
                 BandRowLayout {
-                    name: rectangle(22.0, 314.0, 54.0, 24.0),
-                    solo: rectangle(80.0, 315.0, 22.0, 22.0),
-                    mid: rectangle(114.0, 314.0, 157.0, 24.0),
-                    side: rectangle(283.0, 314.0, 157.0, 24.0),
-                    width: rectangle(452.0, 314.0, 157.0, 24.0),
-                    crossover: Some(rectangle(621.0, 314.0, 157.0, 24.0)),
+                    name: rectangle(22.0, 286.0, 54.0, 24.0),
+                    solo: rectangle(80.0, 287.0, 22.0, 22.0),
+                    captions: captions(286.0),
+                    mid: rectangle(180.0, 286.0, 260.0, 24.0),
+                    side: rectangle(518.0, 286.0, 260.0, 24.0),
+                    width: rectangle(180.0, 314.0, 260.0, 24.0),
+                    crossover: Some(rectangle(518.0, 314.0, 260.0, 24.0)),
                 },
                 BandRowLayout {
-                    name: rectangle(22.0, 370.0, 54.0, 24.0),
-                    solo: rectangle(80.0, 371.0, 22.0, 22.0),
-                    mid: rectangle(114.0, 370.0, 157.0, 24.0),
-                    side: rectangle(283.0, 370.0, 157.0, 24.0),
-                    width: rectangle(452.0, 370.0, 157.0, 24.0),
+                    name: rectangle(22.0, 351.0, 54.0, 24.0),
+                    solo: rectangle(80.0, 352.0, 22.0, 22.0),
+                    captions: captions(351.0),
+                    mid: rectangle(180.0, 351.0, 260.0, 24.0),
+                    side: rectangle(518.0, 351.0, 260.0, 24.0),
+                    width: rectangle(180.0, 379.0, 260.0, 24.0),
                     crossover: None,
                 },
             ]
@@ -994,12 +1119,45 @@ mod tests {
         for bands in MIN_BANDS..=MAX_BANDS {
             let rows = controls(LARGEST, bands).bands.rows;
             for pair in rows.windows(2) {
-                assert_eq!(pair[1].mid.y - pair[0].mid.y, 56.0);
+                assert_eq!(pair[1].mid.y - pair[0].mid.y, 168.0);
             }
         }
         // The sliders of the main cards stand apart by a third of the extra height.
         let [levels, ..] = controls(Size::new(800.0, 612.0), 4).sliders;
         assert_eq!(levels.rows.map(|row| row.caption.y), [136.0, 196.0]);
+    }
+
+    /// More height gives the sliders of every band the same or more lines, never fewer, up to a line each.
+    /// They keep the order of the keyboard, and none is narrower than on one line.
+    #[test]
+    fn band_sliders_take_more_lines_in_a_higher_window() {
+        for (bands, lowest) in [(2, 2), (3, 1), (4, 1)] {
+            for width in [740.0, 1080.0, 2040.0] {
+                let mut previous = lowest;
+                for height in (512..=1200).step_by(4) {
+                    let layout = controls(Size::new(width, height as f32), bands).bands;
+                    let line_count = |row: &BandRowLayout| {
+                        let mut tops: Vec<f32> = [row.mid, row.side, row.width].map(|slider| slider.y).to_vec();
+                        tops.dedup();
+                        // The highest band has no crossover, which would be the fourth line.
+                        if tops.len() == 3 { 4 } else { tops.len() }
+                    };
+                    let lines = line_count(&layout.rows[0]);
+                    assert!(layout.rows.iter().all(|row| line_count(row) == lines));
+                    assert_eq!(layout.captions.is_some(), lines == 1);
+                    assert!(lines >= previous, "{bands} bands in {width} by {height}");
+                    assert!(height > 512 || lines == lowest);
+                    previous = lines;
+                    let one_line_width = ((width - 20.0 - 24.0 - 92.0 - 36.0) / 4.0_f32).floor();
+                    for row in &layout.rows {
+                        let sliders = sliders(row);
+                        assert!(sliders.iter().all(|slider| slider.width >= one_line_width));
+                        assert!(sliders.is_sorted_by(|first, second| (first.y, first.x) < (second.y, second.x)));
+                    }
+                }
+                assert_eq!(previous, 4);
+            }
+        }
     }
 
     /// The scope goes beside the cards in a wide window, below them in a high one,

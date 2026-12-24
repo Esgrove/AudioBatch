@@ -90,6 +90,7 @@ on top of the shared [editor parts](../plugin-framework/ARCHITECTURE.md#editor-p
 
 - [`layout.rs`](src/editor/layout.rs) places every card and control without any widget.
   The cards share the whole window, from 740 by 512 to 2040 by 1200 units, and four bands fit the smallest height.
+  The height per band decides whether its sliders stand on one line, on two, or each on its own.
   An open scope stands beside the cards or below them, where its shorter side is longer.
   In a window too small for both, it takes the place of every card but Meters.
   The Placement setting fixes one side instead, where the scope shrinks before it covers the cards.
