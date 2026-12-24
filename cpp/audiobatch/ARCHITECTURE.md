@@ -468,6 +468,7 @@ A source in a format TagLib does not read is processed without tags.
 without decoding its audio samples.
 After a last cancellation check, `disposeOfCopy` trashes a copy of an `.aif` source that is rewritten in place.
 `commitTemporaryOutput` retains an approved existing output under a hidden hard-link backup before vacating its path.
+An output that cannot be removed, such as a read-only or locked file on Windows, stays in place without a backup.
 For conversions, it claims the output with a hard link that cannot replace a concurrent occupant,
 then disposes of the source. In-place writes use JUCE's `replaceFileIn`.
 Rollback removes or restores only entries whose native identities still belong to the transaction.

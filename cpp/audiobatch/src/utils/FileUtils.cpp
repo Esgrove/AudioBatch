@@ -70,6 +70,18 @@ using CoreFoundationPointer = std::unique_ptr<std::remove_pointer_t<Reference>, 
 #endif
 
 #if JUCE_WINDOWS
+/// Closes a Windows handle when its owning pointer goes out of scope.
+struct HandleCloser {
+    /// Closes the handle, which the owning pointer only passes when it holds one.
+    void operator()(void* handle) const noexcept
+    {
+        CloseHandle(handle);
+    }
+};
+
+/// Owning pointer to a Windows handle, null without one.
+using OwnedHandle = std::unique_ptr<void, HandleCloser>;
+
 /// Releases a COM interface when its owning pointer goes out of scope.
 struct ComReleaser {
     /// Releases the interface, ignoring null pointers.
@@ -377,6 +389,29 @@ bool linkWithoutReplacing(const juce::File& source, const juce::File& destinatio
     return !error;
 }
 
+#if JUCE_WINDOWS
+/// Opens a file with the right to delete it.
+/// No other program can open the file without sharing it for deletion while the handle is open.
+/// Returns null for a read-only file and for one that another program has open without sharing it for deletion.
+/// Windows refuses to delete either, through every hard link of the file.
+OwnedHandle openForDeletion(const juce::File& file)
+{
+    if (!file.hasWriteAccess()) {
+        return {};
+    }
+    auto* const handle = CreateFileW(
+        file.getFullPathName().toWideCharPointer(),
+        DELETE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr,
+        OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL,
+        nullptr
+    );
+    return OwnedHandle(handle == INVALID_HANDLE_VALUE ? nullptr : handle);
+}
+#endif
+
 /// Restores only an owned backup into an empty output entry, retaining it on failure.
 void restoreOutputBackup(
     const juce::File& backupFile,
@@ -430,10 +465,24 @@ std::unexpected<juce::String> sourceChangedFailure()
     );
 }
 
+/// Reports an existing output that could not make room for the new one.
+std::unexpected<juce::String> outputNotMovedFailure()
+{
+    return std::unexpected(juce::String("Could not move the existing output file aside"));
+}
+
 /// Retains the approved destination in an exclusively claimed backup before vacating its path.
+/// A failure leaves no backup behind, because the output is still in place.
 std::expected<OutputBackup, juce::String> claimOutputBackup(const juce::File& outputFile, const OutputCommitHook& hook)
 {
     const FileIdentity identity(outputFile);
+#if JUCE_WINDOWS
+    // Held until the output is removed, because a backup of an output that cannot be removed cannot be removed either.
+    const auto deletionHandle = openForDeletion(outputFile);
+    if (deletionHandle == nullptr) {
+        return outputNotMovedFailure();
+    }
+#endif
     for (int index = 0; index <= MAXIMUM_BACKUP_INDEX; ++index) {
         const auto suffix = index == 0 ? juce::String() : "." + juce::String(index);
         const auto candidate = outputFile.getSiblingFile("." + outputFile.getFileName() + ".backup" + suffix);
@@ -444,14 +493,19 @@ std::expected<OutputBackup, juce::String> claimOutputBackup(const juce::File& ou
             continue;
         }
         if (!identity.owns(outputFile) || !identity.owns(candidate)) {
+            // The link holds the file that another program put at the output path, or the one that it replaced.
+            if (identity.owns(candidate) || FileIdentity(outputFile).owns(candidate)) {
+                static_cast<void>(deleteFile(candidate));
+            }
             return sourceChangedFailure();
         }
         if (!deleteFile(outputFile)) {
-            return std::unexpected(juce::String("Could not move the existing output file aside"));
+            static_cast<void>(deleteFile(candidate));
+            return outputNotMovedFailure();
         }
         return OutputBackup {.file = candidate, .identity = identity};
     }
-    return std::unexpected(juce::String("Could not move the existing output file aside"));
+    return outputNotMovedFailure();
 }
 
 /// Reverts only the transaction's published entry and preserves audio when another owner blocks restoration.

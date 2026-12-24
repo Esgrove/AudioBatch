@@ -23,6 +23,7 @@
 #include <bit>
 #include <chrono>
 #include <cstddef>
+#include <fstream>
 #include <latch>
 #include <memory>
 #include <span>
@@ -1024,6 +1025,74 @@ void UtilsTests::runOutputOwnershipTests()
         expect(result.has_value(), result.error_or({}));
         expectEquals(backup.loadFileAsString(), juce::String("external"));
     }
+
+    beginTest("An output that another program replaces before the backup claim is kept without a backup");
+    {
+        const TemporaryDirectory directory;
+        const auto source = directory.getChildFile("song.wav");
+        const auto output = directory.getChildFile("song.aif");
+        expect(source.replaceWithText("source"));
+        expect(output.replaceWithText("approved"));
+        const utils::OutputTemporaryFile temporary(output);
+        expect(temporary.getFile().replaceWithText("rendered"));
+        const auto result = utils::commitTemporaryOutput(
+            temporary,
+            source,
+            output,
+            true,
+            utils::FileIdentity(source),
+            [](const juce::File& file) { return file.deleteFile(); },
+            [&](const juce::String& stage) {
+                if (stage == "before_backup_claim") {
+                    expect(output.replaceWithText("external audio"));
+                }
+            }
+        );
+        expect(!result.has_value());
+        expectEquals(output.loadFileAsString(), juce::String("external audio"));
+        expectEquals(source.loadFileAsString(), juce::String("source"));
+        expect(!directory.getChildFile(".song.aif.backup").exists());
+    }
+
+#if JUCE_WINDOWS
+    beginTest("An output that cannot be removed fails without leaving a backup of it");
+    for (const bool locked : {false, true}) {
+        const TemporaryDirectory directory;
+        const auto source = directory.getChildFile("song.wav");
+        const auto output = directory.getChildFile("song.aif");
+        expect(source.replaceWithText("source"));
+        expect(output.replaceWithText("approved"));
+        {
+            // The C runtime opens files without sharing them for deletion, as many players do.
+            std::ifstream lock;
+            if (locked) {
+                lock.open(output.getFullPathName().toWideCharPointer());
+                expect(lock.is_open());
+            } else {
+                expect(output.setReadOnly(true));
+            }
+            const utils::OutputTemporaryFile temporary(output);
+            expect(temporary.getFile().replaceWithText("rendered"));
+            const auto result = utils::commitTemporaryOutput(
+                temporary, source, output, true, utils::FileIdentity(source), [](const juce::File& file) {
+                    return file.deleteFile();
+                }
+            );
+            expect(!result.has_value());
+            expect(result.error_or({}).contains("existing output"), result.error_or({}));
+            expect(locked || !output.hasWriteAccess(), "the output keeps its read-only attribute");
+        }
+        juce::StringArray remaining;
+        for (const auto& file : source.getParentDirectory().findChildFiles(juce::File::findFiles, false)) {
+            remaining.add(file.getFileName());
+        }
+        remaining.sort(false);
+        expect(remaining == juce::StringArray({"song.aif", "song.wav"}), remaining.joinIntoString(", "));
+        expect(output.setReadOnly(false));
+        expectEquals(output.loadFileAsString(), juce::String("approved"));
+        expectEquals(source.loadFileAsString(), juce::String("source"));
+    }
+#endif
 }
 
 /// Forces recovery filesystem failures and exhausted names without deleting completed audio.
