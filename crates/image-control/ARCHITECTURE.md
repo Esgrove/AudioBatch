@@ -388,7 +388,7 @@ A state restore closes an open menu.
 
 ### Frame-rate diagnostics
 
-The top-right FPS number counts successful spectrum command encoding over a half-second window.
+The FPS number at the right of the plot, on its own row below the band names, counts successful spectrum command encoding over a half-second window.
 It is neither GPU-completion timing nor physical presentation evidence.
 
 ## Verification and limits

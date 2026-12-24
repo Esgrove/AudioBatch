@@ -55,6 +55,34 @@ fn measured_band_names_center_between_markers_and_hide_in_narrow_bands() {
     assert!(!overlaps_labels(neighbor, &[label]));
 }
 
+/// The frame rate keeps to its own row, and the width pill of the band under it moves down.
+#[test]
+fn the_frame_rate_never_covers_a_band_name_or_its_width() {
+    load_annotation_font();
+    for width in 160_u16..1200 {
+        let plot = Rectangle::new(Point::new(28.0, 30.0), Size::new(f32::from(width), 200.0));
+        let rate = readout_bounds("240 FPS", frame_rate_area(plot));
+        assert_contained(rate, plot);
+        let edges: Vec<_> = [16.0, 100.0, 500.0, 5000.0, 20_000.0]
+            .map(|frequency| frequency_x(frequency, plot, FrequencyScale::Logarithmic))
+            .into();
+        for (edge, name) in edges.windows(2).zip(super::super::layout::BAND_NAMES) {
+            let Some(name) = band_label_bounds(edge[0], edge[1], plot, label_size(name)) else {
+                continue;
+            };
+            assert!(!overlaps_labels(name, &[rate]), "name at width {width}");
+            let size = label_size("Width 1.00");
+            let free = width_label_bounds(edge[0], edge[1], name, plot, size, None);
+            let pill = width_label_bounds(edge[0], edge[1], name, plot, size, Some(rate));
+            assert_eq!(pill.is_some(), free.is_some(), "pill at width {width}");
+            if let Some(pill) = pill {
+                assert_contained(pill, plot);
+                assert!(!overlaps_labels(pill, &[name, rate]), "pill at width {width}");
+            }
+        }
+    }
+}
+
 #[test]
 fn frequency_labels_keep_endpoints_inside_and_suppress_overlapping_narrow_ticks() {
     load_annotation_font();

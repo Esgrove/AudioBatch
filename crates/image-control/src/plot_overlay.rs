@@ -8,6 +8,7 @@ use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, renderer, text, w
 use iced::{Color, Element, Event, Length, Point, Rectangle, Size, Theme, mouse};
 use iced_baseview as iced;
 use image_control_dsp::{BandResponseKey, FrequencyScale, PhaseSelection};
+use plugin_shared_ui::drawing::{draw_readout, readout_bounds};
 
 pub(super) use responses::PlotRenderer;
 
@@ -58,6 +59,7 @@ pub(super) struct PlotOverlay<Message> {
     enabled: bool,
     layout: PlotLayout,
     position_curve: Option<(f64, f64)>,
+    frame_rate: Option<f32>,
     on_event: fn(PlotEvent) -> Message,
 }
 
@@ -107,6 +109,7 @@ impl<Message> PlotOverlay<Message> {
             enabled: true,
             layout: PlotLayout::default(),
             position_curve: None,
+            frame_rate: None,
             on_event,
         }
     }
@@ -159,12 +162,19 @@ impl<Message> PlotOverlay<Message> {
         self
     }
 
+    /// Shows the refresh rate in frames per second below the row of the band names.
+    pub(super) const fn frame_rate(mut self, frames_per_second: Option<f32>) -> Self {
+        self.frame_rate = frames_per_second;
+        self
+    }
+
     /// Draws measured band names and independent Width readouts without colliding with existing axis labels.
     fn draw_band_labels(
         &self,
         renderer: &mut impl text::Renderer<Font = iced::Font>,
         bounds: Rectangle,
         hovered: Option<usize>,
+        frame_rate: Option<Rectangle>,
         occupied: &mut Vec<Rectangle>,
         viewport: &Rectangle,
     ) {
@@ -186,8 +196,9 @@ impl<Message> PlotOverlay<Message> {
                 occupied.push(label_bounds);
                 if hovered == Some(band) {
                     let label = format!("Width {:.2}", self.widths.get(band).copied().unwrap_or(1.0));
-                    if let Some(pill) = width_label_bounds(left, right, label_bounds, bounds, label_size(&label))
-                        .filter(|candidate| !overlaps_labels(*candidate, occupied))
+                    if let Some(pill) =
+                        width_label_bounds(left, right, label_bounds, bounds, label_size(&label), frame_rate)
+                            .filter(|candidate| !overlaps_labels(*candidate, occupied))
                     {
                         crossover_label(renderer, label, pill, true, viewport);
                         occupied.push(pill);
@@ -464,7 +475,22 @@ where
                 occupied.push(label_bounds);
             }
         }
-        self.draw_band_labels(renderer, bounds, hovered.band, &mut occupied, viewport);
+        let frame_rate = self
+            .frame_rate
+            .map(|rate| (format!("{rate:.0} FPS"), frame_rate_area(bounds)));
+        let frame_rate_bounds = frame_rate.as_ref().map(|(label, area)| readout_bounds(label, *area));
+        occupied.extend(frame_rate_bounds);
+        self.draw_band_labels(
+            renderer,
+            bounds,
+            hovered.band,
+            frame_rate_bounds,
+            &mut occupied,
+            viewport,
+        );
+        if let Some((label, area)) = frame_rate {
+            draw_readout(renderer, label, area, viewport);
+        }
         self.draw_crossovers(renderer, bounds, hovered.marker, &state.input, &mut occupied, viewport);
         responses::draw_position_curve(
             renderer,
@@ -659,8 +685,34 @@ fn band_label_bounds(left: f32, right: f32, plot: Rectangle, size: Size) -> Opti
     )
 }
 
-/// Positions the complete width pill beneath its band name, hiding it when the band cannot contain it.
-fn width_label_bounds(left: f32, right: f32, name: Rectangle, plot: Rectangle, size: Size) -> Option<Rectangle> {
+/// Returns the row of the frame rate, below the band names and as wide as the plot.
+fn frame_rate_area(plot: Rectangle) -> Rectangle {
+    let name_height = label_size(super::layout::BAND_NAMES[0]).height;
+    Rectangle::new(
+        Point::new(plot.x + LABEL_GAP, LABEL_GAP.mul_add(2.0, plot.y + name_height)),
+        Size::new(LABEL_GAP.mul_add(-2.0, plot.width).max(0.0), name_height + LABEL_GAP),
+    )
+}
+
+/// Positions the complete width pill beneath its band name, or beneath the frame rate where the two would meet,
+/// hiding it when the band cannot contain it.
+fn width_label_bounds(
+    left: f32,
+    right: f32,
+    name: Rectangle,
+    plot: Rectangle,
+    size: Size,
+    frame_rate: Option<Rectangle>,
+) -> Option<Rectangle> {
+    let below_name = label_bounds_below(left, right, name, plot, size)?;
+    match frame_rate {
+        Some(rate) if overlaps_labels(below_name, &[rate]) => label_bounds_below(left, right, rate, plot, size),
+        _ => Some(below_name),
+    }
+}
+
+/// Centers a pill in a band beneath another label.
+fn label_bounds_below(left: f32, right: f32, name: Rectangle, plot: Rectangle, size: Size) -> Option<Rectangle> {
     let area = Rectangle::new(
         Point::new(left + LABEL_GAP, name.y + name.height + LABEL_GAP),
         Size::new(

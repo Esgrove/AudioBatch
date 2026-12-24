@@ -316,24 +316,13 @@ impl EditorState {
                 .position_curve(
                     f64::from(self.shared.display_preferences().pan_midpoint_db),
                     f64::from(self.shared.display_preferences().pan_edge_db)
-                ),
+                )
+                .frame_rate(self.shared.display_preferences().show_fps.then_some(self.refresh_rate)),
         ];
         if let Ok(spectrogram) = &self.spectrogram
             && let Some(status) = analysis_status_text(spectrogram.status())
         {
             plot = plot.push(container(text(status).size(13).color(theme::PLOT.text_secondary)).center(Length::Fill));
-        }
-        if self.shared.display_preferences().show_fps {
-            plot = plot.push(
-                container(
-                    text(format!("{:.0} FPS", self.refresh_rate))
-                        .font(theme::MONO)
-                        .size(11)
-                        .color(theme::PLOT.text_secondary),
-                )
-                .align_right(Length::Fill)
-                .padding(iced::Padding::new(8.0).right(self.plot_layout().padding().right)),
-            );
         }
         container(plot)
             .width(Length::Fill)

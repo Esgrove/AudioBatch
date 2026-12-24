@@ -12,8 +12,8 @@ use iced::{Border, Color, Element, Event, Length, Rectangle, Size, Theme, mouse}
 use iced_baseview as iced;
 use ms_control_dsp::scope::{ScopeDisplay, ScopePane};
 use plugin_shared_framework::MeterRange;
-use plugin_shared_ui::drawing::{LineStyle, draw_line, fill};
-use plugin_shared_ui::theme::{ANNOTATION_SIZE, CONTROL_RADIUS, MONO, PLOT};
+use plugin_shared_ui::drawing::{draw_readout, fill};
+use plugin_shared_ui::theme::{CONTROL_RADIUS, PLOT};
 
 use super::super::Message;
 use super::ScopeMessage;
@@ -222,13 +222,7 @@ where
                 Self::draw_grid(renderer, plot, selected);
             }
             if let Some(rate) = rate {
-                let style = LineStyle {
-                    font: MONO,
-                    size: ANNOTATION_SIZE,
-                    color: PLOT.text,
-                    alignment: text::Alignment::Right,
-                };
-                draw_line(renderer, format!("{rate:.0} FPS"), frame_rate_area(plot), style, &clip);
+                draw_readout(renderer, format!("{rate:.0} FPS"), frame_rate_area(plot), &clip);
             }
         });
     }
