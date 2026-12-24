@@ -8,6 +8,7 @@
 
 #include "analysis/AnalysisCacheSql.h"
 #include "analysis/AudioAnalysisTypes.h"
+#include "analysis/OverloadHistory.h"
 #include "analysis/Sqlite.h"
 
 #include <algorithm>
@@ -49,8 +50,7 @@ bool validHistoryTiming(
         || !juce::approximatelyEqual(
             static_cast<double>(history.lengthInSamples) / history.sampleRate, record.durationSeconds
         )
-        || history.samplesPerPoint
-            != juce::jmax(1, juce::roundToInt(history.sampleRate / ShortTermLoudnessHistory::UPDATE_RATE_HZ)))
+        || history.samplesPerPoint != overloadBlockSize(history.sampleRate))
     {
         return false;
     }

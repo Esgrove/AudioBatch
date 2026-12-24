@@ -415,12 +415,14 @@ fn both_implementations_reuse_the_other_producers_measurements() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let database = directory.path().join("analysis.db");
     let cache = AnalysisCache::with_path(&database);
-    // Include lossy reporting reuse, silence, partial loudness windows, and both creation orders.
+    // Include lossy reporting reuse, silence, partial loudness windows, both creation orders,
+    // and a sample rate that does not divide evenly into the blocks of the overload history.
     for fixture in [
         "sine_stereo_44100_16.wav",
         "sine_stereo_44100_320k.mp3",
         "silence_stereo_44100_16.wav",
         "sine_mono_24000_16.wav",
+        "sine_mono_11025_32k.mp3",
     ] {
         let source = normalize_path(&test_fixtures::fixture(fixture));
         cpp_helper(&executable, "write", &database, &source);

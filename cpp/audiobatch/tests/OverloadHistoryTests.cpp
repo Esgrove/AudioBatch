@@ -126,6 +126,18 @@ void OverloadHistoryTests::runTest()
 /// Checks one bucket per block, the final partial bucket, and bounded merging that keeps isolated flags.
 void OverloadHistoryTests::runBuilderTests()
 {
+    beginTest("Blocks are a tenth of a second long, and half a frame rounds up at every supported rate");
+    {
+        expectEquals(overloadBlockSize(11'025.0), 1103);
+        constexpr int lowestRate {16};
+        constexpr int highestRate {2'822'400};
+        auto mismatches = 0;
+        for (auto rate = lowestRate; rate <= highestRate; ++rate) {
+            mismatches += overloadBlockSize(rate) == (rate + 5) / 10 ? 0 : 1;
+        }
+        expectEquals(mismatches, 0);
+    }
+
     beginTest("Each block becomes one bucket, including a final partial block");
     {
         const auto history = buildMono({0, OverloadHistory::SAMPLE_OVER, 0}, 2 * GENERATED_BLOCK_SIZE + 10);

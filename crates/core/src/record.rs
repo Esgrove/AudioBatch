@@ -447,5 +447,13 @@ mod test_record {
         assert_eq!(ShortTermLoudnessHistory::samples_per_point_for_rate(44_100), 4410);
         assert_eq!(ShortTermLoudnessHistory::samples_per_point_for_rate(48_000), 4800);
         assert_eq!(ShortTermLoudnessHistory::samples_per_point_for_rate(5), 1);
+        assert_eq!(ShortTermLoudnessHistory::samples_per_point_for_rate(11_025), 1103);
+        for rate in 16..=2_822_400 {
+            assert_eq!(
+                ShortTermLoudnessHistory::samples_per_point_for_rate(rate),
+                (rate + 5) / 10,
+                "{rate}"
+            );
+        }
     }
 }

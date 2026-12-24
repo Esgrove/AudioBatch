@@ -104,9 +104,11 @@ void OverloadHistoryBuilder::mergePairs()
 }
 
 /// Returns the source frames of one analysis block, a tenth of a second matching the short-term loudness updates.
+/// Half a frame rounds up in both applications, which share the stored histories.
+/// juce::roundToInt would round it to an even number, such as 1102 instead of 1103 at 11.025 kHz.
 int overloadBlockSize(const double sampleRate) noexcept
 {
-    return std::max(1, juce::roundToInt(sampleRate / ShortTermLoudnessHistory::UPDATE_RATE_HZ));
+    return std::max(1, static_cast<int>(std::lround(sampleRate / ShortTermLoudnessHistory::UPDATE_RATE_HZ)));
 }
 
 /// Projects the flags of one channel onto equal-width columns spanning the visible time range.
