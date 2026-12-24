@@ -1381,6 +1381,8 @@ function(audiobatch_check_shared_juce)
         list(FILTER libraries INCLUDE REGEX "^juce::")
         list(FILTER definitions INCLUDE REGEX "^JUCE_")
         list(REMOVE_ITEM definitions JUCE_STANDALONE_APPLICATION=1)
+        # On macOS, JUCE also sets this one on every application, for a module that this project does not use.
+        list(FILTER definitions EXCLUDE REGEX "^JUCE_IN_APP_PURCHASES=")
         if(libraries OR definitions)
             message(
                 FATAL_ERROR "${target} must use the JUCE configuration of AudioBatchJuce, "
