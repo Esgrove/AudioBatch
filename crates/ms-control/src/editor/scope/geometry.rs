@@ -6,6 +6,7 @@ use iced::{Point, Rectangle, Size, Vector};
 use iced_baseview as iced;
 use ms_control_dsp::scope::{ScopeDisplay, ScopePane, ScopeViewport, fit_scope_display};
 use plugin_shared_framework::MeterRange;
+use plugin_shared_ui::drawing::readout_bounds;
 
 use super::super::layout::rectangle;
 use super::card_layout::quadrant_share;
@@ -29,6 +30,8 @@ const MINIMUM_LEVEL_DISTANCE: f32 = 24.0;
 const FRAME_RATE_WIDTH: f32 = 52.0;
 /// Gap between the two lanes of the history.
 const LANE_GAP: f32 = 2.0;
+/// Readout that explains why the plot shows Side while both channels play the same.
+pub const SIDE_SOLO_TEXT: &str = "Side solo";
 
 /// One pane at its place in the window.
 #[derive(Clone, Copy, Debug)]
@@ -106,9 +109,9 @@ impl PaneGeometry {
     /// Returns the labels of the pane, which all lie inside it:
     /// the names of the channels, of Mid and Side, and of the ends of the axes,
     /// and the levels of the guides that have room for them.
-    /// A label in the covered place of the shown frame rate is left out.
+    /// A label in a place that a readout covers is left out.
     #[must_use]
-    pub fn labels(&self, range: MeterRange, history_seconds: f64, covered: Option<Rectangle>) -> Vec<ScopeLabel> {
+    pub fn labels(&self, range: MeterRange, history_seconds: f64, covered: &[Rectangle]) -> Vec<ScopeLabel> {
         let mut labels = match self.display {
             ScopeDisplay::Lissajous => self.lissajous_labels(),
             ScopeDisplay::PolarSample => self.channel_labels(),
@@ -127,9 +130,7 @@ impl PaneGeometry {
             }
             ScopeDisplay::PositionHistogram => self.position_labels(range),
         };
-        if let Some(covered) = covered {
-            labels.retain(|label| label.bounds.intersection(&covered).is_none());
-        }
+        labels.retain(|label| covered.iter().all(|area| label.bounds.intersection(area).is_none()));
         labels
     }
 
@@ -295,6 +296,21 @@ pub fn frame_rate_area(plot: Rectangle) -> Rectangle {
     )
 }
 
+/// Returns the place of the readout of a soloed Side at the left edge of a plot, across from the frame rate.
+#[must_use]
+pub fn side_solo_area(plot: Rectangle) -> Rectangle {
+    let row = rectangle(
+        plot.x + LABEL_INSET,
+        plot.y + LABEL_INSET + LABEL_SIZE.height,
+        2.0f32.mul_add(-LABEL_INSET, plot.width).max(0.0),
+        LABEL_SIZE.height,
+    );
+    Rectangle {
+        x: row.x,
+        ..readout_bounds(SIDE_SOLO_TEXT, row)
+    }
+}
+
 /// Returns the levels of the guides that have room for a label when a range covers a length.
 fn labelled_levels(range: MeterRange, length: f32) -> impl Iterator<Item = i16> {
     let decibel_length = length / f32::from(range.top() - range.bottom());
@@ -350,7 +366,7 @@ mod tests {
             for range in [range(), range().with_bottom(-24).with_top(0)] {
                 for pane in panes(&preferences, plot.size()) {
                     let geometry = PaneGeometry::new(&pane, plot);
-                    let labels = geometry.labels(range, 10.0, None);
+                    let labels = geometry.labels(range, 10.0, &[]);
                     assert!(labels.len() >= 3, "{display:?}");
                     for label in labels {
                         assert!(
@@ -383,7 +399,7 @@ mod tests {
         assert_eq!(labelled_levels(wide, 120.0).collect::<Vec<_>>(), [-48, -36, -24, -12]);
         assert_eq!(labelled_levels(wide, 60.0).collect::<Vec<_>>(), [-48, -24]);
         let plot = rectangle(0.0, 0.0, 300.0, 300.0);
-        let labels = pane(ScopeDisplay::PositionHistogram, plot).labels(wide, 10.0, None);
+        let labels = pane(ScopeDisplay::PositionHistogram, plot).labels(wide, 10.0, &[]);
         let texts: Vec<&str> = labels.iter().map(|label| label.text.as_str()).collect();
         assert_eq!(texts, ["-48", "-36", "-24", "-12", "L", "C", "R"]);
     }
@@ -394,7 +410,7 @@ mod tests {
         let plot = rectangle(10.0, 20.0, 400.0, 400.0);
         let lissajous = pane(ScopeDisplay::Lissajous, plot);
         assert_eq!(lissajous.square(), plot);
-        let labels = lissajous.labels(range(), 10.0, None);
+        let labels = lissajous.labels(range(), 10.0, &[]);
         let bounds = |text: &str| labels.iter().find(|label| label.text == text).expect("label").bounds;
         // Each box is moved by the inset of four from the edge that it would cross.
         assert_eq!(bounds("L"), rectangle(20.0, 24.0, 36.0, 14.0));
@@ -418,20 +434,23 @@ mod tests {
         assert_eq!(lanes.mid, rectangle(5.0, 10.0, 100.0, 100.0));
         assert_eq!(lanes.side, rectangle(5.0, 112.0, 100.0, 100.0));
         let plot = rectangle(0.0, 0.0, 300.0, 300.0);
-        let labels = pane(ScopeDisplay::MidSideHistory, plot).labels(range(), 30.0, None);
+        let labels = pane(ScopeDisplay::MidSideHistory, plot).labels(range(), 30.0, &[]);
         let texts: Vec<&str> = labels.iter().map(|label| label.text.as_str()).collect();
         assert_eq!(texts, ["Mid", "Side", "30 s"]);
     }
 
-    /// A label in the place of the frame rate gives way to it, and the others stay.
+    /// A label in the place of a readout gives way to it, and the others stay.
     #[test]
-    fn labels_leave_the_frame_rate_free() {
+    fn labels_leave_the_readouts_free() {
         let plot = rectangle(0.0, 0.0, 300.0, 300.0);
         let pane = pane(ScopeDisplay::Lissajous, plot);
-        let labels = pane.labels(range(), 10.0, None);
-        assert_eq!(pane.labels(range(), 10.0, Some(frame_rate_area(plot))), labels);
+        let labels = pane.labels(range(), 10.0, &[]);
+        assert_eq!(
+            pane.labels(range(), 10.0, &[frame_rate_area(plot), side_solo_area(plot)]),
+            labels
+        );
         let right = labels.iter().find(|label| label.text == "R").expect("right channel");
-        let free = pane.labels(range(), 10.0, Some(right.bounds));
+        let free = pane.labels(range(), 10.0, &[right.bounds]);
         assert_eq!(free.len(), labels.len() - 1);
         assert!(!free.contains(right));
     }

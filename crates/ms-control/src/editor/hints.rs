@@ -39,7 +39,9 @@ pub fn parameter_hint(id: u32, pan_law: &str) -> Cow<'static, str> {
         INVERT_LEFT_PARAMETER => "Inverts the polarity of the left input".into(),
         INVERT_RIGHT_PARAMETER => "Inverts the polarity of the right input".into(),
         LISTEN_PARAMETER => {
-            "Stereo plays the output. Mid plays its Mid and Side its stereo content alone, each on both channels".into()
+            "Stereo plays the output. Mid plays its Mid and Side its stereo content alone, each on both channels. \
+             The scope still shows Side in its own direction"
+                .into()
         }
         MONO_PARAMETER => "Folds the final output to mono, after Listen, Delta, and Bypass".into(),
         DELTA_PARAMETER => format!(

@@ -32,6 +32,8 @@ The qualification host of that project covers only ImageControl RS, so only the 
 3. Pan, the output gain, Delta, Listen, the Bypass crossfade, and the mono fold follow, in this order.
    [`stages.rs`](../ms-control-dsp/src/stages.rs) holds these stages, which keep no history.
 4. The meters and the queue of the open scope read the final output and never change it.
+   Listen Side plays Side on both channels, and the queue turns the right one back to the opposite polarity,
+   so the scope shows Side in its own direction.
 
 Every control glides over 20 ms from the sample of its host event.
 The strip advances its glides per sample, so neither the block size nor offline rendering changes the output.

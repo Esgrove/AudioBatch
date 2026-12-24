@@ -1,7 +1,7 @@
 //! Output meters, the scope queue, and their independence from the audio.
 
 use ms_control_dsp::{
-    OutputMeters, PhaseMode, SharedState, StripLayout, StripOffsets, StripParameters, StripProcessor,
+    Listen, OutputMeters, PhaseMode, SharedState, StripLayout, StripOffsets, StripParameters, StripProcessor,
 };
 use plugin_shared_dsp::ANALYSIS_QUEUE_CAPACITY;
 
@@ -142,6 +142,44 @@ fn the_scope_receives_the_final_output() {
             &output[..]
         };
         assert_identical(&read_scope(&shared), expected);
+    }
+}
+
+/// Listen Side plays Side on both channels, and the scope turns it back to opposite channels, where Side lies.
+/// Both glide together, also through Mono. Bypass plays the input, which the scope leaves as it is.
+#[test]
+fn side_solo_keeps_the_direction_of_side_in_the_scope() {
+    let input = noise(83, 6000);
+    for phase_mode in [PhaseMode::Minimum, PhaseMode::Linear] {
+        let mut parameters = StripParameters {
+            phase_mode,
+            width: 1.5,
+            ..StripParameters::default()
+        };
+        let mut processor = settled(&parameters, StripLayout::Stereo);
+        let shared = processor.shared();
+        shared.set_scope_enabled(true);
+        let mut check = |parameters: &StripParameters, [first, last]: [f32; 2]| {
+            shared.set_parameters(parameters);
+            let output = render(&mut processor, &input, 100);
+            let scope = read_scope(&shared);
+            assert_eq!(scope.len(), output.len());
+            for (index, (shown, played)) in scope.iter().zip(&output).enumerate() {
+                let progress = ((index + 1) as f32 / GLIDE_SAMPLES as f32).min(1.0);
+                let share = (last - first).mul_add(progress, first);
+                assert_eq!(shown[0].to_bits(), played[0].to_bits(), "{index}");
+                assert!(
+                    played[1].mul_add(-2.0f32.mul_add(-share, 1.0), shown[1]).abs() < 1.0e-4,
+                    "{index}"
+                );
+            }
+        };
+        parameters.listen = Listen::Side;
+        check(&parameters, [0.0, 1.0]);
+        parameters.mono = true;
+        check(&parameters, [1.0, 1.0]);
+        parameters.bypass = true;
+        check(&parameters, [1.0, 0.0]);
     }
 }
 

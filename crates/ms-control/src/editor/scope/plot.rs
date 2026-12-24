@@ -19,7 +19,7 @@ use super::super::Message;
 use super::ScopeMessage;
 use super::card_layout::{grid_columns, quadrant_area, quadrant_at};
 use super::feed::ScopeFeed;
-use super::geometry::{PaneGeometry, frame_rate_area};
+use super::geometry::{PaneGeometry, SIDE_SOLO_TEXT, frame_rate_area, side_solo_area};
 use super::guides::{draw_guides, draw_labels};
 use super::histogram_line::draw_histogram;
 use super::history_lanes::{ReadingLook, draw_history};
@@ -48,6 +48,8 @@ pub struct ScopePlot {
     pub has_image: bool,
     /// Whether the plot shows the frame rate.
     pub shows_frame_rate: bool,
+    /// Whether the output is Side alone, which the plot names.
+    pub is_side_soloed: bool,
     /// Selected quadrant of the grid, or nothing for a single display.
     pub selected: Option<usize>,
 }
@@ -211,11 +213,13 @@ where
             }
         }
         let rate = self.feed.borrow().frames_per_second().filter(|_| self.shows_frame_rate);
-        let covered = rate.map(|_| frame_rate_area(plot));
+        let mut covered = Vec::new();
+        covered.extend(rate.map(|_| frame_rate_area(plot)));
+        covered.extend(self.is_side_soloed.then(|| side_solo_area(plot)));
         // The lines of the readings have layers of their own, which the labels have to cover.
         renderer.with_layer(clip, |renderer| {
             for pane in &panes {
-                let labels = pane.labels(self.range, self.history_seconds, covered);
+                let labels = pane.labels(self.range, self.history_seconds, &covered);
                 draw_labels(renderer, labels, &clip);
             }
             if let Some(selected) = self.selected {
@@ -223,6 +227,9 @@ where
             }
             if let Some(rate) = rate {
                 draw_readout(renderer, format!("{rate:.0} FPS"), frame_rate_area(plot), &clip);
+            }
+            if self.is_side_soloed {
+                draw_readout(renderer, SIDE_SOLO_TEXT.into(), side_solo_area(plot), &clip);
             }
         });
     }
@@ -263,6 +270,7 @@ mod tests {
             is_solid: false,
             has_image: true,
             shows_frame_rate: false,
+            is_side_soloed: false,
             selected,
         }
     }

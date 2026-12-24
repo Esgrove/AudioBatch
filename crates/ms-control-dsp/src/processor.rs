@@ -212,7 +212,9 @@ impl StripProcessor {
             self.switch_path();
         }
         let [output] = segment;
-        self.monitor.record(output, self.layout != StripLayout::Mono);
+        let values = self.controls.values();
+        self.monitor
+            .record(output, self.layout != StripLayout::Mono, values.side * values.wet);
         output
     }
 

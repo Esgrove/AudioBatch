@@ -6,6 +6,7 @@ use std::rc::Rc;
 use iced::widget::{Space, Stack, container, tooltip};
 use iced::{Border, Element, Length, Rectangle, Size, Theme};
 use iced_baseview as iced;
+use ms_control_dsp::Listen;
 use plugin_shared_ui::controls::{Chrome, Dimmed, Direction, Symbol, at, control, hint};
 use plugin_shared_ui::particles::{ParticleStyle, particle_view};
 use plugin_shared_ui::theme::ColorRole;
@@ -53,6 +54,8 @@ impl EditorState {
         let previous = stepped(&choices.display, true);
         let next = stepped(&choices.display, false);
         let has_image = self.effects().has_stereo_output();
+        let strip = self.strip();
+        let is_side_soloed = has_image && strip.listen == Listen::Side && !strip.bypass;
         let is_grid = preferences.layout == ScopeLayout::Grid;
         let value = |label, message, explanation: &'static str, bounds: Rectangle| {
             let button = control(label, bounds.width, message, false, ColorRole::Accent);
@@ -129,6 +132,7 @@ impl EditorState {
                         is_solid: preferences.rendering == ScopeRendering::Solid,
                         has_image,
                         shows_frame_rate: preferences.show_fps,
+                        is_side_soloed,
                         selected: is_grid.then_some(quadrant),
                     }),
                 ),

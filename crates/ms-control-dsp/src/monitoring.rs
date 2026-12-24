@@ -244,15 +244,19 @@ impl OutputMonitor {
 
     /// Records one final output frame for whichever of the meters and the scope are on.
     /// A mono output has no Side to show, so it does not reach the scope.
+    ///
+    /// Listen Side plays Side on both channels, which would look like Mid in the scope.
+    /// The scope gets the right channel turned back to the opposite polarity by the share of the solo in the output.
     #[inline]
-    pub fn record(&mut self, output: [f32; 2], stereo: bool) {
+    pub fn record(&mut self, output: [f32; 2], stereo: bool, side_solo_share: f32) {
         if self.is_metering() {
             self.measure(output, stereo);
         }
         if stereo && self.stream.is_capturing() {
+            let [left, right] = output;
             // A full queue drops the frame, because the audio thread never waits for the scope.
             let _ = self.producer.push(AnalysisSample {
-                frame: output,
+                frame: [left, right * 2.0f32.mul_add(-side_solo_share, 1.0)],
                 generation: self.stream.0,
             });
         }
