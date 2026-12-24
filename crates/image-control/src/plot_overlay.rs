@@ -168,6 +168,43 @@ impl<Message> PlotOverlay<Message> {
         self
     }
 
+    /// Draws the lines of the stereo positions, with letters at the channels and the centre where there is room.
+    fn draw_position_axis(
+        &self,
+        renderer: &mut impl text::Renderer<Font = iced::Font>,
+        bounds: Rectangle,
+        outer: Rectangle,
+        label_color: Color,
+        occupied: &mut Vec<Rectangle>,
+        viewport: &Rectangle,
+    ) {
+        for (share, label) in [(0.0, "L"), (0.25, ""), (0.5, "C"), (0.75, ""), (1.0, "R")] {
+            let y = f32::mul_add(share, bounds.height, bounds.y);
+            line(
+                renderer,
+                Rectangle::new(Point::new(bounds.x, y), Size::new(bounds.width, 1.0)),
+                bounds,
+                theme::PLOT
+                    .text
+                    .scale_alpha(if label == "C" { CENTER_GRID_ALPHA } else { GRID_ALPHA }),
+            );
+            let label_bounds = if self.layout.maximized {
+                maximized_position_label_bounds(y, bounds, label_size(label))
+            } else {
+                position_label_bounds(y, bounds, outer, label_size(label))
+            };
+            if !label.is_empty()
+                && let Some(label_bounds) = label_bounds.filter(|candidate| !overlaps_labels(*candidate, occupied))
+            {
+                if self.layout.maximized {
+                    axis_pill(renderer, label_bounds);
+                }
+                label_at(renderer, label.into(), label_bounds, label_color, viewport);
+                occupied.push(label_bounds);
+            }
+        }
+    }
+
     /// Draws measured band names and independent Width readouts without colliding with existing axis labels.
     fn draw_band_labels(
         &self,
@@ -450,31 +487,7 @@ where
             }
             label_at(renderer, label, label_bounds, label_color, viewport);
         }
-        for (share, label) in [(0.0, "L"), (0.25, ""), (0.5, "C"), (0.75, ""), (1.0, "R")] {
-            let y = f32::mul_add(share, bounds.height, bounds.y);
-            line(
-                renderer,
-                Rectangle::new(Point::new(bounds.x, y), Size::new(bounds.width, 1.0)),
-                bounds,
-                theme::PLOT
-                    .text
-                    .scale_alpha(if label == "C" { CENTER_GRID_ALPHA } else { GRID_ALPHA }),
-            );
-            let label_bounds = if self.layout.maximized {
-                maximized_position_label_bounds(y, bounds, label_size(label))
-            } else {
-                position_label_bounds(y, bounds, outer, label_size(label))
-            };
-            if !label.is_empty()
-                && let Some(label_bounds) = label_bounds.filter(|candidate| !overlaps_labels(*candidate, &occupied))
-            {
-                if self.layout.maximized {
-                    axis_pill(renderer, label_bounds);
-                }
-                label_at(renderer, label.into(), label_bounds, label_color, viewport);
-                occupied.push(label_bounds);
-            }
-        }
+        self.draw_position_axis(renderer, bounds, outer, label_color, &mut occupied, viewport);
         let frame_rate = self
             .frame_rate
             .map(|rate| (format!("{rate:.0} FPS"), frame_rate_area(bounds)));

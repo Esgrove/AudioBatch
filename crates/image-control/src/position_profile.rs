@@ -248,7 +248,7 @@ fn ticks(range_decibels: f32, width: f32) -> Vec<Tick> {
     }
     // Crowded labels keep to the round steps, unless the range has none.
     let every_label = distance(step) >= MIN_LABEL_DISTANCE || range_decibels <= WIDE_TICK_STEP;
-    (1_u8..)
+    (1..=u8::MAX)
         .map(|index| f32::from(index) * step)
         .take_while(|&level| level < range_decibels)
         .map(|level| Tick {
