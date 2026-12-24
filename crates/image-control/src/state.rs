@@ -435,10 +435,10 @@ mod tests {
         }
     }
 
-    /// The committed version-3 document fixes every persisted field and the exact bytes of a save.
+    /// The committed document with the profile range fixes every persisted field and the exact bytes of a save.
     #[test]
     fn the_literal_version_three_document_saves_byte_for_byte() {
-        let document = include_bytes!("../tests/documents/state-v3.json");
+        let document = include_bytes!("../tests/documents/state-v3-profile-range.json");
         let instance = Instance::new();
         restore_bytes(&instance, document).expect("version-3 state");
         // The committed file is indented, and none of its strings contain whitespace.
@@ -449,6 +449,19 @@ mod tests {
             .collect();
         let saved = save_bytes(&instance).expect("save");
         assert_eq!(String::from_utf8(saved), String::from_utf8(compact));
+    }
+
+    /// The committed version-3 document from before the profile range loads with every value it holds and 36 dB.
+    #[test]
+    fn the_version_three_document_without_a_profile_range_gains_only_the_default() {
+        let document = include_bytes!("../tests/documents/state-v3.json");
+        let instance = Instance::new();
+        restore_bytes(&instance, document).expect("older version-3 state");
+        let saved: serde_json::Value =
+            serde_json::from_slice(&save_bytes(&instance).expect("save")).expect("saved JSON");
+        let mut expected: serde_json::Value = serde_json::from_slice(document).expect("document JSON");
+        expected["display"]["profile_range_db"] = serde_json::json!(36.0);
+        assert_eq!(saved, expected);
     }
 
     /// Restores a committed older document and compares its save with the document itself,
@@ -465,6 +478,7 @@ mod tests {
         expected["editor_scale"] = serde_json::json!(100);
         expected["layout"]["full_band_history_shown"] = serde_json::json!(true);
         expected["layout"]["position_profile_shown"] = serde_json::json!(false);
+        expected["display"]["profile_range_db"] = serde_json::json!(36.0);
         expected["layout"]["meter_range"] = serde_json::json!({"bottom": -48, "top": 6});
         for pointer in [
             "/comparison/slots/0/values",

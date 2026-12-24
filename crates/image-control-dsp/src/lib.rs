@@ -26,8 +26,9 @@ pub use controls::{BandControls, ControlOffsets};
 pub use minimum_phase::MinimumPhaseSplit;
 use monitoring::Monitoring;
 pub use monitoring::{
-    AnalysisStatus, AnalysisTap, ColourMode, CorrelationSnapshot, DEFAULT_HISTORY_SECONDS, DisplayConfiguration,
-    DisplayPreferences, HISTORY_SPAN_CHOICES, HistoryTraces, MidSidePeaks, StereoReading,
+    AnalysisStatus, AnalysisTap, ColourMode, CorrelationSnapshot, DEFAULT_HISTORY_SECONDS, DEFAULT_PROFILE_RANGE_DB,
+    DisplayConfiguration, DisplayPreferences, HISTORY_SPAN_CHOICES, HistoryTraces, MidSidePeaks, PROFILE_RANGE_CHOICES,
+    StereoReading,
 };
 pub use multiband::MultibandImager;
 pub use particles::SpatialParticle;

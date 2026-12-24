@@ -13,8 +13,6 @@ use crate::particles::{DEFAULT_PERSISTENCE_SECONDS, MIN_DISPLAY_POWER};
 
 /// Number of position bins of a profile, from full left in the first to full right in the last.
 pub const POSITION_PROFILE_BINS: usize = 128;
-/// Level range below the peak of a profile that is drawn, in decibels.
-const PROFILE_RANGE_DECIBELS: f32 = 36.0;
 /// Reach of the smoothing to each side, in bins.
 const SMOOTHING_REACH: usize = 8;
 /// Standard deviation of the smoothing, in bins.
@@ -76,12 +74,12 @@ impl PositionProfile {
     }
 
     /// Returns how far each bin of the smoothed profile reaches, from zero to one,
-    /// in decibels over 36 dB below its peak.
+    /// in decibels over a range below its peak.
     ///
     /// A profile whose peak is below the quietest displayed level draws nothing,
     /// so what is left of a signal that ended does not stay on screen.
     #[must_use]
-    pub fn shares(&self) -> [f32; POSITION_PROFILE_BINS] {
+    pub fn shares(&self, range_decibels: f32) -> [f32; POSITION_PROFILE_BINS] {
         let levels = self.smoothed();
         let peak = levels.iter().copied().fold(0.0, f32::max);
         if peak < MIN_DISPLAY_POWER {
@@ -91,7 +89,7 @@ impl PositionProfile {
             if level <= 0.0 {
                 0.0
             } else {
-                (10.0 * (level / peak).log10() / PROFILE_RANGE_DECIBELS + 1.0).clamp(0.0, 1.0)
+                (10.0 * (level / peak).log10() / range_decibels + 1.0).clamp(0.0, 1.0)
             }
         })
     }
@@ -381,7 +379,7 @@ mod test_position_profile {
     fn reach_of(position: f32) -> [f32; POSITION_PROFILE_BINS] {
         let mut worker = active_worker(0.3, Instant::now());
         worker.add_frame(&[point(position, 0.25)], frame(0, 0.1));
-        worker.profile().shares()
+        worker.profile().shares(36.0)
     }
 
     /// Content at one position draws a rounded hill around it, which no bin leaves in one step.
@@ -484,10 +482,10 @@ mod test_position_profile {
             assert!((peak(&exchange.latest(GENERATION)) - expected).abs() < 1.0e-6);
         }
         worker.finish_pass(&exchange, GENERATION, false, start + Duration::from_secs(20));
-        assert_eq!(exchange.latest(GENERATION).shares(), [0.0; POSITION_PROFILE_BINS]);
+        assert_eq!(exchange.latest(GENERATION).shares(36.0), [0.0; POSITION_PROFILE_BINS]);
     }
 
-    /// The drawn shares span 36 dB below the peak and keep their shape while the profile fades.
+    /// The drawn shares span the range below the peak and keep their shape while the profile fades.
     #[test]
     fn shares_span_the_drawn_range() {
         let mut profile = PositionProfile::EMPTY;
@@ -496,9 +494,13 @@ mod test_position_profile {
         }
         for factor in [1.0, 1.0e-3] {
             profile.scale(factor);
-            let shares = profile.shares();
+            let shares = profile.shares(36.0);
             for (bin, expected) in [(0, 1.0), (64, 0.5), (95, 0.0), (127, 0.0), (30, 0.0)] {
                 assert!((shares[bin] - expected).abs() < 1.0e-4, "bin {bin}: {}", shares[bin]);
+            }
+            let wide = profile.shares(60.0);
+            for (bin, expected) in [(0, 1.0), (64, 0.7), (95, 0.4), (127, 1.0 / 6.0), (30, 0.0)] {
+                assert!((wide[bin] - expected).abs() < 1.0e-4, "bin {bin}: {}", wide[bin]);
             }
         }
     }

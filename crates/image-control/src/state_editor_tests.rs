@@ -35,6 +35,7 @@ fn current_state_roundtrips_preferences_and_fractional_logical_geometry() {
         show_fps: true,
         history_seconds: 5.0,
         history_traces: image_control_dsp::HistoryTraces::Width,
+        profile_range_db: 60.0,
     };
     assert!(shared.set_display_preferences(display));
     let remembered = LogicalSize::from(EDITOR_SIZES.default).acknowledged(1501, 1201, 1.5, &EDITOR_SIZES.limits());
@@ -46,6 +47,7 @@ fn current_state_roundtrips_preferences_and_fractional_logical_geometry() {
     assert_eq!(json["display"]["color_mode"], "Phase");
     assert_eq!(json["display"]["history_seconds"], 5.0);
     assert_eq!(json["display"]["history_traces"], "Width");
+    assert_eq!(json["display"]["profile_range_db"], 60.0);
     shared.set_analysis_tap(AnalysisTap::Post);
     geometry.publish(LogicalSize::from(EDITOR_SIZES.default));
     assert!(shared.set_display_preferences(DisplayPreferences::default()));

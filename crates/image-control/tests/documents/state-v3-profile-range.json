@@ -1,0 +1,246 @@
+{
+  "version": 3,
+  "parameters": {
+    "gain": 0.375,
+    "crossovers": [
+      0.1,
+      0.123456789012345,
+      0.9
+    ],
+    "bands": [
+      {
+        "mid": 0.125,
+        "side": 0.75,
+        "width": 0.0,
+        "recover": 0.0,
+        "pan": 0.5,
+        "solo": 0.0
+      },
+      {
+        "mid": 0.25,
+        "side": 0.5,
+        "width": 0.25,
+        "recover": 0.5,
+        "pan": 0.0,
+        "solo": 1.0
+      },
+      {
+        "mid": 0.5,
+        "side": 0.25,
+        "width": 0.75,
+        "recover": 0.25,
+        "pan": 1.0,
+        "solo": 0.0
+      },
+      {
+        "mid": 0.75,
+        "side": 0.125,
+        "width": 1.0,
+        "recover": 1.0,
+        "pan": 0.625,
+        "solo": 0.0
+      }
+    ],
+    "bypass": 1.0,
+    "delta": 1.0,
+    "mono": 1.0,
+    "full_band": {
+      "mid": 0.625,
+      "side": 0.375,
+      "width": 0.875
+    },
+    "phase": 1.0,
+    "slope": 1.0
+  },
+  "tap": "Pre",
+  "display": {
+    "persistence_seconds": 1.5,
+    "contrast": 0.25,
+    "color_mode": "Phase",
+    "mel_scale": true,
+    "solid_rendering": true,
+    "pan_midpoint_db": 9.0,
+    "pan_edge_db": 48.0,
+    "smooth_correlation": false,
+    "show_fps": true,
+    "history_seconds": 30.0,
+    "history_traces": "Width",
+    "profile_range_db": 48.0
+  },
+  "geometry": {
+    "width": 1200.5,
+    "height": 900.25
+  },
+  "editor_scale": 150,
+  "comparison": {
+    "slots": [
+      {
+        "values": [
+          0.015625,
+          0.03125,
+          0.046875,
+          0.0625,
+          0.078125,
+          0.09375,
+          0.109375,
+          0.125,
+          0.140625,
+          0.15625,
+          0.171875,
+          0.1875,
+          0.203125,
+          0.21875,
+          0.234375,
+          0.25,
+          0.265625,
+          0.28125,
+          0.296875,
+          0.3125,
+          0.328125,
+          0.34375,
+          0.359375,
+          0.375,
+          0.390625,
+          0.40625,
+          0.421875,
+          0.4375,
+          0.0,
+          1.0
+        ]
+      },
+      {
+        "values": [
+          0.375,
+          0.1,
+          0.123456789012345,
+          0.9,
+          0.125,
+          0.75,
+          0.0,
+          0.0,
+          0.5,
+          0.25,
+          0.5,
+          0.25,
+          0.5,
+          0.0,
+          0.5,
+          0.25,
+          0.75,
+          0.25,
+          1.0,
+          0.75,
+          0.125,
+          1.0,
+          1.0,
+          0.625,
+          1.0,
+          0.625,
+          0.375,
+          0.875,
+          1.0,
+          1.0
+        ]
+      }
+    ],
+    "active": 1,
+    "origins": [
+      {
+        "id": "0123456789abcdef0123456789abcdef",
+        "name": "Pinned",
+        "baseline": {
+          "values": [
+            0.015625,
+            0.03125,
+            0.046875,
+            0.0625,
+            0.078125,
+            0.09375,
+            0.109375,
+            0.125,
+            0.140625,
+            0.15625,
+            0.171875,
+            0.1875,
+            0.203125,
+            0.21875,
+            0.234375,
+            0.25,
+            0.265625,
+            0.28125,
+            0.296875,
+            0.3125,
+            0.328125,
+            0.34375,
+            0.359375,
+            0.375,
+            0.390625,
+            0.40625,
+            0.421875,
+            0.4375,
+            0.0,
+            1.0
+          ]
+        },
+        "effective": {
+          "values": [
+            0.015625,
+            0.03125,
+            0.046875,
+            0.0625,
+            0.078125,
+            0.09375,
+            0.109375,
+            0.125,
+            0.140625,
+            0.15625,
+            0.171875,
+            0.1875,
+            0.203125,
+            0.21875,
+            0.234375,
+            0.25,
+            0.265625,
+            0.28125,
+            0.296875,
+            0.3125,
+            0.328125,
+            0.34375,
+            0.359375,
+            0.375,
+            0.390625,
+            0.40625,
+            0.421875,
+            0.4375,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      null
+    ]
+  },
+  "layout": {
+    "linked": [
+      true,
+      false,
+      true,
+      false
+    ],
+    "toolbar_shown": false,
+    "correlation_shown": false,
+    "history_shown": true,
+    "full_band_panel_shown": true,
+    "full_band_history_shown": false,
+    "compact_bands": true,
+    "band_height": 350.5,
+    "spectrogram_hidden": true,
+    "analysis_stopped": true,
+    "maximize_spectrogram": true,
+    "position_profile_shown": true,
+    "meter_range": {
+      "bottom": -60,
+      "top": 0
+    }
+  }
+}

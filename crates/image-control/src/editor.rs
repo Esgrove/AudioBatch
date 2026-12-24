@@ -204,6 +204,7 @@ pub enum Message {
     History,
     HistorySeconds(f32),
     HistoryTraces(image_control_dsp::HistoryTraces),
+    ProfileRange(f32),
     Settings,
     Tap(AnalysisTap),
     Persistence(f32),
@@ -323,6 +324,7 @@ impl EditorState {
             | Message::Colour(_)
             | Message::HistorySeconds(_)
             | Message::HistoryTraces(_)
+            | Message::ProfileRange(_)
             | Message::ResetAppearance => self.update_display(&message),
             Message::DividerNudge(_)
             | Message::HideSpectrogram

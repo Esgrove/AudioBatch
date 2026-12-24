@@ -174,6 +174,7 @@ pub(super) fn settings(state: &EditorState) -> Element<'static, Message> {
         ))
         .push(settings_check(toggles.maximize_spectrogram))
         .push(settings_check(toggles.position_profile))
+        .push(drop_down_row(choices.profile_range))
         .push(settings_check(toggles.hide_spectrogram))
         .push(settings_check(toggles.stop_analysis))
         .push(settings_check(toggles.frame_rate))
@@ -183,7 +184,7 @@ pub(super) fn settings(state: &EditorState) -> Element<'static, Message> {
         .push(hint(
             action("Reset display appearance", Message::ResetAppearance),
             "Reset colours, frequency scale, rendering, contrast, display position, Persistence, \
-             frame-rate readout, smooth correlation numbers, and history span and readings. \
+             frame-rate readout, smooth correlation numbers, profile range, and history span and readings. \
              Keep sound, Link, presets, visibility, layout, and stopped analysis.",
             tooltip::Position::Top,
         ))

@@ -1,6 +1,8 @@
 //! Settings of the editor, described once for the Settings callout and the context menus.
 
-use image_control_dsp::{AnalysisTap, ColourMode, DisplayPreferences, HISTORY_SPAN_CHOICES, HistoryTraces, PhaseMode};
+use image_control_dsp::{
+    AnalysisTap, ColourMode, DisplayPreferences, HISTORY_SPAN_CHOICES, HistoryTraces, PROFILE_RANGE_CHOICES, PhaseMode,
+};
 use plugin_shared_ui::interface::{InterfaceChoices, InterfaceValues, interface_choices};
 use plugin_shared_ui::setting::{SettingChoice, SettingToggle, hundredths_choice, parameter_choice};
 
@@ -19,6 +21,8 @@ pub(super) struct DisplayChoices {
     pub history_span: SettingChoice<Message>,
     /// Readings that the history lanes plot.
     pub history_traces: SettingChoice<Message>,
+    /// Level range of the position profile.
+    pub profile_range: SettingChoice<Message>,
 }
 
 /// Switches of the displays and the layout.
@@ -107,6 +111,13 @@ pub(super) fn display_choices(display: DisplayPreferences) -> DisplayChoices {
             Message::HistoryTraces,
         )
         .hint("Plot correlation, Side to Mid width, or both in the history graphs."),
+        profile_range: SettingChoice::new(
+            "Profile range",
+            PROFILE_RANGE_CHOICES.map(|decibels| (format!("{decibels:.0} dB"), decibels)),
+            &display.profile_range_db,
+            Message::ProfileRange,
+        )
+        .hint("How far below its peak the position profile reaches. A larger range shows quieter positions."),
     }
 }
 
@@ -185,8 +196,8 @@ pub(super) fn display_toggles(state: &EditorState) -> DisplayToggles {
             "Show position profile",
             state.position_profile_shown,
             Message::PositionProfile,
-            "Show how the signal's energy spreads between left and right in a strip at the right edge of the \
-             spectrogram. Persistence sets how long it averages.",
+            "Show how the signal's energy spreads between left and right in a strip at the left edge of the \
+             spectrogram, in dB below its peak. Persistence sets how long it averages.",
         ),
         hide_spectrogram: SettingToggle::new(
             "Hide spectrogram",

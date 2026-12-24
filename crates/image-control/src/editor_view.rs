@@ -291,9 +291,13 @@ impl EditorState {
         // An empty layer in the place of the hidden profile keeps the gestures of the guides above it.
         let profile = match &self.spectrogram {
             Ok(spectrogram) if self.position_profile_shown => {
-                position_profile(self.plot_layout(), plot_overlay::frequency_scale(mel_scale), || {
-                    spectrogram.position_profile().shares()
-                })
+                let range = self.shared.display_preferences().profile_range_db;
+                position_profile(
+                    self.plot_layout(),
+                    plot_overlay::frequency_scale(mel_scale),
+                    range,
+                    move || spectrogram.position_profile().shares(range),
+                )
             }
             _ => Space::new().into(),
         };

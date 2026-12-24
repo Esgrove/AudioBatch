@@ -420,6 +420,22 @@ fn history_span_and_traces_follow_settings_and_reset_with_the_appearance() {
     assert!(binding.events.borrow().is_empty());
 }
 
+/// Settings changes the range of the position profile, a range outside the choices keeps the previous one,
+/// and the appearance reset restores 36 dB.
+#[test]
+fn the_profile_range_follows_settings_and_resets_with_the_appearance() {
+    let (mut state, binding) = editor();
+    let range = |state: &EditorState| state.shared.display_preferences().profile_range_db;
+    assert!((range(&state) - 36.0).abs() < f32::EPSILON);
+    let _ = state.update(Message::ProfileRange(60.0));
+    assert!((range(&state) - 60.0).abs() < f32::EPSILON);
+    let _ = state.update(Message::ProfileRange(40.0));
+    assert!((range(&state) - 60.0).abs() < f32::EPSILON);
+    let _ = state.update(Message::ResetAppearance);
+    assert!((range(&state) - 36.0).abs() < f32::EPSILON);
+    assert!(binding.events.borrow().is_empty());
+}
+
 /// Shown lanes take their row above the band controls and raise the smallest height a resize drag requests.
 #[test]
 fn shown_lanes_lay_out_their_row_and_raise_the_resize_minimum() {

@@ -264,9 +264,13 @@ The surrounding Iced controls and plot overlays use the same GPU renderer.
 averages the analyzed energy over stereo position in 128 bins, with the Persistence setting as its time constant.
 Every tier averages its own frames, and the sum of the tiers is published after each worker pass.
 Points below -90 dBFS do not count, as in the particle projection.
-The profile covers a 36 dB range below its own peak and follows the generation of the stream.
+A point between two bins shares its level between them, so a slow pan moves without steps.
+The drawn curve spreads each bin over its neighbours with a Gaussian of 1.5 bins,
+covers a selectable range of 24 to 60 dB below its own peak, 36 dB by default,
+and follows the generation of the stream.
 It is off by default, and nothing is averaged while it is off.
 [`position_profile.rs`](src/position_profile.rs) of the plugin draws it as a translucent curve over the left end of the plot,
+with level lines every 12 or 24 dB in its own colour,
 which fades out when audio stops arriving, and rebuilds its curve only when the shape changes.
 
 ## State and editor preferences

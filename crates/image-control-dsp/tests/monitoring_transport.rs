@@ -203,6 +203,7 @@ fn complete_preferences_round_trip_and_no_op_publication_preserves_generation() 
         show_fps: true,
         history_seconds: 60.0,
         history_traces: image_control_dsp::HistoryTraces::Width,
+        profile_range_db: 48.0,
     };
     let initial_generation = shared.analysis_generation();
     assert!(shared.set_display_preferences(preferences));
@@ -272,6 +273,10 @@ fn malformed_preferences_are_transactionally_rejected() {
         },
         DisplayPreferences {
             history_seconds: 15.0,
+            ..initial
+        },
+        DisplayPreferences {
+            profile_range_db: 40.0,
             ..initial
         },
     ] {

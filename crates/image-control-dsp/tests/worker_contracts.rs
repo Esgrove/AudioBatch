@@ -163,7 +163,7 @@ fn position_profile_fades_after_the_host_stops() {
     let worker = AnalysisWorker::new(std::sync::Arc::clone(&shared)).expect("worker");
     worker.set_position_profile_enabled(true);
     process_tone(&mut imager, 8192, [0.001; 2]);
-    let draws = |profile: &PositionProfile| profile.shares().into_iter().any(|share| share > 0.0);
+    let draws = |profile: &PositionProfile| profile.shares(36.0).into_iter().any(|share| share > 0.0);
     let _ = wait_for_profile(&worker, draws);
     let _ = wait_for_profile(&worker, |profile| !draws(profile));
 }

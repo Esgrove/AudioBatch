@@ -12,6 +12,7 @@ const STATES: [&[u8]; 3] = [
     include_bytes!("documents/state-v1.json"),
     include_bytes!("documents/state-v2.json"),
     include_bytes!("documents/state-v3.json"),
+    include_bytes!("documents/state-v3-profile-range.json"),
 ];
 /// Committed presets of every version.
 const PRESETS: [&[u8]; 3] = [

@@ -65,6 +65,7 @@ fn display_records_remain_coherent_under_multiple_non_audio_writers() {
         show_fps: true,
         history_seconds: 30.0,
         history_traces: image_control_dsp::HistoryTraces::Correlation,
+        profile_range_db: 24.0,
     };
     std::thread::scope(|scope| {
         for preferences in [first, second] {

@@ -216,6 +216,7 @@ fn the_plot_menu_belongs_to_the_pressed_band_or_crossover() {
             "Contrast",
             "Maximize",
             "Position profile",
+            "Profile range",
             "Stop analysis",
             "Hide",
             "Reset appearance"

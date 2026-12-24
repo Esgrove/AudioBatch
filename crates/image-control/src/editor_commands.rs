@@ -26,6 +26,7 @@ impl EditorState {
             Message::Colour(color_mode) => display.color_mode = color_mode,
             Message::HistorySeconds(seconds) => display.history_seconds = seconds,
             Message::HistoryTraces(traces) => display.history_traces = traces,
+            Message::ProfileRange(decibels) => display.profile_range_db = decibels,
             Message::ResetAppearance => display = image_control_dsp::DisplayPreferences::default(),
             _ => return,
         }

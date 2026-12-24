@@ -166,16 +166,14 @@ impl EditorState {
             .map(MenuItem::choice),
         );
         let toggles = display_toggles(self);
-        items.extend(
-            [
-                toggles.maximize_spectrogram.label("Maximize"),
-                toggles.position_profile.label("Position profile"),
-                toggles.stop_analysis.label("Stop analysis"),
-                toggles.hide_spectrogram.label("Hide"),
-            ]
-            .map(MenuItem::toggle),
-        );
-        items.push(MenuItem::action("Reset appearance", Message::ResetAppearance));
+        items.extend([
+            MenuItem::toggle(toggles.maximize_spectrogram.label("Maximize")),
+            MenuItem::toggle(toggles.position_profile.label("Position profile")),
+            MenuItem::choice(choices.profile_range),
+            MenuItem::toggle(toggles.stop_analysis.label("Stop analysis")),
+            MenuItem::toggle(toggles.hide_spectrogram.label("Hide")),
+            MenuItem::action("Reset appearance", Message::ResetAppearance),
+        ]);
         items
     }
 

@@ -23,6 +23,11 @@ pub const HISTORY_SPAN_CHOICES: [f32; 4] = [5.0, 10.0, 30.0, 60.0];
 /// History span for new instances, states without one, and the appearance reset, in seconds.
 pub const DEFAULT_HISTORY_SECONDS: f32 = 10.0;
 
+/// Selectable level ranges of the position profile, in decibels below its peak.
+pub const PROFILE_RANGE_CHOICES: [f32; 4] = [24.0, 36.0, 48.0, 60.0];
+/// Level range of the position profile for new instances, states without one, and the appearance reset, in decibels.
+pub const DEFAULT_PROFILE_RANGE_DB: f32 = 36.0;
+
 /// Validated, detached preferences safe to serialize off the audio thread.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default, deny_unknown_fields)]
@@ -49,6 +54,8 @@ pub struct DisplayPreferences {
     pub history_seconds: f32,
     /// Readings the history lanes plot and read out.
     pub history_traces: HistoryTraces,
+    /// Level range of the position profile, one of [`PROFILE_RANGE_CHOICES`], in decibels below its peak.
+    pub profile_range_db: f32,
 }
 
 /// Coherently published live preferences and a retained projection epoch, loaded exclusively off audio.
@@ -188,6 +195,7 @@ impl Default for DisplayPreferences {
             show_fps: false,
             history_seconds: DEFAULT_HISTORY_SECONDS,
             history_traces: HistoryTraces::Both,
+            profile_range_db: DEFAULT_PROFILE_RANGE_DB,
         }
     }
 }
@@ -212,9 +220,8 @@ impl DisplayPreferences {
             && self.pan_edge_db.is_finite()
             && (12.0..=60.0).contains(&self.pan_edge_db)
             && f64::from(self.pan_edge_db) >= f64::from(self.pan_midpoint_db) + 3.0
-            && HISTORY_SPAN_CHOICES
-                .iter()
-                .any(|choice| choice.to_bits() == self.history_seconds.to_bits())
+            && is_choice(self.history_seconds, &HISTORY_SPAN_CHOICES)
+            && is_choice(self.profile_range_db, &PROFILE_RANGE_CHOICES)
     }
 }
 
@@ -594,6 +601,11 @@ pub const fn capture_enabled(source: u64) -> bool {
 /// Returns the selected samples using the same token that will accompany them in the queue.
 pub const fn select_frame(source: u64, input: [f32; 2], output: [f32; 2]) -> [f32; 2] {
     if source & PRE_FLAG != 0 { input } else { output }
+}
+
+/// Reports whether a number is exactly one of the selectable ones, which leaves out NaN.
+fn is_choice(number: f32, choices: &[f32]) -> bool {
+    choices.iter().any(|choice| choice.to_bits() == number.to_bits())
 }
 
 #[cfg(test)]

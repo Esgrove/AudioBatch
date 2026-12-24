@@ -4,6 +4,7 @@ use iced_baseview::{Padding, Rectangle};
 use image_control_dsp::FrequencyScale;
 
 use super::layout::PLOT_INSETS;
+use super::plot_overlay::{label_size, maximized_position_label_bounds};
 
 /// Inset of a maximized plot on every side.
 const MAXIMIZED_INSET: f32 = 2.0;
@@ -56,6 +57,18 @@ impl PlotLayout {
             FrequencyScale::Mel => MEL_PROFILE_WIDTH.min(plot.width),
         };
         (width > 0.0 && plot.height > 0.0).then_some(Rectangle { width, ..plot })
+    }
+
+    /// Returns where the level labels of the position profile end above the bottom of the plot.
+    /// The maximized plot has the R label in its lower left corner.
+    pub(super) fn profile_label_bottom(self, section: Rectangle) -> f32 {
+        let plot = self.plot(section);
+        let bottom = plot.y + plot.height;
+        if self.maximized {
+            maximized_position_label_bounds(bottom, plot, label_size("R")).map_or(bottom, |label| label.y)
+        } else {
+            bottom
+        }
     }
 }
 

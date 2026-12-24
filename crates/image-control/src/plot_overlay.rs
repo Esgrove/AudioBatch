@@ -518,6 +518,51 @@ pub(super) const fn frequency_scale(mel_scale: bool) -> FrequencyScale {
     }
 }
 
+/// Measures the same embedded face and line height used to draw every plot annotation.
+pub(super) fn label_size(label: &str) -> Size {
+    let paragraph = <iced::Renderer as text::Renderer>::Paragraph::with_text(label_text(
+        label,
+        Size::new(f32::INFINITY, theme::ANNOTATION_SIZE),
+    ));
+    Size::new(paragraph.min_width().ceil(), paragraph.min_height().ceil())
+}
+
+/// Places L/C/R inside the expanded plot, away from the frequency pills.
+pub(super) fn maximized_position_label_bounds(y: f32, plot: Rectangle, size: Size) -> Option<Rectangle> {
+    let area = Rectangle::new(
+        Point::new(plot.x + LABEL_GAP, plot.y + LABEL_GAP),
+        Size::new(20.0_f32.min((plot.width - 8.0).max(0.0)), (plot.height - 8.0).max(0.0)),
+    );
+    contained_label(
+        Point::new(area.center_x(), y),
+        Size::new(size.width + 8.0, size.height + 4.0),
+        area,
+    )
+}
+
+/// Emits only a contained geometric quad into Iced's renderer, never a CPU-generated pixel buffer.
+pub(super) fn line(renderer: &mut impl iced::advanced::Renderer, bounds: Rectangle, plot: Rectangle, color: Color) {
+    renderer.fill_quad(
+        renderer::Quad {
+            bounds: guide_bounds(bounds, plot),
+            ..renderer::Quad::default()
+        },
+        color,
+    );
+}
+
+/// Draws center-aligned text from its rectangle's center, as required by Iced's renderer anchor contract.
+pub(super) fn label_at(
+    renderer: &mut impl text::Renderer<Font = iced::Font>,
+    content: String,
+    bounds: Rectangle,
+    color: Color,
+    viewport: &Rectangle,
+) {
+    let placement = label_placement(content, bounds);
+    renderer.fill_text(placement.text, placement.anchor, color, *viewport);
+}
+
 /// Uses the reference tick density for each horizontal projection.
 const fn grid_frequencies(scale: FrequencyScale) -> &'static [f64] {
     match scale {
@@ -578,15 +623,6 @@ fn label_text<Content>(content: Content, bounds: Size) -> text::Text<Content> {
         shaping: text::Shaping::Basic,
         wrapping: text::Wrapping::None,
     }
-}
-
-/// Measures the same embedded face and line height used to draw every plot annotation.
-fn label_size(label: &str) -> Size {
-    let paragraph = <iced::Renderer as text::Renderer>::Paragraph::with_text(label_text(
-        label,
-        Size::new(f32::INFINITY, theme::ANNOTATION_SIZE),
-    ));
-    Size::new(paragraph.min_width().ceil(), paragraph.min_height().ceil())
 }
 
 /// Keeps a complete annotation in its available area without squeezing or clipping its glyphs.
@@ -700,19 +736,6 @@ fn maximized_frequency_labels(plot: Rectangle, scale: FrequencyScale) -> Vec<(St
     labels
 }
 
-/// Places L/C/R inside the expanded plot, away from the frequency pills.
-fn maximized_position_label_bounds(y: f32, plot: Rectangle, size: Size) -> Option<Rectangle> {
-    let area = Rectangle::new(
-        Point::new(plot.x + LABEL_GAP, plot.y + LABEL_GAP),
-        Size::new(20.0_f32.min((plot.width - 8.0).max(0.0)), (plot.height - 8.0).max(0.0)),
-    );
-    contained_label(
-        Point::new(area.center_x(), y),
-        Size::new(size.width + 8.0, size.height + 4.0),
-        area,
-    )
-}
-
 /// Provides a quiet readable background for labels over the live spectrum.
 fn axis_pill(renderer: &mut impl iced::advanced::Renderer, bounds: Rectangle) {
     renderer.fill_quad(
@@ -823,33 +846,10 @@ fn guide_bounds(guide: Rectangle, plot: Rectangle) -> Rectangle {
     )
 }
 
-/// Emits only a contained geometric quad into Iced's renderer, never a CPU-generated pixel buffer.
-fn line(renderer: &mut impl iced::advanced::Renderer, bounds: Rectangle, plot: Rectangle, color: Color) {
-    renderer.fill_quad(
-        renderer::Quad {
-            bounds: guide_bounds(bounds, plot),
-            ..renderer::Quad::default()
-        },
-        color,
-    );
-}
-
 /// Couples centered text with its matching renderer anchor so placement tests exercise the production geometry.
 fn label_placement(content: String, bounds: Rectangle) -> LabelPlacement {
     LabelPlacement {
         text: label_text(content, bounds.size()),
         anchor: bounds.center(),
     }
-}
-
-/// Draws center-aligned text from its rectangle's center, as required by Iced's renderer anchor contract.
-fn label_at(
-    renderer: &mut impl text::Renderer<Font = iced::Font>,
-    content: String,
-    bounds: Rectangle,
-    color: Color,
-    viewport: &Rectangle,
-) {
-    let placement = label_placement(content, bounds);
-    renderer.fill_text(placement.text, placement.anchor, color, *viewport);
 }
