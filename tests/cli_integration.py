@@ -866,6 +866,34 @@ class CliIntegration(unittest.TestCase):
                         identifier for identifier, _ in tags
                     ]
 
+    def test_tags_in_unusual_forms_survive_normalization(self) -> None:
+        """Dates that are no timestamps and tags in rare places are copied with their text."""
+        fields = {"TBPM": "123", "TKEY": "Dm"}
+        cases = {
+            "date_with_day_first.mp3": {"TDRC": "2021-25-12"},
+            "date_range.mp3": {"TDRC": "1999-2001"},
+            "date_with_slashes.mp3": {"TDRC": "2021/05/03"},
+            "date_with_month_name.mp3": {"TDRC": "May 2021"},
+            "date_with_spaces_id3v23.mp3": {"TDRC": "2021 05 03"},
+            "date_with_swapped_tdat_id3v23.mp3": {"TDRC": "2021-25-12"},
+            "two_foreign_objects.mp3": {**fields, "TALB": "Object Album"},
+            "three_foreign_objects.aif": {**fields, "TALB": "Object Album"},
+            "broadcast_wave.bwf": {**fields, "TALB": "Rare Album"},
+            "extended_header_id3v23.mp3": {**fields, "TALB": "Rare Album"},
+            "ape_tag.mp3": {"TBPM": "124", "TKEY": "Em", "TDRC": "2018", "TALB": "Ape Album"},
+            "vorbis_key_and_year.flac": {"TKEY": "F#m"},
+            "vorbis_preferred_fields.flac": {"TKEY": "Gm", "TDRC": "2021-03-04"},
+            "id3v1_behind_padding.mp3": {"TDRC": "1998", "TALB": "Old Album"},
+            "plain_frame_sizes.mp3": {**fields, "TALB": "Rare Album"},
+        }
+        for name, expected in cases.items():
+            with self.subTest(source=name):
+                source = self.copy_fixture(f"track_info/{name}", name)
+                self.invoke("--normalize", "--delete", source)
+                written = dict(aiff_chunks(source.with_suffix(".aif").read_bytes()))
+                frames = id3v24_texts(written.get(b"ID3 ", b""))
+                assert {key: frames.get(key) for key in expected} == expected
+
     def test_in_place_aif_keeps_path_and_cleans_temporary_outputs(self) -> None:
         """AIFF normalization publishes at the original path and retains no transaction files."""
         source = self.copy_fixture("sine_stereo_44100_16.aif")
@@ -1371,6 +1399,20 @@ def id3v24_tag(frames: list[tuple[bytes, int, bytes]]) -> bytes:
         frame_id + syncsafe(len(data)) + bytes((0, format_flags)) + data for frame_id, format_flags, data in frames
     )
     return b"ID3\x04\x00\x00" + syncsafe(len(body)) + body
+
+
+def id3v24_texts(tag: bytes) -> dict[str, str]:
+    """Return the texts of the text frames in an ID3v2.4 tag, exactly as they are written."""
+    encodings = ("latin-1", "utf-16", "utf-16-be", "utf-8")
+    texts = {}
+    position = 10
+    while position + 10 <= len(tag) and tag[position]:
+        size = sum(byte << shift for byte, shift in zip(tag[position + 4 : position + 8], (21, 14, 7, 0), strict=True))
+        body = tag[position + 10 : position + 10 + size]
+        if tag[position : position + 1] == b"T":
+            texts[tag[position : position + 4].decode()] = body[1:].decode(encodings[body[0]]).rstrip("\0")
+        position += 10 + size
+    return texts
 
 
 def without_id3(data: bytes) -> bytes:

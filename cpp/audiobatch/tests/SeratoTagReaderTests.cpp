@@ -976,7 +976,7 @@ void SeratoTagReaderTests::testTrackInfoFields()
             expectEquals(info ? shown(info->comment) : "-", fields[6], fileName + " comment");
             ++cases;
         }
-        expect(cases >= 11);
+        expect(cases >= 28);
     }
 }
 

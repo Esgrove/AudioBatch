@@ -12,3 +12,20 @@ track_info/vorbis_key_and_year.flac	-	F#m	2019	-	-	-
 track_info/vorbis_preferred_fields.flac	-	Gm	2021	-	-	-
 track_info/date_without_year.flac	-	-	Spring 2020	-	-	-
 track_info/padded_text.flac	126.50	-	-	House	Padded Album	Spaced comment
+track_info/date_with_day_first.mp3	-	-	2021	-	-	-
+track_info/date_range.mp3	-	-	1999	-	-	-
+track_info/date_with_slashes.mp3	-	-	2021	-	-	-
+track_info/date_with_month_name.mp3	-	-	May 2021	-	-	-
+track_info/date_with_spaces_id3v23.mp3	-	-	2021	-	-	-
+track_info/date_with_swapped_tdat_id3v23.mp3	-	-	2021	-	-	-
+track_info/two_foreign_objects.mp3	123.00	Dm	-	-	Object Album	-
+track_info/three_foreign_objects.mp3	123.00	Dm	-	-	Object Album	-
+track_info/two_foreign_objects.aif	123.00	Dm	-	-	Object Album	-
+track_info/three_foreign_objects.aif	123.00	Dm	-	-	Object Album	-
+track_info/aiff_latin1_chunks.aif	-	-	-	-	-	Ångström
+track_info/aiff_text_chunks.aif	-	-	-	-	-	Annotation
+track_info/broadcast_wave.bwf	123.00	Dm	-	-	Rare Album	-
+track_info/extended_header_id3v23.mp3	123.00	Dm	-	-	Rare Album	-
+track_info/ape_tag.mp3	124.00	Em	2018	-	Ape Album	Ape comment
+track_info/id3v1_behind_padding.mp3	-	-	1998	Techno	Old Album	Old comment
+track_info/plain_frame_sizes.mp3	123.00	Dm	-	-	Rare Album	-

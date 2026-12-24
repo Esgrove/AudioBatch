@@ -1216,7 +1216,7 @@ mod test_read_tags {
             assert_eq!(shown(tags.comment.as_deref()), comment, "{file} comment");
             cases += 1;
         }
-        assert!(cases >= 11, "the shared table covers every field rule and layout");
+        assert!(cases >= 28, "the shared table covers every field rule and layout");
     }
 }
 
