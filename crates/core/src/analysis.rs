@@ -65,7 +65,7 @@ impl MeasurementError {
         match self {
             Self::Decode(error) => error.analysis_kind(),
             Self::Analysis(failure) => failure.kind,
-            Self::Meter(_) => AnalysisError::MeasurementFailed,
+            Self::Meter(MeterError::UnsupportedStream) => AnalysisError::Unsupported,
         }
     }
 }
@@ -552,6 +552,22 @@ mod test_damaged_files {
             assert_eq!(record.error, Some(AnalysisError::Unsupported), "{}", tone.file_name);
             assert_eq!(record.error_message, "Unsupported or unreadable audio file");
             assert!(record.short_term_loudness.is_none() && record.waveform.is_none());
+        }
+    }
+
+    #[test]
+    fn a_stream_outside_the_meter_limits_is_unsupported() {
+        let directory = TempDir::new().expect("temp dir");
+        let path = directory.path().join("slow.wav");
+        let tone = std::fs::read(test_fixtures::fixture("sine_stereo_44100_16.wav")).expect("tone fixture");
+        let format = tone.windows(4).position(|id| id == b"fmt ").expect("format chunk") + 8;
+        for sample_rate in [15_u32, 2_822_401] {
+            let mut contents = tone.clone();
+            contents[format + 4..format + 8].copy_from_slice(&sample_rate.to_le_bytes());
+            std::fs::write(&path, contents).expect("writes the WAV");
+            let record = analyze(&path);
+            assert_eq!(record.error, Some(AnalysisError::Unsupported), "{sample_rate}");
+            assert_eq!(record.error_message, "Unsupported audio stream parameters");
         }
     }
 

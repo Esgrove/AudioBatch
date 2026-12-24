@@ -76,7 +76,7 @@ pub struct MeterOutput {
 #[derive(Debug, thiserror::Error)]
 pub enum MeterError {
     /// The stream is outside the supported one to 64 channels or 16 to 2822400 Hz range.
-    #[error("Could not initialize loudness analyzer")]
+    #[error("Unsupported audio stream parameters")]
     UnsupportedStream,
 }
 
