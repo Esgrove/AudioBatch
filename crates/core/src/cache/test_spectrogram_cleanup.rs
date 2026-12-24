@@ -1,5 +1,10 @@
 //! Spectral cache cleanup: captured-identity removal, post-commit pruning, and deleted-file pruning.
 
+#[cfg(unix)]
+use std::os::unix::fs::symlink as link_file;
+#[cfg(windows)]
+use std::os::windows::fs::symlink_file as link_file;
+use std::path::Path;
 use std::sync::Arc;
 
 use rusqlite::Connection;
@@ -182,4 +187,36 @@ fn prune_keeps_rows_whose_folder_is_missing_and_honours_stop() {
     assert_eq!(artifact_count(&connection), 1);
     assert_eq!(cache.prune_missing_files(&|| false).expect("prune"), 1);
     assert_eq!(artifact_count(&connection), 0);
+}
+
+/// A path that the system refuses to resolve does not tell that its file was deleted, so its row survives pruning.
+#[test]
+fn prune_keeps_rows_of_files_that_cannot_be_checked() {
+    let directory = TempDir::new().expect("temporary directory");
+    let cache = temporary_cache(&directory);
+    let record = analyze_fixture_copy(&directory, "sine_mono_24000_16.wav");
+    cache.store_analysis(&record).expect("measurements");
+    let connection = Connection::open(temporary_cache_path(&directory)).expect("independent connection");
+    let move_row = |path: &Path| {
+        connection
+            .execute("UPDATE file_analysis SET file_path = ?1", [path.to_string_lossy()])
+            .expect("move the row");
+    };
+    let folder = directory.path().join("f".repeat(100)).join("g".repeat(100));
+    std::fs::create_dir_all(&folder).expect("long folder");
+    let long_file = folder.join(format!("{}.wav", "n".repeat(100)));
+    std::fs::copy(&record.path, &long_file).expect("file with a long path");
+    move_row(&long_file);
+    assert_eq!(cache.prune_missing_files(&|| false).expect("long path"), 0);
+
+    // A link that leads to itself cannot be resolved. Windows creates links only for privileged users.
+    let looping = directory.path().join("loop.wav");
+    if link_file(&looping, &looping).is_ok() {
+        move_row(&looping);
+        assert_eq!(cache.prune_missing_files(&|| false).expect("unreadable path"), 0);
+    }
+
+    // A folder has taken the place of the file, so the file itself is gone.
+    move_row(&folder);
+    assert_eq!(cache.prune_missing_files(&|| false).expect("replaced by a folder"), 1);
 }

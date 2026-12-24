@@ -834,6 +834,25 @@ bool isHiddenBelow(const juce::File& root, const juce::File& file)
     return relativePath.contains(separator + ".");
 }
 
+/// Returns true when the file system confirms that no file has this path.
+/// A path that cannot be checked, such as one without access or a link that leads to itself, is not confirmed.
+/// On Windows, the prefixed form of the path also reaches a long path where the system has long paths turned off,
+/// which otherwise looks like a missing file.
+bool isConfirmedMissing(const juce::File& file)
+{
+    auto path = nativePath(file);
+#if JUCE_WINDOWS
+    const auto& fullPath = file.getFullPathName();
+    const juce::String prefix {R"(\\?\)"};
+    path = (fullPath.startsWith(R"(\\)") ? prefix + "UNC" + fullPath.substring(1) : prefix + fullPath)
+               .toWideCharPointer();
+#endif
+    std::error_code error;
+    const auto type = std::filesystem::status(path, error).type();
+    const auto isUnchecked = type == std::filesystem::file_type::none || type == std::filesystem::file_type::unknown;
+    return !isUnchecked && type != std::filesystem::file_type::regular;
+}
+
 /// Returns true for an existing file, or a symbolic link to one.
 /// On Windows, juce::File::existsAsFile is also true for a link whose target is missing.
 bool isRegularFile(const juce::File& file)

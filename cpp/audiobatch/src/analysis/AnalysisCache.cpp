@@ -12,6 +12,7 @@
 #include "analysis/OverloadHistory.h"
 #include "analysis/Sqlite.h"
 #include "analysis/SqliteTransaction.h"
+#include "utils/FileUtils.h"
 #include "utils/Log.h"
 #include "utils/StringFormat.h"
 
@@ -875,7 +876,7 @@ int AnalysisCache::pruneMissingFiles(const std::function<bool()>& shouldStop)
         // A missing folder usually means an unmounted drive or network share rather than deleted files,
         // and those rows hold custom gains that would be lost for good.
         const juce::File file(path);
-        if (file.existsAsFile() || !file.getParentDirectory().isDirectory()) {
+        if (!utils::isConfirmedMissing(file) || !file.getParentDirectory().isDirectory()) {
             continue;
         }
 

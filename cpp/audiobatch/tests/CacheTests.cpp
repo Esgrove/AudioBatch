@@ -32,6 +32,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -333,6 +334,57 @@ void CacheTests::runTest()
         expect(folder.deleteRecursively());
 
         expectEquals(cache.pruneMissingFiles(), 0);
+    }
+
+    beginTest("Pruning keeps rows of files that cannot be checked or have a long path");
+    {
+        const TemporaryDirectory longDirectory;
+        const auto longDatabase = longDirectory.getChildFile("long.db");
+        AnalysisCache longCache(longDatabase);
+        const auto shortFile = longDirectory.copyFixture("sine_mono_44100_16.wav", "short.wav");
+        expect(longCache.storeAnalysis(analyzeFile(shortFile)));
+        expect(longCache.storeCustomGain(shortFile, Decibels {-2.0f}));
+        const auto moveRow = [&](const juce::File& file) {
+            expect(executeSql(
+                *this,
+                longDatabase,
+                utils::format("UPDATE file_analysis SET file_path = '{}';", file.getFullPathName()).toRawUTF8()
+            ));
+        };
+
+        // The folder is within the 260 characters that Windows programs could use
+        // before long paths, and the file is not.
+        auto folder = longDirectory.getChildFile("music");
+        constexpr auto folderLength = 235;
+        while (folder.getFullPathName().length() < folderLength - 50) {
+            folder = folder.getChildFile(juce::String::repeatedString("folder ", 5).trim());
+        }
+        folder = folder.getChildFile(
+            juce::String::repeatedString("f", folderLength - folder.getFullPathName().length() - 1)
+        );
+        const auto longFile = folder.getChildFile(juce::String::repeatedString("n", 57) + ".wav");
+        expectEquals(longFile.getFullPathName().length(), 297);
+        expect(folder.createDirectory());
+#if JUCE_WINDOWS
+        const juce::String longPathPrefix {R"(\\?\)"};
+#else
+        const juce::String longPathPrefix;
+#endif
+        std::filesystem::copy_file(
+            shortFile.getFullPathName().toStdString(), (longPathPrefix + longFile.getFullPathName()).toStdString()
+        );
+        moveRow(longFile);
+        expectEquals(longCache.pruneMissingFiles(), 0);
+
+        // The system refuses to resolve a link that leads to itself, which does not tell that a file was deleted.
+        const auto loop = longDirectory.getChildFile("loop.wav");
+        if (loop.createSymbolicLink(loop, true)) {
+            moveRow(loop);
+            expectEquals(longCache.pruneMissingFiles(), 0);
+        }
+
+        moveRow(folder.getChildFile("deleted.wav"));
+        expectEquals(longCache.pruneMissingFiles(), 1);
     }
 
     beginTest("Waveform data round trips and survives same-source remeasurement");

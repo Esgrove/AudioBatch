@@ -468,6 +468,7 @@ impl AnalysisCache {
     ///
     /// Rows whose folder is missing are kept, since that usually means an unmounted drive, not deleted files,
     /// and those rows hold custom gains that would be lost for good.
+    /// Rows of files that cannot be checked are kept too.
     /// A row is only deleted while it still describes the checked version,
     /// so a file recreated in the meantime keeps its new row.
     /// Filesystem checks run without holding the connection lock, and `should_stop` ends the pass early.
@@ -506,8 +507,7 @@ impl AnalysisCache {
             if should_stop() {
                 break;
             }
-            let parent_exists = path.parent().is_some_and(Path::is_dir);
-            if !path.is_absolute() || path.is_file() || !parent_exists {
+            if !path.is_absolute() || !is_confirmed_missing(&path) || !path.parent().is_some_and(Path::is_dir) {
                 continue;
             }
             let Ok(size) = u64::try_from(size) else {
@@ -863,6 +863,16 @@ fn add_missing_columns(connection: &Connection, table: &str, columns: &[(&str, &
         }
     }
     Ok(())
+}
+
+/// Returns true when the file system confirms that no file has this path.
+///
+/// A path that cannot be checked, such as one without access or a link that leads to itself, is not confirmed.
+fn is_confirmed_missing(path: &Path) -> bool {
+    match std::fs::metadata(path) {
+        Ok(metadata) => !metadata.is_file(),
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+    }
 }
 
 /// Returns the cache key of a file.
