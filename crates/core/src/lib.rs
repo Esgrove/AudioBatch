@@ -6,6 +6,7 @@
 //! `OperationResult` reports what normalization and plugin processing did to each file.
 
 pub mod aiff;
+mod aiff_chunks;
 pub mod analysis;
 pub mod atomic_write;
 pub mod cache;

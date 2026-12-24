@@ -72,6 +72,11 @@ const RUST_PARSERS: &[Target] = &[
         &["fuzz/corpus/module_info"],
         Some("fuzz/dictionaries/module_info.dict"),
     ),
+    Target::new(
+        "aiff_chunks",
+        &["fuzz/corpus/aiff_chunks"],
+        Some("fuzz/dictionaries/aiff_chunks.dict"),
+    ),
     Target::new("aiff_writer", &["fuzz/corpus/aiff_writer"], None),
     Target::new(
         "image_control_documents",

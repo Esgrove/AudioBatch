@@ -8,6 +8,7 @@ use std::io::Cursor;
 
 use lofty::prelude::Accessor as _;
 
+use crate::aiff_chunks::{append_chunks, read_descriptive_chunks};
 use crate::tags::{ordered_geob_objects, parse_serato_objects, read_raw_id3_from, salvage_frames};
 
 /// Selector bit that reads the input as an MP3 stream instead of a WAV or AIFF one.
@@ -27,6 +28,26 @@ const ARTIST: &str = "Fuzz Artist";
 
 /// A valid Serato Autotags payload, whose parsed kind an unrelated GEOB must not change.
 const AUTOTAGS_PAYLOAD: &[u8] = b"\x01\x01128.00\x00-3.257\x000.000\x00";
+
+/// Collects the descriptive chunks of arbitrary bytes and appends them to an empty AIFF file.
+///
+/// The collected chunks are never larger than their source,
+/// and the written file covers them with its size and reads back with the same chunks.
+///
+/// # Panics
+///
+/// Panics when a read or write in memory fails or the chunks change.
+pub fn aiff_chunks(input: &[u8]) {
+    let chunks = read_descriptive_chunks(&mut Cursor::new(input)).expect("memory is readable");
+    assert!(
+        chunks.len() <= input.len() + 1,
+        "more bytes than the source and its padding"
+    );
+    let mut output = Cursor::new(b"FORM\0\0\0\x04AIFF".to_vec());
+    append_chunks(&mut output, &chunks).expect("the chunks fit into a file");
+    let read = read_descriptive_chunks(&mut output).expect("memory is readable");
+    assert_eq!(read, chunks, "the copied chunks changed");
+}
 
 /// Reads arbitrary bytes as the ordered GEOB read and the frame salvage do,
 /// then checks two invariants on `ID3v2.4` tags built around the same bytes.

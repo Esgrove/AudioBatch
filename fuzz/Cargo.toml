@@ -82,6 +82,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "aiff_chunks"
+path = "fuzz_targets/aiff_chunks.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "aiff_writer"
 path = "fuzz_targets/aiff_writer.rs"
 test = false

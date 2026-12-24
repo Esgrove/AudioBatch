@@ -225,7 +225,8 @@ A loudness target is limited by a -0.3 dBTP true peak ceiling, and a gain above 
 The output keeps the source bit depth when AIFF supports it, so 32-bit float files become 24-bit.
 Lossy MP3 and AAC files store no bit depth and become 16-bit,
 while ALAC files keep the depth stored in the file.
-The tags, album art, and Serato data are copied over without the Serato overview.
+The tags, album art, and Serato data are copied over without the Serato overview,
+and so are the names, notes, and markers of an AIFF source.
 The converted original goes to the system trash, and an `.aif` file rewritten in place leaves a copy there.
 With `-D` or `--delete`, replaced originals are permanently deleted instead.
 `AUDIOBATCH_DELETE=true` (or `1`) enables the same option, and `false` (or `0`) disables it.
@@ -695,6 +696,7 @@ in its own workspace because the targets build only on nightly.
   Accepted files round trip, and VST3 and CLAP state never cross formats.
 - `scan_protocol` reads the scan worker's requests and reply lines, which untrusted plugins can interleave output with.
 - `module_info` reads the `moduleinfo.json` file of an untrusted VST3 bundle.
+- `aiff_chunks` reads the input as an AIFF file, whose names, notes, and markers must survive the copy to an output.
 - `aiff_writer` writes short blocks through the AIFF writer with a gain,
   and requires the header and every written sample to match the independently quantized values.
 - `image_control_documents` and `ms_control_documents` read the saved state and presets of the Rust plugins,

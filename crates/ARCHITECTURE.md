@@ -607,6 +607,8 @@ Normalization raises source depths below 16 bits to 16-bit output.
 It converts floats the way JUCE does, so both applications write the same sample values.
 Both operations render into a hidden temporary file from `create_temporary_output` in the destination folder,
 copy the tags and Serato data onto it with `copy_metadata`, and check it with `validate_written_audio`.
+`copy_metadata` first appends the names, notes, markers, and instrument settings of an AIFF source as unchanged chunks,
+up to the same 16 MiB as the C++ application, and never turns them into tags.
 `commit_temporary_output_expected` in `crates/core/src/output_file.rs` validates the source identity captured
 before rendering,
 including its native file identifier, and syncs the rendered data before touching an approved destination.

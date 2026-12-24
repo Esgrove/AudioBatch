@@ -137,6 +137,7 @@ and the coordinated `vst3` and Clack pins described below.
     so bytes inside a frame are never read as frames, matching how TagLib reads them in the C++ application.
   - `normalize.rs` computes the normalization gain and writes the normalized file.
     `aiff.rs` is its AIFF writer, `metadata.rs` copies the tags onto the output,
+    `aiff_chunks.rs` the names, notes, and markers that an AIFF source keeps outside its tag,
     and `output_file.rs` commits the output and disposes of the replaced files,
     with `output_file/windows_recycle_bin.rs` telling whether a folder's files go to the Windows recycle bin.
   - `operation.rs` holds the result of an operation that rewrites one file, and the cache update after it.
@@ -760,7 +761,7 @@ Mention the C++ application only when it matters for the implementation:
   following [`../docs/performance.md`](../docs/performance.md).
 - The cargo-fuzz targets in `fuzz/` cover the Serato tag parsers, the CLI arguments, the cache blobs, decoding,
   the GEOB frame walker, the plugin data files, the scan protocol, `moduleinfo.json`, the AIFF writer,
-  and the state documents and theme preference of the Rust plugins.
+  the copied AIFF chunks, and the state documents and theme preference of the Rust plugins.
   `serato_tags` and `cli_arguments` share their input layout with the C++ harnesses in `../cpp/audiobatch/tests/fuzz/`,
   and `cargo xtask fuzz --scope rust` replays the C++ corpus in place, so keep the layouts in step.
   Add each input that found a bug to `fuzz/corpus/<target>/`.

@@ -1,4 +1,4 @@
-//! Copies tags, album art, and Serato data from a source file onto processed AIFF output.
+//! Copies tags, album art, Serato data, and AIFF chunks from a source file onto processed AIFF output.
 //!
 //! A source with its own `ID3v2` tag, such as an MP3, AIFF, or WAV file, has that tag copied frame by frame,
 //! so custom frames and Serato `GEOB` frames survive unchanged.
@@ -6,6 +6,7 @@
 //! The Vorbis comments of FLAC and Ogg files are read directly, so the vendor string is not copied as a tag.
 //! Vorbis comment fields without an `ID3v2` mapping become `TXXX` frames,
 //! and native Serato fields of FLAC and Ogg files are also written as the `GEOB` frames Serato reads from AIFF files.
+//! The names, notes, and markers of an AIFF file outside its `ID3v2` tag are copied as chunks, never as tags.
 //! The Serato overview is dropped, because it pictures the audio before processing.
 //! The tag is written as `ID3v2.4`.
 
@@ -27,6 +28,7 @@ use lofty::tag::{ItemValue, Tag, TagItem, TagType};
 use serato_tags::SeratoTag;
 use serato_tags::native::{GEOB_MIME_TYPE, decode_native_value, native_field_description};
 
+use crate::aiff_chunks::{append_chunks, read_descriptive_chunks};
 use crate::tags::{GEOB_PARSING_MODE, read_id3v2};
 
 /// Native field name Serato uses for the overview in Vorbis comments.
@@ -62,6 +64,24 @@ pub enum MetadataError {
         #[source]
         source: lofty::error::FileParseError,
     },
+    /// The descriptive chunks of an AIFF source could not be read.
+    #[error("Could not read the AIFF chunks of {} to copy them", source_path.display())]
+    ReadChunks {
+        /// Source file whose chunks could not be read.
+        source_path: PathBuf,
+        /// Filesystem failure.
+        #[source]
+        source: std::io::Error,
+    },
+    /// The descriptive chunks of an AIFF source could not be written onto the output file.
+    #[error("Failed to write the AIFF chunks to {}", destination.display())]
+    WriteChunks {
+        /// Output file whose chunks could not be written.
+        destination: PathBuf,
+        /// Filesystem failure, or an output that cannot hold the chunks.
+        #[source]
+        source: std::io::Error,
+    },
     /// Copied metadata could not be written onto the output file.
     #[error("Failed to write metadata to {}", destination.display())]
     Write {
@@ -73,7 +93,7 @@ pub enum MetadataError {
     },
 }
 
-/// Copies the tags, embedded pictures, and Serato data of the source onto the destination,
+/// Copies the tags, embedded pictures, Serato data, and descriptive AIFF chunks of the source onto the destination,
 /// leaving out the Serato overview.
 ///
 /// A readable source without metadata is not an error, because some inputs have none that lofty can read.
@@ -85,10 +105,7 @@ pub enum MetadataError {
 pub fn copy_metadata(source: &Path, destination: &Path) -> Result<(), MetadataError> {
     let _span = tracing::info_span!("copy_metadata", source = %source.display(), destination = %destination.display())
         .entered();
-    File::open(source).map_err(|error| MetadataError::OpenSource {
-        source_path: source.to_path_buf(),
-        source: error,
-    })?;
+    copy_aiff_chunks(source, destination)?;
     let Some(mut tag) = read_source_tag(source)? else {
         return Ok(());
     };
@@ -101,6 +118,34 @@ pub fn copy_metadata(source: &Path, destination: &Path) -> Result<(), MetadataEr
         .map_err(|source| MetadataError::Write {
             destination: destination.to_path_buf(),
             source,
+        })
+}
+
+/// Copies the descriptive chunks of an AIFF source onto the destination, before a tag is written after them.
+///
+/// # Errors
+///
+/// Returns an error when the source cannot be opened or read, or when its chunks cannot be written.
+fn copy_aiff_chunks(source: &Path, destination: &Path) -> Result<(), MetadataError> {
+    let mut file = File::open(source).map_err(|error| MetadataError::OpenSource {
+        source_path: source.to_path_buf(),
+        source: error,
+    })?;
+    let chunks = read_descriptive_chunks(&mut file).map_err(|error| MetadataError::ReadChunks {
+        source_path: source.to_path_buf(),
+        source: error,
+    })?;
+    if chunks.is_empty() {
+        return Ok(());
+    }
+    File::options()
+        .read(true)
+        .write(true)
+        .open(destination)
+        .and_then(|mut output| append_chunks(&mut output, &chunks))
+        .map_err(|error| MetadataError::WriteChunks {
+            destination: destination.to_path_buf(),
+            source: error,
         })
 }
 
@@ -137,6 +182,10 @@ fn read_source_tag(source: &Path) -> Result<Option<Id3v2Tag>, MetadataError> {
     let Some(generic) = tagged.primary_tag().or_else(|| tagged.first_tag()) else {
         return Ok(None);
     };
+    // The text chunks of an AIFF file are copied as chunks.
+    if generic.tag_type() == TagType::AiffText {
+        return Ok(None);
+    }
     let mut generic = generic.clone();
     if generic.tag_type() == TagType::Mp4Ilst {
         add_mp4_details(source, &mut generic);
