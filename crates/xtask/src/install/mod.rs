@@ -1,5 +1,6 @@
 //! Installs the local builds of the applications and plugins for this user.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -481,35 +482,24 @@ impl Installer<'_> {
         Ok(())
     }
 
-    /// Installs single files into a system folder in one elevated PowerShell.
+    /// Installs files and bundles into their system folders in one elevated PowerShell.
     fn publish_elevated(&self, items: &[Item]) -> Result<()> {
-        let folder = items
-            .first()
-            .and_then(|item| item.destination.parent())
-            .context("There is something to install")?;
-        self.session
-            .note(&format!("{} needs administrator rights", folder.display()))?;
-        let log = tempfile::NamedTempFile::new()?;
-        let plugins: Vec<String> = items
+        let folders: BTreeSet<String> = items
             .iter()
-            .map(|item| {
-                let name = item.destination.file_name().unwrap_or_default().to_string_lossy();
-                let source = literal(&native(&item.source));
-                format!("@{{ Source = {source}; Name = {} }}", literal(&name))
-            })
+            .filter_map(|item| item.destination.parent())
+            .map(|folder| folder.display().to_string())
             .collect();
-        let script = format!(
-            "$directory = {}\n$log = {}\n$plugins = @({})\n{ELEVATED}",
-            literal(&native(folder)),
-            literal(&native(log.path())),
-            plugins.join(", ")
-        );
-        let command = self.powershell(ELEVATE).env("ELEVATED_SCRIPT", script);
+        let folders = folders.into_iter().collect::<Vec<_>>().join(" and ");
+        self.session
+            .note(&format!("Installing into {folders} needs administrator rights"))?;
+        let log = tempfile::NamedTempFile::new()?;
+        let command = self
+            .powershell(ELEVATE)
+            .env("ELEVATED_SCRIPT", elevated_script(items, log.path()));
         self.run(&command).map_err(|error| {
             let reasons = std::fs::read_to_string(log.path()).unwrap_or_default();
             error.context(format!(
-                "The installation into {} failed or was cancelled. Close every host that uses the plugins. {}",
-                folder.display(),
+                "The installation into {folders} failed or was cancelled. Close every host that uses the plugins. {}",
                 reasons.trim_start_matches('\u{feff}').trim()
             ))
         })
@@ -624,6 +614,22 @@ fn cargo_binaries() -> Result<PathBuf> {
     Ok(root.join("bin"))
 }
 
+/// Returns the script that the elevated PowerShell runs. It writes its errors to the log.
+fn elevated_script(items: &[Item], log: &Path) -> String {
+    let plugins: Vec<String> = items
+        .iter()
+        .map(|item| {
+            let [source, destination] = [&item.source, &item.destination].map(|path| literal(&native(path)));
+            format!("@{{ Source = {source}; Destination = {destination} }}")
+        })
+        .collect();
+    format!(
+        "$log = {}\n$plugins = @({})\n{ELEVATED}",
+        literal(&native(log)),
+        plugins.join(", ")
+    )
+}
+
 /// Returns a path with the separators of Windows.
 fn native(path: &Path) -> String {
     slashed(path).replace('/', "\\")
@@ -641,6 +647,112 @@ fn is_permission_error(error: &anyhow::Error) -> bool {
             .downcast_ref::<std::io::Error>()
             .is_some_and(|cause| cause.kind() == std::io::ErrorKind::PermissionDenied)
     })
+}
+
+/// Runs the elevated script as this user, because only its launcher adds the rights, and only in temporary folders.
+#[cfg(all(test, windows))]
+mod test_elevated_copy {
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+
+    use super::{Item, elevated_script};
+
+    /// Writes a file and the directories above it.
+    fn write(path: &Path, content: &str) {
+        std::fs::create_dir_all(path.parent().expect("a file has a directory")).expect("the directory is created");
+        std::fs::write(path, content).expect("the file is written");
+    }
+
+    /// Returns every file below a directory with its content.
+    fn files(directory: &Path) -> Vec<(PathBuf, String)> {
+        let mut found = Vec::new();
+        let mut pending = vec![directory.to_path_buf()];
+        while let Some(next) = pending.pop() {
+            for entry in std::fs::read_dir(next).expect("the directory is readable") {
+                let path = entry.expect("the entry is readable").path();
+                if path.is_dir() {
+                    pending.push(path);
+                } else {
+                    let content = std::fs::read_to_string(&path).expect("the file is readable");
+                    let name = path.strip_prefix(directory).expect("a path below the directory");
+                    found.push((name.to_path_buf(), content));
+                }
+            }
+        }
+        found.sort_unstable();
+        found
+    }
+
+    /// Builds a VST3 bundle and a CLAP of the new version, and installs the previous version of the bundle.
+    fn items(root: &Path) -> [Item; 2] {
+        let source = root.join("it's built");
+        let installed = root.join("Common Files");
+        write(&source.join("a.vst3/Contents/x86_64-win/a.vst3"), "new");
+        write(&source.join("a.vst3/Contents/Resources/moduleinfo.json"), "{}");
+        write(&source.join("a.clap"), "clap");
+        write(&installed.join("VST3/a.vst3/Contents/x86_64-win/a.vst3"), "old");
+        write(&installed.join("VST3/a.vst3/Contents/only-old"), "");
+        write(&installed.join("VST3/other.vst3"), "other");
+        [("a.vst3", "VST3"), ("a.clap", "CLAP")].map(|(name, folder)| Item {
+            source: source.join(name),
+            destination: installed.join(folder).join(name),
+        })
+    }
+
+    /// Runs the script, and returns whether it succeeded and what it logged.
+    fn run(root: &Path, items: &[Item]) -> (bool, String) {
+        let log = root.join("log.txt");
+        let status = Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+            ])
+            .arg(elevated_script(items, &log))
+            .status()
+            .expect("PowerShell starts");
+        (status.success(), std::fs::read_to_string(log).unwrap_or_default())
+    }
+
+    #[test]
+    fn bundles_and_files_go_to_their_own_folders() {
+        let root = tempfile::tempdir().expect("a temporary directory");
+        let items = items(root.path());
+        assert_eq!(run(root.path(), &items), (true, String::new()));
+        let expected = [
+            ("CLAP/a.clap", "clap"),
+            ("VST3/a.vst3/Contents/Resources/moduleinfo.json", "{}"),
+            ("VST3/a.vst3/Contents/x86_64-win/a.vst3", "new"),
+            ("VST3/other.vst3", "other"),
+        ];
+        assert_eq!(
+            files(&root.path().join("Common Files")),
+            expected.map(|(name, content)| (PathBuf::from(name), content.to_owned()))
+        );
+    }
+
+    #[test]
+    fn a_failed_item_keeps_its_previous_version_and_is_reported() {
+        let root = tempfile::tempdir().expect("a temporary directory");
+        let items = items(root.path());
+        std::fs::remove_dir_all(&items[0].source).expect("the bundle is deleted");
+        let (succeeded, log) = run(root.path(), &items);
+        assert!(!succeeded);
+        assert!(log.contains("a.vst3: "), "{log}");
+        assert!(!log.contains("a.clap: "), "{log}");
+        let expected = [
+            ("CLAP/a.clap", "clap"),
+            ("VST3/a.vst3/Contents/only-old", ""),
+            ("VST3/a.vst3/Contents/x86_64-win/a.vst3", "old"),
+            ("VST3/other.vst3", "other"),
+        ];
+        assert_eq!(
+            files(&root.path().join("Common Files")),
+            expected.map(|(name, content)| (PathBuf::from(name), content.to_owned()))
+        );
+    }
 }
 
 #[cfg(test)]

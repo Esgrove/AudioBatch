@@ -1,9 +1,16 @@
-# Installs plugin files into a system folder. The caller defines $directory, $log, and $plugins with Source and Name.
+# Installs plugin files and bundles into system folders.
+# The caller defines $log, and $plugins with the Source and the Destination of each plugin.
 # Each plugin is a transaction of its own, which keeps the previous version when its rollback fails.
 # The elevated window closes on its own, so the errors go to the log file.
 $ErrorActionPreference = 'Stop'
 $failures = @()
-[IO.Directory]::CreateDirectory($directory) | Out-Null
+# Returns the hash of a file, or the relative path and the hash of every file in a bundle.
+function Get-Fingerprint([string] $path) {
+    if (![IO.Directory]::Exists($path)) { return (Get-FileHash -LiteralPath $path).Hash }
+    $files = [IO.Directory]::GetFiles($path, '*', [IO.SearchOption]::AllDirectories)
+    $lines = $files | ForEach-Object { $_.Substring($path.Length) + ' ' + (Get-FileHash -LiteralPath $_).Hash }
+    return ($lines | Sort-Object) -join [Environment]::NewLine
+}
 foreach ($plugin in $plugins) {
     $transaction = $null
     $backup = $null
@@ -11,24 +18,26 @@ foreach ($plugin in $plugins) {
     $keepBackup = $false
     $committed = $false
     $publishing = $false
-    $destination = Join-Path $directory $plugin.Name
+    $destination = $plugin.Destination
+    $directory = [IO.Path]::GetDirectoryName($destination)
+    $name = [IO.Path]::GetFileName($destination)
     try {
         $transaction = Join-Path $directory ('.install.' + [guid]::NewGuid().ToString('N'))
         [IO.Directory]::CreateDirectory($transaction) | Out-Null
-        $staged = Join-Path $transaction $plugin.Name
+        $staged = Join-Path $transaction $name
         $backup = Join-Path $transaction 'previous'
-        [IO.File]::Copy($plugin.Source, $staged)
-        $expected = (Get-FileHash -LiteralPath $plugin.Source).Hash
-        if ((Get-FileHash -LiteralPath $staged).Hash -ne $expected) { throw 'Staged copy verification failed' }
+        Copy-Item -LiteralPath $plugin.Source -Destination $staged -Recurse
+        $expected = Get-Fingerprint $plugin.Source
+        if ((Get-Fingerprint $staged) -ne $expected) { throw 'Staged copy verification failed' }
         if (Test-Path -LiteralPath $destination) {
             Move-Item -LiteralPath $destination -Destination $backup
         }
         $publishing = $true
         Move-Item -LiteralPath $staged -Destination $destination
-        if ((Get-FileHash -LiteralPath $destination).Hash -ne $expected) { throw 'Published copy verification failed' }
+        if ((Get-Fingerprint $destination) -ne $expected) { throw 'Published copy verification failed' }
         $committed = $true
     } catch {
-        $failure = $plugin.Name + ': ' + $_.Exception.Message
+        $failure = $name + ': ' + $_.Exception.Message
         if (!$committed -and $backup -and (Test-Path -LiteralPath $backup)) {
             try {
                 if (Test-Path -LiteralPath $destination) {
