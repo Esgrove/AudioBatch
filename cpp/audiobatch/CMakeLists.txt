@@ -996,6 +996,7 @@ if(BUILD_TESTING)
             "tests/AnalysisTests.cpp"
             "tests/MeasurementTests.cpp"
             "tests/ArtworkTests.cpp"
+            "tests/AudioReaderTests.cpp"
             "tests/BackgroundWorkTests.cpp"
             "tests/CacheTests.cpp"
             "tests/CliTests.cpp"

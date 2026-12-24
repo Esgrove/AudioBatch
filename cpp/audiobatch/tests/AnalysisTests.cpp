@@ -156,6 +156,33 @@ constexpr std::array TONE_FIXTURES {
         .lossy = true,
         .lengthInSamples = NO_XING_FIXTURE_LENGTH,
     },
+    // Below 32 kHz, a frame holds 576 samples.
+    // The LAME tags of these files state more than one second,
+    // and without a tag the length is every frame without the decoder delay.
+    ToneFixture {
+        .fileName = "sine_stereo_22050_64k.mp3",
+        .channels = 2,
+        .sampleRate = 22'050,
+        .bitsPerSample = 16,
+        .lossy = true,
+        .lengthInSamples = (41 * 576) - 47 - 990,
+    },
+    ToneFixture {
+        .fileName = "sine_stereo_22050_64k_no_xing.mp3",
+        .channels = 2,
+        .sampleRate = 22'050,
+        .bitsPerSample = 16,
+        .lossy = true,
+        .lengthInSamples = (41 * 576) - 529,
+    },
+    ToneFixture {
+        .fileName = "sine_mono_11025_32k.mp3",
+        .channels = 1,
+        .sampleRate = 11'025,
+        .bitsPerSample = 16,
+        .lossy = true,
+        .lengthInSamples = (22 * 576) - 47 - 1071,
+    },
 #if JUCE_MAC
     // Only Core Audio decodes AAC, and it removes the priming and padding that the MP4 edit list records.
     ToneFixture {

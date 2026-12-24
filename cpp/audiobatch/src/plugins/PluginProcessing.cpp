@@ -235,7 +235,7 @@ std::expected<RenderSummary, juce::String> renderThroughChain(
     juce::AudioBuffer<float> buffer(preparation.processChannelCount, plugin_processing::PROCESSING_BLOCK_SIZE);
     juce::AudioBuffer<float> readBuffer(numChannels, plugin_processing::PROCESSING_BLOCK_SIZE);
     juce::MidiBuffer midi;
-    DecodeFailureTracker failureTracker(reader.lengthInSamples);
+    DecodeFailureTracker failureTracker(reader);
 
     const auto totalSamples = reader.lengthInSamples + latencySamples + preparation.tailSamples;
 

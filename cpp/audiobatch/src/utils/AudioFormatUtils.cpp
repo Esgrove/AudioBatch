@@ -24,6 +24,8 @@ namespace audiobatch::utils
 namespace
 {
 constexpr int MPEG_LAYER_III {3};
+/// Name that JUCE's AIFF reader reports.
+constexpr auto* AIFF_FORMAT_NAME {"AIFF file"};
 /// Samples of layer III synthesis delay that both JUCE's MP3 reader and Core Audio leave out at the start of a file.
 constexpr juce::int64 MP3_DECODER_DELAY_SAMPLES {529};
 }  // namespace
@@ -120,14 +122,24 @@ OptionalRef<juce::AudioFormat> findAiffFormat(const juce::AudioFormatManager& fo
     return std::nullopt;
 }
 
-/// Opens an audio reader and corrects the estimated length of MPEG-1 Layer III files without a VBR header.
+/// Opens an audio reader and corrects the estimated length of Layer III files without a VBR header.
 /// JUCE estimates their frame count using one frame's byte size, which ignores varying frame padding and trailing tags.
 /// Counting complete, contiguous frames avoids decoding past the audio during small-block plugin processing.
 /// The decoder leaves out its synthesis delay at the start, so that many fewer samples than the frames hold are read.
 /// Files with a frame-count header retain the decoder's length, as do damaged or unsupported MPEG streams.
+/// An incomplete last frame does not decode, so a file that was cut short ends before it.
+///
+/// An AIFF file that ends inside its audio is refused, because its reader finds no audio in it.
+/// Without a refusal it would pass as an empty file.
 std::unique_ptr<juce::AudioFormatReader> createAudioReader(const juce::File& file)
 {
     std::unique_ptr<juce::AudioFormatReader> reader(threadLocalFormatManager().createReaderFor(file));
+
+    if (reader != nullptr && reader->lengthInSamples == 0 && reader->damage.statedLengthInSamples > 0
+        && reader->getFormatName() == AIFF_FORMAT_NAME)
+    {
+        return nullptr;
+    }
 
     if (reader == nullptr || !isMp3File(file)) {
         return reader;
@@ -138,7 +150,7 @@ std::unique_ptr<juce::AudioFormatReader> createAudioReader(const juce::File& fil
     const auto* properties = mpegFile.audioProperties();
 
     if (!mpegFile.isValid() || properties == nullptr || properties->xingHeader() != nullptr
-        || properties->version() != TagLib::MPEG::Header::Version1 || properties->layer() != MPEG_LAYER_III)
+        || properties->layer() != MPEG_LAYER_III)
     {
         return reader;
     }
@@ -155,11 +167,14 @@ std::unique_ptr<juce::AudioFormatReader> createAudioReader(const juce::File& fil
     for (auto position = firstFrame; position <= lastFrame;) {
         const TagLib::MPEG::Header header(&mpegFile, position, false);
 
-        if (!header.isValid() || header.version() != TagLib::MPEG::Header::Version1 || header.layer() != MPEG_LAYER_III
-            || header.sampleRate() != properties->sampleRate() || header.frameLength() <= 0
-            || position + header.frameLength() > mpegFile.length())
+        if (!header.isValid() || header.version() != properties->version() || header.layer() != MPEG_LAYER_III
+            || header.sampleRate() != properties->sampleRate() || header.frameLength() <= 0)
         {
             return reader;
+        }
+
+        if (position + header.frameLength() > mpegFile.length()) {
+            break;
         }
 
         sampleCount += header.samplesPerFrame();

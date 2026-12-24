@@ -18,11 +18,16 @@ namespace audiobatch
 /// A failed block keeps the samples a floating point decoder produced before the error and is silent otherwise,
 /// as utils::readFloatSamples describes.
 /// Several failures in a row mean the rest of the file cannot be decoded, and the pass must stop with an error.
+/// The notice also covers the damage that the reader itself worked around:
+/// sections it replaced with silence, and a file that ends well short of its stated length.
 class DecodeFailureTracker
 {
 public:
-    /// Creates a tracker for a stream with the given length in samples.
-    explicit DecodeFailureTracker(const juce::int64 streamLength) noexcept : totalSamples(streamLength) {}
+    /// Creates a tracker for one pass over the whole stream of the reader, which must outlive the tracker.
+    explicit DecodeFailureTracker(const juce::AudioFormatReader& audioReader) noexcept :
+        reader(audioReader),
+        totalSamples(audioReader.lengthInSamples)
+    {}
 
     /// Returns the user-facing error after recordBlock returned false.
     [[nodiscard]] juce::String getErrorMessage() const
@@ -31,16 +36,25 @@ public:
     }
 
     /// Returns a user-facing notice about the tolerated failures of a completed pass,
-    /// or an empty string when every block before the final one decoded.
-    /// A pass that writes output reports it, because the failed blocks may hold a short dropout.
+    /// or an empty string when everything before the final block decoded and the audio is as long as the file states.
+    /// A pass that writes output reports it, because the output may hold a short dropout or end early.
     [[nodiscard]] juce::String getNotice() const
     {
-        if (failedBlocks == 0) {
-            return {};
+        juce::StringArray notices;
+
+        if (const auto failures = failedBlocks + reader.damage.numSilencedSections; failures > 0) {
+            const auto silenced = reader.damage.firstSilencedSample;
+            const auto first = failedBlockPosition < 0 || (silenced >= 0 && silenced < failedBlockPosition)
+                ? silenced
+                : failedBlockPosition;
+            notices.add(utils::format("{} audio section(s) failed to decode, first at sample {}", failures, first));
         }
-        return utils::format(
-            "{} audio block(s) failed to decode, first at sample {}", failedBlocks, failedBlockPosition
-        );
+
+        if (const auto stated = reader.damage.statedLengthInSamples; totalSamples + truncationTolerance() < stated) {
+            notices.add(utils::format("The audio ended at sample {} of the {} the file states", totalSamples, stated));
+        }
+
+        return notices.joinIntoString(". ");
     }
 
     /// Returns the sample position of the first failed block before the final block, or -1 when there was none.
@@ -86,6 +100,17 @@ public:
     static constexpr int MAXIMUM_CONSECUTIVE_FAILURES {3};
 
 private:
+    /// Missing audio up to a tenth of a second is not reported, since encoders and tags round the stated length.
+    static constexpr juce::int64 TRUNCATION_TOLERANCE_DIVISOR {10};
+
+    /// Returns the number of samples that may be missing from the end of the audio without a notice.
+    [[nodiscard]] juce::int64 truncationTolerance() const noexcept
+    {
+        return static_cast<juce::int64>(reader.sampleRate) / TRUNCATION_TOLERANCE_DIVISOR;
+    }
+
+    /// Reader of this pass, which records the damage that it worked around.
+    const juce::AudioFormatReader& reader;
     /// Position of the first failed block before the final block, or -1 when there was none.
     juce::int64 failedBlockPosition {-1};
     /// Position of the block at which decoding gave up, or -1 while it goes on.

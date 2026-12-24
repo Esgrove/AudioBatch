@@ -18,6 +18,8 @@ std::unique_ptr<juce::UnitTest> createAnalysisPreviewTests();
 std::unique_ptr<juce::UnitTest> createAnalysisTests();
 /// Creates the suite that checks artwork extraction, bounded thumbnail decoding, and stale artwork rejection.
 std::unique_ptr<juce::UnitTest> createArtworkTests();
+/// Creates the suite that checks the length, position, and notices of damaged and unusual audio files.
+std::unique_ptr<juce::UnitTest> createAudioReaderTests();
 /// Creates the suite that checks the blocked reasons and progress of the background work of the main view.
 std::unique_ptr<juce::UnitTest> createBackgroundWorkTests();
 /// Creates the suite that checks cache storage and invalidation against a temporary database.

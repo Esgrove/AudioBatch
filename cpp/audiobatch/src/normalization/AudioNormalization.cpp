@@ -214,7 +214,7 @@ std::expected<NormalizedRender, juce::String> renderNormalizedAudio(
         return std::unexpected(initialized.error());
     }
 
-    DecodeFailureTracker failureTracker(reader.lengthInSamples);
+    DecodeFailureTracker failureTracker(reader);
 
     for (juce::int64 samplePosition = 0; samplePosition < reader.lengthInSamples;
          samplePosition += NORMALIZATION_BLOCK_SIZE)

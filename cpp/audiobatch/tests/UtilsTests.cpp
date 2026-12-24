@@ -689,7 +689,9 @@ void UtilsTests::runTest()
     {
         constexpr int blockSize = 1024;
         const auto blockStart = [](const juce::int64 block) { return block * blockSize; };
-        DecodeFailureTracker tracker(blockStart(10));
+        FailingFixedPointReader reader;
+        reader.lengthInSamples = blockStart(10);
+        DecodeFailureTracker tracker(reader);
         expect(tracker.recordBlock(true, 0, blockSize));
         expectEquals(tracker.getNotice(), juce::String());
 
@@ -698,7 +700,7 @@ void UtilsTests::runTest()
         // A failed final block is expected for MP3 files and is not reported.
         expect(tracker.recordBlock(false, blockStart(9), blockSize));
         expectEquals(tracker.getFailedBlockCount(), 1);
-        expectEquals(tracker.getNotice(), juce::String("1 audio block(s) failed to decode, first at sample 1024"));
+        expectEquals(tracker.getNotice(), juce::String("1 audio section(s) failed to decode, first at sample 1024"));
 
         for (int block = 3; block < 3 + DecodeFailureTracker::MAXIMUM_CONSECUTIVE_FAILURES - 1; ++block) {
             expect(tracker.recordBlock(false, blockStart(block), blockSize));
@@ -706,6 +708,30 @@ void UtilsTests::runTest()
 
         expect(!tracker.recordBlock(false, blockStart(5), blockSize));
         expect(tracker.getErrorMessage().contains("5120"), tracker.getErrorMessage());
+    }
+
+    beginTest("The notice covers the damage that the reader worked around");
+    {
+        FailingFixedPointReader reader;
+        DecodeFailureTracker tracker(reader);
+        // Up to a tenth of a second may be missing without a notice.
+        reader.damage.statedLengthInSamples = 44'100 + 4410;
+        expectEquals(tracker.getNotice(), juce::String());
+        ++reader.damage.statedLengthInSamples;
+        expectEquals(tracker.getNotice(), juce::String("The audio ended at sample 44100 of the 48511 the file states"));
+
+        expect(tracker.recordBlock(false, 2048, 1024));
+        reader.damage.numSilencedSections = 2;
+        reader.damage.firstSilencedSample = 1000;
+        expectEquals(
+            tracker.getNotice(),
+            juce::String(
+                "3 audio section(s) failed to decode, first at sample 1000. "
+                "The audio ended at sample 44100 of the 48511 the file states"
+            )
+        );
+        reader.damage.firstSilencedSample = 3000;
+        expect(tracker.getNotice().contains("first at sample 2048"), tracker.getNotice());
     }
 
     runMessageLoopTest();

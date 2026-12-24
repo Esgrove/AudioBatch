@@ -171,8 +171,7 @@ std::expected<void, MeasurementFailure> measureDecodedAudio(
     // One block per short-term loudness update, which is also one overload bucket before merging.
     const auto analysisBlockSize = overloadBlockSize(reader.sampleRate);
     juce::AudioBuffer<float> readBuffer(channelCount, analysisBlockSize);
-    DecodeFailureTracker failureTracker(reader.lengthInSamples);
-    bool reportedPartialDecode = false;
+    DecodeFailureTracker failureTracker(reader);
     const auto linearGain = gain ? std::optional(previewLinearGain(*gain)) : std::nullopt;
 
     for (std::int64_t samplePosition = 0; samplePosition < reader.lengthInSamples; samplePosition += analysisBlockSize)
@@ -198,16 +197,6 @@ std::expected<void, MeasurementFailure> measureDecodedAudio(
                     .message = failureTracker.getErrorMessage(),
                 }
             );
-        }
-
-        if (failureTracker.getFailedBlockCount() > 0 && !reportedPartialDecode) {
-            utils::logWarn(
-                "Audio decode failed at sample {} / {} for {}, continuing analysis with decoded audio",
-                failureTracker.getFirstFailurePosition(),
-                reader.lengthInSamples,
-                fullPath.quoted()
-            );
-            reportedPartialDecode = true;
         }
 
         if (!applyPreviewGain(readBuffer, framesThisBlock, linearGain)) {
@@ -236,6 +225,10 @@ std::expected<void, MeasurementFailure> measureDecodedAudio(
         }
 
         utils::reportProgress(onProgress, utils::progressFraction(decodedFrames, reader.lengthInSamples));
+    }
+
+    if (const auto notice = failureTracker.getNotice(); notice.isNotEmpty()) {
+        utils::logWarn("Analyzed the audio that could be decoded from {}: {}", fullPath.quoted(), notice);
     }
 
     return {};

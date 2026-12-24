@@ -334,6 +334,9 @@ sequenceDiagram
 - `measureDecodedAudio` reads blocks of a tenth of a second, which keeps the short-term loudness history at 10 Hz.
   `DecodeFailureTracker` tolerates a failed final block and isolated failed blocks,
   and fails the file after three failed blocks in a row.
+  Its notice also covers the `Damage` that the JUCE readers work around,
+  such as FLAC frames replaced with silence, or a file that ends before the length it states.
+  `reader.lengthInSamples` is always the length that is present.
 - Each block also sets per-channel source overload flags in `OverloadHistoryBuilder`:
   a sample over for a decoded sample whose magnitude exceeds 1.0,
   and a true peak over when `ebur128_prev_true_peak` reports more than 1.0 for that block's meter call.

@@ -130,7 +130,7 @@ PreviewAudioArtifacts buildPreviewAudioArtifacts(
         return {};
     }
     juce::AudioBuffer<float> buffer(channels, DECODE_BLOCK_SIZE);
-    DecodeFailureTracker failures(reader.lengthInSamples);
+    DecodeFailureTracker failures(reader);
     for (juce::int64 position = 0; position < reader.lengthInSamples; position += DECODE_BLOCK_SIZE) {
         if (utils::isCancellationRequested(isCancelled)) {
             return {};
