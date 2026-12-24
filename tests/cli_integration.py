@@ -731,13 +731,14 @@ class CliIntegration(unittest.TestCase):
         records = json.loads(result.stdout)
         assert [record["name"] for record in records] == sorted([first.name, second.name], key=str.casefold)
         assert {record["path"] for record in records} == {str(first), str(second)}
-        # Hidden folders are skipped with everything below them, and every spelling of the WAV extension is found.
+        # Hidden folders are skipped with everything below them, and the rarer WAV and AIFF extensions are found.
         self.copy_fixture(destination=".hidden/C hidden.wav")
         self.copy_fixture(destination="nested/.trash/deeper/D hidden.wav")
         third = self.copy_fixture(destination="nested/E long extension.wave")
+        fourth = self.copy_fixture("sine_stereo_44100_16.aif", "nested/F compressed type.aifc")
         result = self.invoke("--recurse", "--sort", "path", "--output", "json", ".")
         paths = [record["path"] for record in json.loads(result.stdout)]
-        assert paths == [str(first), str(second), str(third)]
+        assert paths == [str(first), str(second), str(third), str(fourth)]
         # A hidden folder that is named explicitly is read like any other.
         assert [record["name"] for record in self.analyze(".hidden")] == ["C hidden.wav"]
 
