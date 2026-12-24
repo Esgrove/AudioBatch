@@ -1,5 +1,6 @@
 //! Assembles the macOS installer packages, which let the user choose the parts to install.
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, ensure};
@@ -364,8 +365,6 @@ fn create_directory(session: &Session<'_>, directory: Option<&Path>) -> Result<(
 
 /// Returns the definition of an installer with its choices and the check of the macOS version.
 fn distribution_xml(title: &str, version: &str, choices: &[Choice], logo: bool, scripts: bool) -> String {
-    use std::fmt::Write as _;
-
     let minimum = apple::MINIMUM_VERSION;
     let mut xml = format!(
         r#"<?xml version="1.0" encoding="utf-8"?>
