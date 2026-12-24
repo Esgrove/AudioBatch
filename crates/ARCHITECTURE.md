@@ -877,6 +877,10 @@ The Rust version differs from it on purpose in these points:
 - It decodes audio with Symphonia rather than JUCE, except for AAC-LC MP4 on macOS, which uses Core Audio.
   Lossy PCM can differ, so parity checks use a separate -72 dBFS sample-difference tolerance for lossy sources,
   not the exact peak-mode or one-step loudness-mode contract for lossless sources.
+- Symphonia and the JUCE readers accept different rare variants of WAV and AIFF.
+  Only Symphonia opens 64-bit float WAV, 20-bit AIFF, and the AIFC types `in24`, `in32`, and `fl64`.
+  It rejects RF64, AIFC with 24-bit `sowt` audio, and WAV files with a format chunk of 20 bytes,
+  a `fact` chunk of 8 bytes, or a RIFF size that ends before the audio, which the JUCE readers open.
 - The GUI is built on gpui-kit, and plugin-provided editors open in shared native windows from `plugin-host-core`.
 - The CLI generates its shell completions with clap, which adds elvish.
 

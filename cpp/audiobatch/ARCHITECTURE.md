@@ -643,7 +643,11 @@ where the two are compared, and the root README lists the user facing difference
 The deliberate differences are these:
 
 - Only the C++ version hosts Audio Unit plugins.
-  The Rust version hosts VST3 only, through its own `vst3-host` crate.
+  The Rust version hosts VST3 and CLAP plugins through its own host crates.
+- The JUCE readers and Symphonia accept different rare variants of WAV and AIFF.
+  Only the JUCE readers open RF64, AIFC with 24-bit `sowt` audio, and WAV files with a format chunk of 20 bytes,
+  a `fact` chunk of 8 bytes, or a RIFF size that ends before the audio.
+  They reject 64-bit float WAV, 20-bit AIFF, and the AIFC types `in24`, `in32`, and `fl64`, which Symphonia opens.
 - Both GUIs have a results context menu, but only C++ includes the Normalization Format Support dialog.
   The C++ File menu has Add Files and folder choosers, and drops and launch arguments accept individual files too.
 - Both versions share measurements and compatible Serato outcomes in the main AudioBatch analysis database.
