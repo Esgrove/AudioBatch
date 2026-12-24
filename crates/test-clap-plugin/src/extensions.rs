@@ -25,13 +25,14 @@ use clack_plugin::utils::Cookie;
 
 use crate::{
     GAIN_PARAMETER, LATENCY_MAXIMUM, LATENCY_PARAMETER, MONO_CONFIG, MainThread, PARAMETER_MAXIMUM,
-    PROCESS_FAILURE_PARAMETER, REQUEST_PARAMETER, SLEEP_PARAMETER, STEREO_CONFIG, WIDTH_PARAMETER,
+    PROCESS_FAILURE_PARAMETER, REQUEST_PARAMETER, SLEEP_PARAMETER, STEREO_CONFIG, TAIL_MAXIMUM, TAIL_PARAMETER,
+    WIDTH_PARAMETER,
 };
 
 /// Versioned fixed-size state magic, followed by three little-endian float32 plain values.
 const STATE_MAGIC: [u8; 8] = *b"ABCLAP01";
 /// Number of user-facing parameters plus diagnostic controls.
-const PARAMETER_COUNT: u32 = 6;
+const PARAMETER_COUNT: u32 = 7;
 
 impl PluginMainThreadParams for MainThread<'_> {
     fn count(&self) -> u32 {
@@ -52,6 +53,7 @@ impl PluginMainThreadParams for MainThread<'_> {
             PROCESS_FAILURE_PARAMETER => f64::from(u8::from(self.state.fail.load(Ordering::Relaxed))),
             SLEEP_PARAMETER => f64::from(u8::from(self.state.sleep.load(Ordering::Relaxed))),
             REQUEST_PARAMETER => 0.0,
+            TAIL_PARAMETER => f64::from(self.state.tail.load(Ordering::Relaxed)),
             _ => return None,
         })
     }
@@ -228,6 +230,7 @@ fn parameter_info(index: u32) -> Option<ParamInfo<'static>> {
         3 => (PROCESS_FAILURE_PARAMETER, b"Process failure".as_slice(), 1.0, 0.0, true),
         4 => (REQUEST_PARAMETER, b"Host requests".as_slice(), 7.0, 0.0, true),
         5 => (SLEEP_PARAMETER, b"Sleep status".as_slice(), 1.0, 0.0, true),
+        6 => (TAIL_PARAMETER, b"Tail".as_slice(), f64::from(TAIL_MAXIMUM), 0.0, true),
         _ => return None,
     };
     let mut flags = ParamInfoFlags::IS_AUTOMATABLE | ParamInfoFlags::REQUIRES_PROCESS;

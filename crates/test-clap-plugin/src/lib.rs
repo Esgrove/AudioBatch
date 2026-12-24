@@ -3,10 +3,10 @@
 //! Parameter events and state contain **plain** values, not normalized knob positions.
 //! Gain and width span 0 through 2 with a default of 1, latency spans 0 through 1024 samples.
 //! Latency is latched at activation, changes while active request a restart.
-//! The fixed delay has no additional effect tail.
+//! The fixed delay has no additional effect tail, unless a diagnostic parameter reports one.
 //! Mono and stereo configurations have one matching main input and output, stereo is the default.
 //! Processing and parameter flushes allocate nothing, acquire no locks, and never wait.
-//! Diagnostic failure, request, and sleep controls are transient and are not saved in the effect state.
+//! Diagnostic failure, request, sleep, and tail controls are transient and are not saved in the effect state.
 
 mod bundle;
 mod extensions;
@@ -15,7 +15,7 @@ mod processor;
 use std::cell::Cell;
 use std::ffi::CStr;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 
 use clack_extensions::audio_ports::PluginAudioPorts;
 use clack_extensions::audio_ports_config::{PluginAudioPortsConfig, PluginAudioPortsConfigInfo};
@@ -48,6 +48,9 @@ pub const PROCESS_FAILURE_PARAMETER: ClapId = ClapId::new(9001);
 pub const REQUEST_PARAMETER: ClapId = ClapId::new(9002);
 /// Nonzero returns the CLAP sleep status after producing the current block, without blocking.
 pub const SLEEP_PARAMETER: ClapId = ClapId::new(9003);
+/// Reported tail in samples, from 0 through 48000, default 0, without any audio behind it.
+/// A change during processing is announced to the host from the audio thread.
+pub const TAIL_PARAMETER: ClapId = ClapId::new(9004);
 /// Configuration id for one mono input and output.
 pub const MONO_CONFIG: ClapId = ClapId::new(1);
 /// Configuration id for one stereo input and output, selected by default.
@@ -56,6 +59,10 @@ pub const STEREO_CONFIG: ClapId = ClapId::new(2);
 pub const PARAMETER_MAXIMUM: f64 = 2.0;
 /// Maximum delay in samples.
 pub const LATENCY_MAXIMUM: u32 = 1024;
+/// Maximum reported tail in samples.
+pub const TAIL_MAXIMUM: u32 = 48_000;
+/// Activations of every instance in this process, which only in-process instances share with the test.
+static ACTIVATIONS: AtomicUsize = AtomicUsize::new(0);
 /// Entry type accepted directly by `PluginEntry::load_from_clack`.
 pub type TestEntry = SinglePluginEntry<MidSidePlugin>;
 
@@ -85,6 +92,7 @@ pub(crate) struct ParameterState<'a> {
     pub(crate) active: AtomicBool,
     pub(crate) fail: AtomicBool,
     pub(crate) sleep: AtomicBool,
+    pub(crate) tail: AtomicU32,
 }
 
 impl Plugin for MidSidePlugin {
@@ -123,6 +131,7 @@ impl DefaultPluginFactory for MidSidePlugin {
                 active: AtomicBool::new(false),
                 fail: AtomicBool::new(false),
                 sleep: AtomicBool::new(false),
+                tail: AtomicU32::new(0),
             }),
         })
     }
@@ -168,6 +177,10 @@ impl ParameterState<'_> {
             }
             PROCESS_FAILURE_PARAMETER => self.fail.store(value >= 0.5, Ordering::Relaxed),
             SLEEP_PARAMETER => self.sleep.store(value >= 0.5, Ordering::Relaxed),
+            TAIL_PARAMETER => self.tail.store(
+                value.clamp(0.0, f64::from(TAIL_MAXIMUM)).round() as u32,
+                Ordering::Relaxed,
+            ),
             REQUEST_PARAMETER => {
                 let requests = value.clamp(0.0, 7.0) as u32;
                 if requests & 1 != 0 {
@@ -209,6 +222,14 @@ impl ParameterState<'_> {
 /// Returns Clack's entry initialization error if entry creation fails.
 pub fn entry() -> Result<PluginEntry, PluginEntryError> {
     PluginEntry::load_from_clack::<TestEntry>(c"audiobatch-test-clap-plugin.clap")
+}
+
+/// Returns how many times instances in this process have been activated.
+///
+/// Activation happens on the plugin UI thread, so a job there can compare the count before and after its own work.
+#[must_use]
+pub fn activation_count() -> usize {
+    ACTIVATIONS.load(Ordering::Relaxed)
 }
 
 /// Converts a normalized gain or width knob position to a plain CLAP value.

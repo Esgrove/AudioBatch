@@ -494,6 +494,12 @@ impl PluginInstance {
                 max_frames_count: setup.max_block_frames as u32,
             },
         )?;
+        // CLAP lets the latency change only during activation, and the owner reads it once that has succeeded.
+        // Keeping the report would activate the plugin a second time for the same latency.
+        self.core
+            .shared
+            .restart
+            .fetch_and(!RestartFlags::LATENCY, Ordering::AcqRel);
         let _audio = AudioScope::enter();
         match stopped.start_processing() {
             Ok(mut started) => {

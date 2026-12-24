@@ -18,7 +18,8 @@ use audiobatch_plugins::{
     PresetStore, PreviewChain, ProcessingChain, ProcessingOptions, prepare_for_preview, process_file,
 };
 use audiobatch_test_clap_plugin::{
-    GAIN_PARAMETER, LATENCY_PARAMETER, PLUGIN_ID, PROCESS_FAILURE_PARAMETER, WIDTH_PARAMETER,
+    GAIN_PARAMETER, LATENCY_PARAMETER, PLUGIN_ID, PROCESS_FAILURE_PARAMETER, TAIL_PARAMETER, WIDTH_PARAMETER,
+    activation_count,
 };
 use audiobatch_test_plugin::Kind;
 use tempfile::TempDir;
@@ -193,6 +194,24 @@ fn preview(latency: u32) -> PreviewFixture {
         .expect("UI preview setup")
 }
 
+/// Prepares the instance again while it asks for it, as the housekeeping of the preview does, a few times at most.
+fn settle(ui: &UiThread, instance: &mut HostInstance) {
+    const LIMIT: usize = 8;
+    for _ in 0..LIMIT {
+        if instance.take_restart_action().is_none() {
+            break;
+        }
+        prepare_for_preview(ui, instance, SAMPLE_RATE, MAX_BLOCK_FRAMES).expect("prepare again");
+    }
+}
+
+/// Delivers one parameter change through a processed block.
+fn process_edit(ui: &UiThread, instance: &HostInstance, id: u32, value: f64) {
+    instance.set_parameter(ui, id, value).expect("plain value");
+    let mut processor = instance.processor(ui).expect("processor lease");
+    processor.process(MAX_BLOCK_FRAMES).expect("block with the edit");
+}
+
 /// Returns callback ownership before stopping and destroying native resources on the UI thread.
 fn retire(fixture: PreviewFixture) {
     dispatcher()
@@ -209,6 +228,55 @@ fn retire(fixture: PreviewFixture) {
             &|| false,
         )
         .expect("UI retirement");
+}
+
+/// The latency that a plugin reports while it is activated belongs to that activation,
+/// and a tail is read again after every block, so neither needs another one.
+#[test]
+fn a_load_and_a_latency_edit_activate_once_and_a_tail_change_never_does() {
+    dispatcher()
+        .call(
+            |ui| {
+                let instance = in_process_instance(ui);
+                instance
+                    .set_parameter(ui, LATENCY_PARAMETER.get(), f64::from(DELAY_FRAMES))
+                    .expect("plain delay");
+                let state = instance.state(ui).expect("saved latency");
+                drop(instance);
+
+                let mut instance = in_process_instance(ui);
+                assert!(instance.set_state(ui, &state).expect("inactive instance"));
+                let before_load = activation_count();
+                prepare_for_preview(ui, &mut instance, SAMPLE_RATE, MAX_BLOCK_FRAMES).expect("prepare");
+                settle(ui, &mut instance);
+                assert_eq!(instance.latency_samples(ui), DELAY_FRAMES);
+
+                let before_latency = activation_count();
+                process_edit(ui, &instance, LATENCY_PARAMETER.get(), f64::from(2 * DELAY_FRAMES));
+                settle(ui, &mut instance);
+                assert_eq!(instance.latency_samples(ui), 2 * DELAY_FRAMES);
+
+                let before_tail = activation_count();
+                process_edit(ui, &instance, TAIL_PARAMETER.get(), 480.0);
+                settle(ui, &mut instance);
+                assert_eq!(instance.tail_samples(ui), 480);
+
+                let activations = [
+                    before_latency - before_load,
+                    before_tail - before_latency,
+                    activation_count() - before_tail,
+                ];
+                assert_eq!(
+                    activations,
+                    [1, 1, 0],
+                    "after a load, a latency edit, and a tail change"
+                );
+                drop(instance);
+                clap_host::service_main_thread(ui);
+            },
+            &|| false,
+        )
+        .expect("UI activation count");
 }
 
 #[test]

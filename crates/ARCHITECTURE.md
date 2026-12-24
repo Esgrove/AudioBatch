@@ -815,6 +815,8 @@ The instance interface keeps main-thread lifecycle and opaque state separate fro
 Audio port configuration negotiates mono or stereo main buses, and the render extension selects offline processing.
 The host delivers parameter values in CLAP's plain units, not VST3's normalized units.
 Latency and tail reports feed the same chain compensation, bounded tail rendering, and preview pre-roll as VST3.
+A latency reported during activation is read right after it, and the tail again after every processed block,
+so neither report activates the plugin another time.
 Host requests defer restart and main-thread work instead of allocating or blocking in the audio callback.
 
 With the `editor` feature, the CLAP GUI extension embeds a Cocoa or Win32 child in the shared native window.

@@ -106,13 +106,13 @@ pub enum RestartAction {
 impl RestartFlags {
     /// Stop, deactivate, configure and reactivate the instance after retiring its processor.
     pub const RELOAD: u32 = 1;
-    /// Latency changed, requiring compensation to be rebuilt.
+    /// Latency changed outside an activation, requiring compensation to be rebuilt.
     pub const LATENCY: u32 = 2;
     /// Audio ports or their configurations changed.
     pub const IO: u32 = 4;
     /// Parameter metadata changed.
     pub const PARAMETERS: u32 = 8;
-    /// Tail changed on the audio thread.
+    /// Tail changed. The audio thread reads it again after every block, so it needs no lifecycle work.
     pub const TAIL: u32 = 16;
 
     /// Returns the strongest requested lifecycle action.
@@ -136,7 +136,7 @@ impl RestartFlags {
     /// Returns whether preparation and compensation must be rebuilt.
     #[must_use]
     pub const fn needs_rebuild(self) -> bool {
-        self.0 & (Self::RELOAD | Self::LATENCY | Self::IO | Self::TAIL) != 0
+        self.0 & (Self::RELOAD | Self::LATENCY | Self::IO) != 0
     }
 }
 

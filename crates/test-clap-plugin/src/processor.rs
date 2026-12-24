@@ -5,13 +5,15 @@ use std::sync::atomic::Ordering;
 
 use clack_extensions::latency::HostLatency;
 use clack_extensions::params::PluginAudioProcessorParams;
-use clack_extensions::tail::{PluginTailImpl, TailLength};
+use clack_extensions::tail::{HostTail, PluginTailImpl, TailLength};
 use clack_plugin::prelude::*;
 
-use crate::{MainThread, ParameterState, Shared};
+use crate::{ACTIVATIONS, MainThread, ParameterState, Shared};
 
 /// Audio-thread-owned delay memory, allocated only at activation and released at deactivation.
 pub struct AudioProcessor<'a> {
+    host: HostAudioProcessorHandle<'a>,
+    host_tail: Option<HostTail>,
     state: Arc<ParameterState<'a>>,
     channels: usize,
     delay: Box<[[f32; 2]]>,
@@ -36,18 +38,30 @@ impl AudioProcessor<'_> {
         }
         frame
     }
+
+    /// Tells the host about a tail that differs from the one before this block.
+    fn announce_tail(&mut self, previous: u32) {
+        if self.state.tail.load(Ordering::Relaxed) != previous
+            && let Some(extension) = self.host_tail
+        {
+            extension.changed(&mut self.host);
+        }
+    }
 }
 
 impl<'a> PluginAudioProcessor<'a, Shared<'a>, MainThread<'a>> for AudioProcessor<'a> {
     fn activate(
-        _host: HostAudioProcessorHandle<'a>,
+        host: HostAudioProcessorHandle<'a>,
         main_thread: &MainThread<'a>,
         shared: &'a Shared<'a>,
         _audio_config: PluginAudioConfiguration,
     ) -> Result<Self, PluginError> {
+        ACTIVATIONS.fetch_add(1, Ordering::Relaxed);
         let state = Arc::clone(&shared.state);
         let latency = state.latency.load(Ordering::Relaxed);
         let processor = Self {
+            host_tail: host.get_extension::<HostTail>(),
+            host,
             state,
             channels: main_thread.channels.get() as usize,
             delay: vec![[0.0; 2]; latency as usize].into_boxed_slice(),
@@ -64,6 +78,7 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, MainThread<'a>> for AudioProcessor
     }
 
     fn process(&mut self, _process: Process, mut audio: Audio, events: Events) -> Result<ProcessStatus, PluginError> {
+        let previous_tail = self.state.tail.load(Ordering::Relaxed);
         let mut changes = events.input.iter().peekable();
         let Some(mut port) = (&mut audio).into_iter().next() else {
             self.state.flush(events.input);
@@ -113,6 +128,7 @@ impl<'a> PluginAudioProcessor<'a, Shared<'a>, MainThread<'a>> for AudioProcessor
         for event in changes {
             self.state.apply(event);
         }
+        self.announce_tail(previous_tail);
         Ok(if self.state.sleep.load(Ordering::Relaxed) {
             ProcessStatus::Sleep
         } else {
@@ -138,7 +154,7 @@ impl PluginAudioProcessorParams for AudioProcessor<'_> {
 
 impl PluginTailImpl for AudioProcessor<'_> {
     fn get(&self) -> TailLength {
-        TailLength::Finite(0)
+        TailLength::Finite(self.state.tail.load(Ordering::Relaxed))
     }
 }
 
