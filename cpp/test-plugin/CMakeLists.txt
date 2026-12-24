@@ -6,7 +6,7 @@ cmake_minimum_required(VERSION 4.2)
 
 project(
     "AudioBatchTestPlugin"
-    VERSION 2.1.3
+    VERSION 2.2.0
     DESCRIPTION "Mid/side and gain test plugin for the AudioBatch tests"
     LANGUAGES CXX C
 )
