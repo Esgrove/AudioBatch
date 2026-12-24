@@ -358,11 +358,11 @@ void CacheTests::runTest()
         const auto shortFile = longDirectory.copyFixture("sine_mono_44100_16.wav", "short.wav");
         expect(longCache.storeAnalysis(analyzeFile(shortFile)));
         expect(longCache.storeCustomGain(shortFile, Decibels {-2.0f}));
-        const auto moveRow = [&](const juce::File& file) {
+        const auto moveRow = [&](const juce::File& source) {
             expect(executeSql(
                 *this,
                 longDatabase,
-                utils::format("UPDATE file_analysis SET file_path = '{}';", file.getFullPathName()).toRawUTF8()
+                utils::format("UPDATE file_analysis SET file_path = '{}';", source.getFullPathName()).toRawUTF8()
             ));
         };
 
