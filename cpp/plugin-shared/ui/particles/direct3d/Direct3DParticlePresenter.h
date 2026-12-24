@@ -24,10 +24,12 @@ namespace esgrove::plugin_shared
 /// Creates the device of a presenter, or returns a null pointer when there is none to use.
 using ParticleDeviceFactory = std::function<ComPtr<ID3D11Device>()>;
 
-/// Where the plot is in the window, in physical pixels.
+/// Where the plot is in the window, in physical pixels, and what surrounds it there.
 struct ParticlePlacement {
     /// The plot from the top left of the window. Empty while there is nothing to show or no window.
     juce::Rectangle<int> bounds;
+    /// Panel colour of the active theme, which shows outside the rounded corners of the plot.
+    juce::uint32 panel {0};
     /// Physical pixels per logical pixel of the surface.
     float scale {1.0F};
 

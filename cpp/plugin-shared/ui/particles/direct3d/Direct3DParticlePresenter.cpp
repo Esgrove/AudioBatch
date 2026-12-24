@@ -10,6 +10,7 @@
 #include "plugin-shared/ui/particles/ParticleLook.h"
 #include "plugin-shared/ui/particles/ParticlePresenter.h"
 #include "plugin-shared/ui/particles/ParticleQueue.h"
+#include "plugin-shared/ui/Theme.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -46,7 +47,7 @@ bool isSoftwareDevice(const ComPtr<ID3D11Device>& device)
         || (description.Flags & static_cast<UINT>(DXGI_ADAPTER_FLAG_SOFTWARE)) != 0;
 }
 
-/// Returns where the plot of a frame is in the window of the surface.
+/// Returns where the plot of a frame is in the window of the surface, and the panel of the active theme around it.
 ParticlePlacement placementIn(
     juce::ComponentPeer& peer,
     const juce::Component& surface,
@@ -59,6 +60,7 @@ ParticlePlacement placementIn(
         * juce::Desktop::getInstance().getGlobalScaleFactor();
     return {
         .bounds = paintedPixels(peer, surface, plot, platformScale),
+        .panel = activePalette().panel,
         .scale = surfaceScale * platformScale,
     };
 }
@@ -67,7 +69,7 @@ ParticlePlacement placementIn(
 /// Returns whether two placements show the same pixels.
 bool ParticlePlacement::operator==(const ParticlePlacement& other) const noexcept
 {
-    return bounds == other.bounds && juce::exactlyEqual(scale, other.scale);
+    return bounds == other.bounds && panel == other.panel && juce::exactlyEqual(scale, other.scale);
 }
 
 /// Starts the render thread, which creates the device for the first frame.
@@ -100,8 +102,9 @@ bool Direct3DParticlePresenter::showsPicture() const
     return underlay.peer != nullptr && !underlayRefused;
 }
 
-/// Follows the plot, the window, and a replaced swap chain. A moved or resized plot also requests a frame,
-/// because a change of the window's scale is no reason for the editor to request one.
+/// Follows the plot, the window, the theme, and a replaced swap chain.
+/// A moved or resized plot and another theme also request a frame,
+/// because the editor requests none for a picture that stands still.
 /// While drawing fails, it requests a frame at intervals,
 /// because the editors request none while the renderer is unavailable, and a lost device can return.
 void Direct3DParticlePresenter::place(const ParticleFrame& frame)
@@ -109,10 +112,10 @@ void Direct3DParticlePresenter::place(const ParticleFrame& frame)
     auto* peer = surface.getPeer();
     const bool shown = peer != nullptr && frame.mode != ParticleRenderMode::hidden && !frame.plotInSurface.isEmpty();
     const auto newest = shown ? placementIn(*peer, surface, frame.plotInSurface) : ParticlePlacement {};
-    bool moved = false;
+    bool changed = false;
     {
         const std::scoped_lock lock(sharedMutex);
-        moved = newest != placement;
+        changed = newest != placement;
         placement = newest;
     }
     updateUnderlay(shown ? peer : nullptr, newest.bounds);
@@ -126,7 +129,7 @@ void Direct3DParticlePresenter::place(const ParticleFrame& frame)
     if (!failed || retries) {
         lastAttemptMilliseconds = now;
     }
-    if (moved || retries) {
+    if (changed || retries) {
         renderThread.requestFrame();
     }
 }

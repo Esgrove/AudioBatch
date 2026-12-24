@@ -1,7 +1,8 @@
 /// Tests the Direct3D presenter of the particle renderer in real windows, on WARP, the software device of Windows:
-/// drawing and resizing, windows that come and go, hidden plots, lost devices, and its end at any time.
+/// drawing and resizing, windows that come and go, hidden plots, themes, lost devices, and its end at any time.
 
 #include "plugin-shared/tests/DesktopTestSupport.h"
+#include "plugin-shared/tests/ThemeTestSupport.h"
 #include "plugin-shared/ui/particles/direct3d/Direct3DParticlePasses.h"
 #include "plugin-shared/ui/particles/direct3d/Direct3DParticlePresenter.h"
 #include "plugin-shared/ui/particles/direct3d/Direct3DSupport.h"
@@ -9,6 +10,7 @@
 #include "plugin-shared/ui/particles/ParticleLook.h"
 #include "plugin-shared/ui/particles/ParticlePresenter.h"
 #include "plugin-shared/ui/particles/ParticleQueue.h"
+#include "plugin-shared/ui/Theme.h"
 
 #include <gtest/gtest.h>
 
@@ -272,6 +274,27 @@ TEST(Direct3DPresenter, LostDeviceReturnsWithoutARequest)
         plot.follow();
         return plot.frameCount() > 0 && !plot.isUnavailable();
     }));
+}
+
+TEST(Direct3DPresenter, ThemeChangeDrawsAPictureThatStandsStill)
+{
+    PresentedPlot plot;
+    plot.openWindow();
+    ASSERT_TRUE(plot.drawFrames(2));
+    // The frame of the last request can still be on its way.
+    std::this_thread::sleep_for(QUIET_TIME);
+    int frames = plot.frameCount();
+    plot.follow();
+    std::this_thread::sleep_for(QUIET_TIME);
+    EXPECT_EQ(plot.frameCount(), frames);
+    {
+        const plugin_shared::test::ScopedTheme light(plugin_shared::Theme::light);
+        plot.follow();
+        EXPECT_TRUE(waitUntil([&plot, frames] { return plot.frameCount() > frames; }));
+        frames = plot.frameCount();
+    }
+    plot.follow();
+    EXPECT_TRUE(waitUntil([&plot, frames] { return plot.frameCount() > frames; }));
 }
 
 TEST(Direct3DPresenter, TranslucentWindowCannotShowTheParticles)
