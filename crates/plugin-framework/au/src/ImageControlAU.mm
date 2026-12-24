@@ -276,14 +276,17 @@ Component::~Component()
 }
 
 /// Adds a timer that holds only the watch, so a callback after the disposal finds no component.
+/// The timer copies the shared pointer when it is created and again for each callback.
+/// Without the second copy, a disposal on another thread could free the one that a starting callback reads.
 void Component::startTimingTimer()
 {
     timingWatch->component = this;
-    auto* const watch = new std::shared_ptr<TimingWatch>(timingWatch);
     CFRunLoopTimerContext context {
         .version = 0,
-        .info = watch,
-        .retain = nullptr,
+        .info = &timingWatch,
+        .retain = [](const void* info) -> const void* {
+            return new std::shared_ptr<TimingWatch>(*static_cast<const std::shared_ptr<TimingWatch>*>(info));
+        },
         .release = [](const void* info) { delete static_cast<const std::shared_ptr<TimingWatch>*>(info); },
         .copyDescription = nullptr,
     };
@@ -291,7 +294,6 @@ void Component::startTimingTimer()
         nullptr, CFAbsoluteTimeGetCurrent() + TIMING_INTERVAL, TIMING_INTERVAL, 0, 0, onTimingTimer, &context
     );
     if (timingTimer == nullptr) {
-        delete watch;
         return;
     }
     CFRunLoopAddTimer(CFRunLoopGetMain(), timingTimer, kCFRunLoopCommonModes);
