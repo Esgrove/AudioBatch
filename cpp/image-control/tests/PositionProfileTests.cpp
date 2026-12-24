@@ -90,10 +90,11 @@ TEST(PositionProfile, CurvesNeverLeaveTheRangeOfTheirNeighbours)
         for (std::size_t bin = 0; bin + 1 < POSITION_PROFILE_BINS; ++bin) {
             const auto [low, high] = std::minmax(shares.at(bin), shares.at(bin + 1));
             for (int step = 0; step <= 8; ++step) {
-                const float t = static_cast<float>(step) / 8.0F;
-                const float rest = 1.0F - t;
-                const float value = (1.0F + 2.0F * t) * rest * rest * shares.at(bin) + t * rest * rest * slopes.at(bin)
-                    + t * t * (3.0F - 2.0F * t) * shares.at(bin + 1) - t * t * rest * slopes.at(bin + 1);
+                const float along = static_cast<float>(step) / 8.0F;
+                const float rest = 1.0F - along;
+                const float value = (1.0F + 2.0F * along) * rest * rest * shares.at(bin)
+                    + along * rest * rest * slopes.at(bin) + along * along * (3.0F - 2.0F * along) * shares.at(bin + 1)
+                    - along * along * rest * slopes.at(bin + 1);
                 EXPECT_GE(value, low - 1.0e-5F);
                 EXPECT_LE(value, high + 1.0e-5F);
             }

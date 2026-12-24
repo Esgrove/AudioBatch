@@ -51,6 +51,36 @@ void expectTidyScope(MSControlEditor& editor)
         }
     }
 }
+
+/// Returns on how many lines the sliders of a band stand,
+/// and expects them in reading order and no narrower than on one line.
+int bandSliderLines(MSControlEditor& editor, const int band, const int bands)
+{
+    std::vector<juce::Rectangle<int>> sliders;
+    for (const auto* name : {"_mid", "_side", "_width"}) {
+        sliders.push_back(control<juce::Component>(editor, "band" + juce::String(band) + name)->getBounds());
+    }
+    if (band < bands) {
+        const auto* crossover = control<juce::Component>(editor, "crossover" + juce::String(band));
+        EXPECT_TRUE(crossover->isVisible());
+        sliders.push_back(crossover->getBounds());
+    }
+    const int oneLineWidth = (editor.getCards()[MAIN_CARD_COUNT].getWidth() - 24 - 92 - 36) / 4;
+    for (std::size_t slider = 0; slider < sliders.size(); ++slider) {
+        EXPECT_GE(sliders.at(slider).getWidth(), oneLineWidth);
+        if (slider > 0) {
+            const auto& before = sliders.at(slider - 1);
+            const auto& after = sliders.at(slider);
+            EXPECT_TRUE(
+                after.getY() > before.getY() || (after.getY() == before.getY() && after.getX() > before.getX())
+            );
+        }
+    }
+    if (sliders.at(0).getY() == sliders.at(2).getY()) {
+        return 1;
+    }
+    return sliders.at(0).getY() == sliders.at(1).getY() ? 2 : 4;
+}
 }  // namespace
 
 /// Opening and closing the scope never changes the size of the window, its limits, or the saved size,
@@ -163,34 +193,7 @@ TEST(EditorWindow, BandSlidersTakeMoreLinesInAHigherWindow)
                 expectTidyLayout(editor);
                 std::vector<int> lines;
                 for (int band = 1; band <= bands; ++band) {
-                    std::vector<juce::Rectangle<int>> sliders;
-                    for (const auto* name : {"_mid", "_side", "_width"}) {
-                        sliders.push_back(
-                            control<juce::Component>(editor, "band" + juce::String(band) + name)->getBounds()
-                        );
-                    }
-                    if (band < bands) {
-                        const auto* crossover = control<juce::Component>(editor, "crossover" + juce::String(band));
-                        EXPECT_TRUE(crossover->isVisible());
-                        sliders.push_back(crossover->getBounds());
-                    }
-                    const int oneLineWidth = (editor.getCards()[MAIN_CARD_COUNT].getWidth() - 24 - 92 - 36) / 4;
-                    for (std::size_t slider = 0; slider < sliders.size(); ++slider) {
-                        EXPECT_GE(sliders.at(slider).getWidth(), oneLineWidth);
-                        if (slider > 0) {
-                            const auto& before = sliders.at(slider - 1);
-                            const auto& after = sliders.at(slider);
-                            EXPECT_TRUE(
-                                after.getY() > before.getY()
-                                || (after.getY() == before.getY() && after.getX() > before.getX())
-                            );
-                        }
-                    }
-                    if (sliders.at(0).getY() == sliders.at(2).getY()) {
-                        lines.push_back(1);
-                    } else {
-                        lines.push_back(sliders.at(0).getY() == sliders.at(1).getY() ? 2 : 4);
-                    }
+                    lines.push_back(bandSliderLines(editor, band, bands));
                 }
                 EXPECT_EQ(std::ranges::count(lines, lines.front()), bands);
                 EXPECT_GE(lines.front(), previous);

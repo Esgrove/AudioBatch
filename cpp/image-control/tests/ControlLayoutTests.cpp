@@ -532,7 +532,7 @@ TEST(SettingsPanel, FooterShowsVersionBuildDateAndCommit)
     EXPECT_FALSE(text.contains(":"));
     EXPECT_TRUE(text.endsWith(build_info::COMMIT));
     EXPECT_FALSE(juce::String(build_info::COMMIT).isEmpty());
-    const auto font = buildInfo->getFont();
+    const auto font = plugin_shared::BuildInfoButton::getFont();
     EXPECT_LE(juce::GlyphArrangement::getStringWidthInt(font, text), buildInfo->getWidth());
     EXPECT_TRUE(buildInfo->getWantsKeyboardFocus());
     EXPECT_TRUE(buildInfo->getTitle().startsWith("Copy"));

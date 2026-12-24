@@ -4,7 +4,7 @@
 
 #include "plugin-shared/ui/PluginLookAndFeel.h"
 #include "plugin-shared/ui/SettingsControls.h"
-#include "plugin-shared/ui/ThemePreference.h"
+#include "plugin-shared/ui/Theme.h"
 
 namespace esgrove::plugin_shared
 {
@@ -42,7 +42,7 @@ BuildInfoButton::BuildInfoButton(
 }
 
 /// Returns the font of the line.
-juce::Font BuildInfoButton::getFont() const
+juce::Font BuildInfoButton::getFont()
 {
     return textFont(FONT_HEIGHT);
 }

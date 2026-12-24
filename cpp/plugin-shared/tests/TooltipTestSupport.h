@@ -9,6 +9,8 @@
 #include <juce_core/juce_core.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <vector>
+
 namespace esgrove::plugin_shared::test
 {
 /// Returns the tooltip that the pointer finds over a component: its own, or that of its nearest parent with one.
@@ -44,17 +46,20 @@ inline void expectTooltipFits(juce::Component& root, juce::Component& component)
 
 /// Expects every shown slider, button, and list below a component to have a tooltip that fits inside the root,
 /// and returns how many it found. The parts of a slider and of a list belong to it.
-inline int expectControlTooltips(juce::Component& root, juce::Component& parent)
+inline int expectControlTooltips(juce::Component& root, const juce::Component& parent)
 {
     int found = 0;
-    for (auto* child : parent.getChildren()) {
+    std::vector<juce::Component*> pending(parent.getChildren().begin(), parent.getChildren().end());
+    while (!pending.empty()) {
+        auto* const child = pending.back();
+        pending.pop_back();
         if (!child->isVisible() || child->getBounds().isEmpty()) {
             continue;
         }
         const bool isControl = dynamic_cast<juce::Slider*>(child) != nullptr
             || dynamic_cast<juce::Button*>(child) != nullptr || dynamic_cast<juce::ComboBox*>(child) != nullptr;
         if (!isControl) {
-            found += expectControlTooltips(root, *child);
+            pending.insert(pending.end(), child->getChildren().begin(), child->getChildren().end());
             continue;
         }
         ++found;

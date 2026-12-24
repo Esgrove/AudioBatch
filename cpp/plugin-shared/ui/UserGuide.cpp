@@ -4,6 +4,9 @@
 
 #include "plugin-shared/ui/SettingsControls.h"
 
+#include <functional>
+#include <optional>
+
 namespace esgrove::plugin_shared
 {
 namespace
@@ -37,7 +40,7 @@ void openUserGuide(const UserGuide& guide, juce::Component* owner)
 /// Writes the page into a directory, replacing an earlier copy, and returns the file unless that failed.
 std::optional<juce::File> writeUserGuide(const UserGuide& guide, const juce::File& directory)
 {
-    const auto file = directory.getChildFile(guideFileName(guide));
+    auto file = directory.getChildFile(guideFileName(guide));
     if (directory.createDirectory().failed() || !file.replaceWithData(guide.page.data(), guide.page.size())) {
         return std::nullopt;
     }

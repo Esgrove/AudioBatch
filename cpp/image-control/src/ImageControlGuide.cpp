@@ -4,6 +4,7 @@
 
 #include "BuildInfo.h"
 #include "ImageControlGuideData.h"
+#include "plugin-shared/ui/UserGuide.h"
 
 #include <cstddef>
 
@@ -15,9 +16,10 @@ plugin_shared::UserGuide userGuide()
     return {
         .name = JucePlugin_Name,
         .version = build_info::VERSION,
-        .page
-        = {ImageControlGuideData::ImageControlUserGuide_html,
-           static_cast<std::size_t>(ImageControlGuideData::ImageControlUserGuide_htmlSize)},
+        .page = {
+            ImageControlGuideData::ImageControlUserGuide_html,
+            static_cast<std::size_t>(ImageControlGuideData::ImageControlUserGuide_htmlSize),
+        },
     };
 }
 }  // namespace esgrove::image_control

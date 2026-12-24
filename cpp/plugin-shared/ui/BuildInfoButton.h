@@ -22,7 +22,8 @@ public:
         const juce::String& commit
     );
 
-    [[nodiscard]] juce::Font getFont() const;
+    [[nodiscard]] static juce::Font getFont();
+
     [[nodiscard]] juce::String getText() const;
 
     /// Receives the copied line, the system clipboard unless a test replaces it.

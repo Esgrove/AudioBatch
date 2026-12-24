@@ -27,7 +27,7 @@ namespace
 constexpr int TOP_INSET {4};
 /// Height of the user guide button with the gap above it, or nothing where the plugin cannot open its guide.
 constexpr int USER_GUIDE_HEIGHT {
-    plugin_shared::USER_GUIDE_AVAILABLE ? plugin_shared::SETTINGS_FOOTER_GAP + plugin_shared::SETTINGS_ROW_HEIGHT : 0
+    plugin_shared::USER_GUIDE_AVAILABLE ? plugin_shared::SETTINGS_FOOTER_GAP + plugin_shared::SETTINGS_ROW_HEIGHT : 0,
 };
 }  // namespace
 

@@ -10,6 +10,9 @@
 #include <juce_core/juce_core.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <functional>
+#include <vector>
+
 namespace esgrove::plugin_shared::test
 {
 /// Returns the text of a guide with the characters that HTML escapes.
@@ -34,18 +37,23 @@ inline void expectGuideNamesParameters(const UserGuide& guide, const juce::Audio
 inline void expectGuideNamesControls(const UserGuide& guide, const juce::Component& component)
 {
     const auto text = guideText(guide);
-    juce::String name;
-    if (const auto* label = dynamic_cast<const juce::Label*>(&component)) {
-        name = label->getText();
-    } else if (const auto* toggle = dynamic_cast<const juce::ToggleButton*>(&component)) {
-        name = toggle->getButtonText();
-    }
-    if (!name.containsAnyOf("0123456789")) {
-        EXPECT_TRUE(text.containsIgnoreCase(name)) << name;
-    }
-    for (const auto* child : component.getChildren()) {
-        if (child->isVisible()) {
-            expectGuideNamesControls(guide, *child);
+    std::vector<std::reference_wrapper<const juce::Component>> pending {component};
+    while (!pending.empty()) {
+        const juce::Component& current = pending.back();
+        pending.pop_back();
+        juce::String name;
+        if (const auto* label = dynamic_cast<const juce::Label*>(&current)) {
+            name = label->getText();
+        } else if (const auto* toggle = dynamic_cast<const juce::ToggleButton*>(&current)) {
+            name = toggle->getButtonText();
+        }
+        if (!name.containsAnyOf("0123456789")) {
+            EXPECT_TRUE(text.containsIgnoreCase(name)) << name;
+        }
+        for (const auto* child : current.getChildren()) {
+            if (child->isVisible()) {
+                pending.emplace_back(*child);
+            }
         }
     }
 }
@@ -54,14 +62,13 @@ inline void expectGuideNamesControls(const UserGuide& guide, const juce::Compone
 inline void expectGuideWrites(const UserGuide& guide, const juce::String& fileName)
 {
     const juce::TemporaryFile root("user-guide");
-    const auto directory = root.getFile();
+    const auto& directory = root.getFile();
     const auto expected = directory.getChildFile(fileName);
     ASSERT_TRUE(directory.createDirectory().wasOk());
     ASSERT_TRUE(expected.replaceWithText("earlier"));
-    const auto written = writeUserGuide(guide, directory);
-    ASSERT_TRUE(written.has_value());
-    EXPECT_EQ(written->getFullPathName(), expected.getFullPathName());
-    EXPECT_EQ(written->loadFileAsString().replace("&amp;", "&"), guideText(guide));
+    const auto written = writeUserGuide(guide, directory).value_or(juce::File());
+    ASSERT_EQ(written.getFullPathName(), expected.getFullPathName());
+    EXPECT_EQ(written.loadFileAsString().replace("&amp;", "&"), guideText(guide));
     EXPECT_FALSE(writeUserGuide(guide, expected).has_value()) << "A file is no directory";
     EXPECT_TRUE(directory.deleteRecursively());
 }

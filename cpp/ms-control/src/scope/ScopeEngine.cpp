@@ -3,6 +3,7 @@
 #include "scope/ScopeEngine.h"
 
 #include "plugin-shared/analysis/StereoSampleFifo.h"
+#include "plugin-shared/ui/particles/ParticleLook.h"
 #include "plugin-shared/ui/particles/ParticleRenderer.h"
 #include "scope/ScopeAnalysis.h"
 

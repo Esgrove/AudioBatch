@@ -8,6 +8,7 @@
 #include "utils/version.h"
 
 #include <cstddef>
+#include <optional>
 
 namespace audiobatch
 {
@@ -23,7 +24,7 @@ juce::String guideFileName()
 /// Writes the page into a directory, replacing an earlier copy, and returns the file unless that failed.
 std::optional<juce::File> writeUserGuide(const juce::File& directory)
 {
-    const auto file = directory.getChildFile(guideFileName());
+    auto file = directory.getChildFile(guideFileName());
     if (directory.createDirectory().failed()
         || !file.replaceWithData(
             BinaryData::AudioBatchUserGuide_html, static_cast<std::size_t>(BinaryData::AudioBatchUserGuide_htmlSize)

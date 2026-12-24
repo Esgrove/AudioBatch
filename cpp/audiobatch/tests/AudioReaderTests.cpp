@@ -13,9 +13,11 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
 #include <memory>
 #include <span>
 #include <utility>
@@ -35,7 +37,7 @@ constexpr auto* FLAC_FIXTURE {"sine_stereo_44100_16.flac"};
 /// WAV fixture with 44100 frames of two 16-bit channels.
 constexpr auto* WAV_FIXTURE {"sine_stereo_44100_16.wav"};
 /// Samples in each block of the FLAC fixture except the last one.
-constexpr int FLAC_BLOCK_LENGTH {1024};
+constexpr juce::int64 FLAC_BLOCK_LENGTH {1024};
 /// Frames in the lossless fixtures.
 constexpr int FIXTURE_LENGTH {44'100};
 
@@ -58,10 +60,10 @@ std::size_t offsetOf(const Bytes& bytes, const std::span<const std::uint8_t> pat
 }
 
 /// Returns the offset of a chunk id, such as `data`.
-std::size_t offsetOfChunk(const Bytes& bytes, const char* id)
+std::size_t offsetOfChunk(const Bytes& bytes, const char* chunkId)
 {
     std::array<std::uint8_t, 4> pattern {};
-    std::memcpy(pattern.data(), id, pattern.size());
+    std::memcpy(pattern.data(), chunkId, pattern.size());
     return offsetOf(bytes, pattern);
 }
 
@@ -142,7 +144,7 @@ public:
     /// Returns the byte that the stream serves for the samples at a position.
     static std::uint8_t sampleByte(const juce::int64 position)
     {
-        return static_cast<std::uint8_t>((position >> 20) & 0x3f);
+        return static_cast<std::uint8_t>((static_cast<std::uint64_t>(position) >> 20U) & 0x3fU);
     }
 
     /// Returns the number of bytes before the samples.
@@ -290,9 +292,8 @@ void AudioReaderTests::runAiffTests()
             juce::AudioBuffer<float> buffer(2, 1);
             expect(utils::readFloatSamples(*reader, utils::writePointers(buffer), last, 1));
             const auto byte = HugeAiffStream::sampleByte(audioStart + last * 4);
-            expectWithinAbsoluteError(
-                buffer.getSample(0, 0), static_cast<float>((byte << 8) | byte) / 32'768.0f, 0.0001f
-            );
+            // Both bytes of a sample have the same value.
+            expectWithinAbsoluteError(buffer.getSample(0, 0), static_cast<float>(byte * 0x101) / 32'768.0f, 0.0001f);
         }
     }
 }
@@ -433,7 +434,7 @@ void AudioReaderTests::runWavTests()
     beginTest("A WAV that is cut short keeps the audio that it has");
     {
         auto bytes = original;
-        bytes.resize(data + 8 + (20'000 * 4) + 1);
+        bytes.resize(data + 8 + (std::size_t {20'000} * 4) + 1);
         const auto samples
             = readFile(write("cut.wav", bytes), 20'000, "The audio ended at sample 20000 of the 44100 the file states");
         expect(samplesMatch(samples, 0, intact, 0, samples.size()));

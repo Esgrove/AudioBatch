@@ -1,7 +1,6 @@
 /// Implements the stereo scope of MSControlEditor: opening and closing its card and its engine,
 /// the audio tap that runs only while the picture moves, and the work of one display refresh.
 
-#include "dsp/StripControls.h"
 #include "MSControlEditor.h"
 #include "MSControlProcessor.h"
 #include "Parameters.h"

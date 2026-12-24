@@ -1,6 +1,7 @@
 /// Tests how wide the scope draws a signal: its particles go through the passes of the renderer offscreen,
 /// with the look of the scope, and the tests measure the picture.
 
+#include "plugin-shared/ParameterSupport.h"
 #include "plugin-shared/tests/ParticlePictureSupport.h"
 #include "plugin-shared/ui/particles/ParticleLook.h"
 #include "plugin-shared/ui/particles/ParticleQueue.h"
@@ -114,6 +115,7 @@ TEST(ScopePicture, MonoStaysAThinLineAtEveryLevel)
         for (const float scale : SCALES) {
             for (const auto trace : {ScopeTrace::dots, ScopeTrace::connected}) {
                 std::vector<double> reaches;
+                reaches.reserve(LEVELS.size());
                 for (const double level : LEVELS) {
                     reaches.push_back(reachOf(pictureOf(level, 0.0, mode, scale, trace), scale));
                 }

@@ -39,7 +39,10 @@ SpatialSpectrogramView& findView(const juce::Component& parent)
 {
     std::vector<juce::Component*> pending(parent.getChildren().begin(), parent.getChildren().end());
     for (std::size_t index = 0; index < pending.size(); ++index) {
-        auto* component = pending.at(index);
+        auto* const component = pending.at(index);
+        if (component == nullptr) {
+            continue;
+        }
         if (auto* view = dynamic_cast<SpatialSpectrogramView*>(component)) {
             return *view;
         }
