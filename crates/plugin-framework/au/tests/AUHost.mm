@@ -994,9 +994,7 @@ void checkBypass(AudioComponent component)
     const Unit unit(component);
     int notifications = 0;
     check(
-        AudioUnitAddPropertyListener(
-            unit.instance, kAudioUnitProperty_BypassEffect, countNotification, &notifications
-        ),
+        AudioUnitAddPropertyListener(unit.instance, kAudioUnitProperty_BypassEffect, countNotification, &notifications),
         "bypass listener"
     );
     const auto requireBypass = [&](bool bypassed, std::string_view change) {

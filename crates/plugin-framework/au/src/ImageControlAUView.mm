@@ -104,8 +104,7 @@ std::uint32_t clampDimension(CGFloat value, std::uint32_t minimum, std::uint32_t
     if (_table->editorLimits(_token, &limits) != esgrove::image_control::au::Status::ok) {
         return nil;
     }
-    const auto width
-        = esgrove::image_control::au::clampDimension(size.width, limits.minimumWidth, limits.maximumWidth);
+    const auto width = esgrove::image_control::au::clampDimension(size.width, limits.minimumWidth, limits.maximumWidth);
     const auto height
         = esgrove::image_control::au::clampDimension(size.height, limits.minimumHeight, limits.maximumHeight);
     _open = _table->editorOpen(_token, (__bridge void*)self, width, height, &_host)
