@@ -12,6 +12,7 @@ use plugin_shared_framework::ParameterSpec;
 use crate::sound_editor::ControlMessage;
 use crate::theme;
 
+mod build_info;
 mod button;
 mod chrome;
 mod dimmed;
@@ -21,6 +22,7 @@ mod settings;
 mod slider;
 mod values;
 
+pub use self::build_info::build_info_row;
 pub use self::button::{control, control_button, control_input, segments};
 pub use self::slider::{FocusSafeSlider, modal_background};
 pub use chrome::{Chrome, Direction, Symbol};
@@ -28,8 +30,8 @@ pub use dimmed::{DIMMED_OPACITY, Dimmed};
 pub use numeric_input::{NumericField, numeric_input};
 pub use preset_panel::{PRESET_FIELD_MAX_WIDTH, TOOLBAR_HEIGHT, preset_panel, processing_toolbar};
 pub use settings::{
-    SETTINGS_CONTENT_WIDTH, SettingSlider, build_info_row, drop_down, drop_down_row, labeled_choice,
-    persistence_slider, radio_row, radio_rows, setting_slider, settings_check, settings_heading,
+    SETTINGS_CONTENT_WIDTH, SettingSlider, drop_down, drop_down_row, labeled_choice, persistence_slider, radio_row,
+    radio_rows, setting_slider, settings_check, settings_heading,
 };
 pub(crate) use settings::{explained_row, first_column};
 pub use values::{compact_text_width, format_compact_value, format_frequency, format_value};

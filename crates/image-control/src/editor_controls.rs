@@ -196,6 +196,7 @@ pub(super) fn settings(state: &EditorState) -> Element<'static, Message> {
         ))
         .push(footer_gap())
         .push(build_info_row(
+            crate::PLUGIN_NAME,
             env!("CARGO_PKG_VERSION"),
             env!("BUILD_TIME"),
             env!("GIT_COMMIT"),

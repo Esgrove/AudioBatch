@@ -265,17 +265,6 @@ pub fn labeled_choice<'a, Message: 'a, Renderer: iced::advanced::text::Renderer 
     captioned_row(label, true, choice)
 }
 
-/// Shows the version, the build date, and the commit of a plugin as the footer of its Settings.
-#[must_use]
-pub fn build_info_row<Message: 'static>(version: &str, build_time: &str, commit: &str) -> Element<'static, Message> {
-    text(build_info_text(version, build_time, commit))
-        .size(theme::LABEL_SIZE)
-        .line_height(theme::LINE_HEIGHT)
-        .style(theme::colored(ColorRole::TextSecondary))
-        .height(16.0)
-        .into()
-}
-
 /// Returns the narrowest column that fits every option of a choice with its gap,
 /// or a narrower one that still ends the last option inside the row.
 fn preferred_column<Message>(choice: &SettingChoice<Message>) -> f32 {
@@ -284,13 +273,6 @@ fn preferred_column<Message>(choice: &SettingChoice<Message>) -> f32 {
     let last = widths.last().unwrap_or_default();
     let columns = choice.options.len().saturating_sub(1).max(1) as f32;
     (widest + RADIO_OPTION_GAP).min((CHOICE_WIDTH - last) / columns)
-}
-
-/// Joins the version, build date, and commit into one line, such as "Version 1.0.0 · 2026-12-19 · 1a2b3c4d".
-/// The build script records the UTC time as "YYYY-MM-DD_HH:MM:SS", and the footer shows only its date.
-fn build_info_text(version: &str, build_time: &str, commit: &str) -> String {
-    let build_date = build_time.split_once('_').map_or(build_time, |(date, _)| date);
-    format!("Version {version} · {build_date} · {commit}")
 }
 
 /// Places a control after its caption, which is dimmed while the setting has no effect.
@@ -352,16 +334,6 @@ fn option_width(option: &str) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The footer names the version, the date without the time, and the commit.
-    #[test]
-    fn the_footer_shows_the_version_build_date_and_commit() {
-        assert_eq!(
-            build_info_text("1.2.3", "2026-12-19_10:11:12", "1a2b3c4d"),
-            "Version 1.2.3 · 2026-12-19 · 1a2b3c4d"
-        );
-        assert_eq!(build_info_text("1.2.3", "unknown", ""), "Version 1.2.3 · unknown · ");
-    }
 
     /// The options of a wide choice stay inside the row, and those of a narrow one keep their gap.
     #[test]

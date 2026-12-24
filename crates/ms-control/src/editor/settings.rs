@@ -35,6 +35,7 @@ pub fn settings(state: &EditorState) -> Element<'static, Message> {
         .push(interface_section(editor_choices(state)))
         .push(Space::new().height(SECTION_GAP))
         .push(build_info_row(
+            crate::PLUGIN_NAME,
             crate::PLUGIN_VERSION,
             env!("BUILD_TIME"),
             env!("GIT_COMMIT"),
