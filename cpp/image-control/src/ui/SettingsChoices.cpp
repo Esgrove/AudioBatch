@@ -3,6 +3,7 @@
 #include "ui/SettingsChoices.h"
 
 #include "Parameters.h"
+#include "plugin-shared/ui/Explanations.h"
 #include "plugin-shared/ui/SettingsChoices.h"
 #include "plugin-shared/ui/SettingsControls.h"
 
@@ -150,8 +151,9 @@ DisplayChoices displayChoices()
             "Spectrogram colour",
             "Frequency",
             "Phase coherence",
-            "Frequency colours run from red bass to blue highs. Phase coherence runs from blue in-phase to red "
-            "anti-phase."
+            "Frequency: red is bass, green the middle, and blue to violet the highs. "
+            "Phase coherence: blue is in phase, purple is unrelated channels, "
+            "and red is out of phase and cancels in mono. Narrow a red band, or check it in mono."
         ),
         .frequencyScale = booleanChoice(
             MEL_SCALE_PROPERTY,
@@ -230,8 +232,10 @@ DisplayToggles displayToggles()
         .positionProfile
         = {.property = SHOW_POSITION_PROFILE_PROPERTY,
            .label = "Show position profile",
-           .tooltip = "Show how the signal's energy spreads between left and right in a strip at the left edge of the "
-                      "spectrogram, in dB below its peak. Persistence sets how long it averages.",},
+           .tooltip = "Show how much sound each position from left to right has, "
+                      "in a strip at the left edge of the spectrogram. "
+                      "Its levels are in dB below the loudest position, which reaches the furthest. "
+                      "Persistence sets how long it averages.",},
     };
 }
 
@@ -244,15 +248,14 @@ std::vector<plugin_shared::ProcessingChoice> crossoverChoices()
             .caption = "Phase",
             .title = "Crossover Phase",
             .options = {"Linear", "Minimum"},
-            .tooltip = "Linear-phase crossovers keep every band in phase with a latency of about 90 ms. "
-                       "Minimum-phase crossovers have no latency and shift the phase around each crossover",
+            .tooltip = plugin_shared::explanation::CROSSOVER_PHASE,
         },
         {
             .parameterId = SLOPE_ID,
             .caption = "Slope",
             .title = "Crossover Slope",
             .options = {"24 dB/oct", "48 dB/oct"},
-            .tooltip = "Slope of the minimum-phase crossovers. Linear-phase crossovers always use one octave",
+            .tooltip = plugin_shared::explanation::CROSSOVER_SLOPE,
         },
     };
 }

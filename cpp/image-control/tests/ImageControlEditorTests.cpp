@@ -9,6 +9,7 @@
 #include "plugin-shared/analysis/StereoSampleFifo.h"
 #include "plugin-shared/state/ParameterHistory.h"
 #include "plugin-shared/tests/DesktopTestSupport.h"
+#include "plugin-shared/tests/TooltipTestSupport.h"
 #include "plugin-shared/ui/ControlSlider.h"
 #include "plugin-shared/ui/CorrelationMeter.h"
 #include "plugin-shared/ui/DisplayDisclosure.h"
@@ -543,6 +544,25 @@ TEST(ImageControlEditorLifecycle, VisibilityCannotOverrideHiddenOrBypassedAnalys
         access.applySettings();
         EXPECT_FALSE(access.analyzes());
     }
+}
+
+/// Every shown control has a tooltip that fits in the smallest window,
+/// with the band history, the full-band panel, and the Settings open.
+TEST(ImageControlEditor, EveryControlExplainsItselfInTheSmallestWindow)
+{
+    ImageControlProcessor processor;
+    auto& state = processor.getEditorState();
+    state.setProperty(SHOW_STEREO_HISTORY_PROPERTY, true, nullptr);
+    state.setProperty(SHOW_FULL_BAND_PANEL_PROPERTY, true, nullptr);
+    ImageControlEditor editor(processor);
+    editor.setSize(editor.getConstrainer()->getMinimumWidth(), editor.getConstrainer()->getMinimumHeight());
+    auto& content = editor.getContent();
+    ASSERT_GT(plugin_shared::test::expectControlTooltips(content, content), 35);
+
+    auto* settings = settingsControl<juce::Button>(editor, "display-settings");
+    ASSERT_NE(settings, nullptr);
+    settings->onClick();
+    ASSERT_GT(plugin_shared::test::expectControlTooltips(content, content), 60);
 }
 
 /// The owned popup grows below its real anchor before scrolling and clamps to natural content after every resize.

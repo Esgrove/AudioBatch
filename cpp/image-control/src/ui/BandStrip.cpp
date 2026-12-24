@@ -5,6 +5,7 @@
 
 #include "Parameters.h"
 #include "plugin-shared/state/ParameterHistory.h"
+#include "plugin-shared/ui/Explanations.h"
 #include "plugin-shared/ui/HistoryAttachments.h"
 #include "plugin-shared/ui/PluginLookAndFeel.h"
 #include "plugin-shared/ui/SoloButton.h"
@@ -137,10 +138,7 @@ BandStrip::BandStrip(
 
     configureSlider(widthSlider, widthLabel, "Width");
     widthSlider.setWheelStep(WIDTH_WHEEL_STEP);
-    widthSlider.setTooltip(
-        "Independent side multiplier after Mid and Side trims: 0 is mono, 1 is unchanged, and 2 doubles Side. "
-        "Double-click to reset"
-    );
+    widthSlider.setTooltip(plugin_shared::explanation::WIDTH);
     widthSlider.setDoubleClickReturnValue(true, 1.0);
     widthAttachment = std::make_unique<plugin_shared::HistorySliderAttachment>(
         parameters, widthParameterId(band), widthSlider, history
@@ -148,10 +146,7 @@ BandStrip::BandStrip(
 
     configureSlider(recoverSlider, recoverLabel, "Recover");
     recoverSlider.setWheelStep(RECOVER_WHEEL_STEP_PERCENT);
-    recoverSlider.setTooltip(
-        "Mix phase-rotated removed Side detail into Mid. Only works with Width below 1. "
-        "Side off disables the recovery source. Mid off can still retain recovered Side. Double-click to turn off"
-    );
+    recoverSlider.setTooltip(plugin_shared::explanation::RECOVER);
     recoverSlider.setDoubleClickReturnValue(true, 0.0);
     recoverAttachment = std::make_unique<plugin_shared::HistorySliderAttachment>(
         parameters, recoverParameterId(band), recoverSlider, history

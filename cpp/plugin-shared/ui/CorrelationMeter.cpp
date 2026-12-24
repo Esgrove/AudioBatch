@@ -4,6 +4,7 @@
 #include "plugin-shared/ui/CorrelationMeter.h"
 
 #include "plugin-shared/ParameterSupport.h"
+#include "plugin-shared/ui/Explanations.h"
 #include "plugin-shared/ui/PluginLookAndFeel.h"
 #include "plugin-shared/ui/Theme.h"
 
@@ -71,12 +72,7 @@ CorrelationMeter::CorrelationMeter(const juce::String& band)
         "The number shows the trend by default, the yellow highlight shows the trend, the coloured line is live, "
         "and the fading trail shows the recent range. Silence is unavailable"
     );
-    setTooltip(
-        "Processed band correlation: -1 is anti-phase, 0 is uncorrelated, +1 is in-phase. "
-        "The coloured line is live, the yellow highlight shows the trend, and the soft trail fades with age. "
-        "Numbers show the trend by default. Turn off Smooth correlation numbers in Settings for live numbers. "
-        "Persistence controls trend smoothing and range duration. Silence is unavailable"
-    );
+    setTooltip(explanation::CORRELATION);
 }
 
 /// Returns the selected signed reading, leaving the visual readout blank when unavailable.

@@ -279,6 +279,7 @@ set(PLUGIN_SHARED_SOURCES
     "${PLUGIN_SHARED_DIR}/ui/particles/ParticleColours.h"
     "${PLUGIN_SHARED_DIR}/ui/PlotReadout.cpp"
     "${PLUGIN_SHARED_DIR}/ui/PlotReadout.h"
+    "${PLUGIN_SHARED_DIR}/ui/Explanations.h"
     "${PLUGIN_SHARED_DIR}/ui/HistoryAttachments.cpp"
     "${PLUGIN_SHARED_DIR}/ui/HistoryAttachments.h"
     "${PLUGIN_SHARED_DIR}/ui/HistorySeries.h"
@@ -805,6 +806,7 @@ if(IMAGE_CONTROL_BUILD_TESTS)
         "${IMAGE_CONTROL_DIR}/tests/ThemeTests.cpp"
         "${PLUGIN_SHARED_DIR}/tests/SnapshotSupport.h"
         "${PLUGIN_SHARED_DIR}/tests/ThemeTestSupport.h"
+        "${PLUGIN_SHARED_DIR}/tests/TooltipTestSupport.h"
         "${IMAGE_CONTROL_DIR}/tests/TestMain.cpp"
     )
     add_executable(ImageControlTests ${IMAGE_CONTROL_TEST_SOURCES})

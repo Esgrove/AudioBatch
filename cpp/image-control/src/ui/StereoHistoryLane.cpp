@@ -185,9 +185,9 @@ StereoHistoryLane::StereoHistoryLane(
     );
     setTooltip(
         "Recent correlation in yellow, from -1 at the bottom to +1 at the top, "
-        "and measured Side to Mid width in blue, from mono at the bottom to 2 at the top. "
-        "The newest reading is on the right, wider readings are marked on the top edge, and silence leaves gaps. "
-        "Choose the span and the readings in Settings"
+        "and Side to Mid width in blue, from mono at the bottom to 2 at the top. "
+        "The newest reading is on the right, and silence leaves gaps. "
+        "Check the sound in mono where yellow stays below the middle"
     );
     shownValue = valueText();
 }

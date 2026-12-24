@@ -171,8 +171,9 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     plugin_shared::setThemedColour(deltaButton, juce::TextButton::buttonOnColourId, plugin_shared::ColourRole::caution);
     plugin_shared::setThemedColour(deltaButton, juce::TextButton::textColourOnId, plugin_shared::ColourRole::window);
     deltaButton.setTooltip(
-        "Output only what the processing changes: the output minus the input. Bypass turns it off (" + shortcutModifier
-        + "+D)"
+        "Play only what the processing changes: the output minus the input. Silence means that nothing changes. "
+        "The peak meters and the Post spectrogram show the difference too. Bypass turns it off ("
+        + shortcutModifier + "+D)"
     );
     deltaAttachment = std::make_unique<plugin_shared::HistoryButtonAttachment>(
         parameters, DELTA_ID, deltaButton, owner.getHistory()
@@ -182,7 +183,9 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
     monoButton.setClickingTogglesState(true);
     plugin_shared::setThemedColour(monoButton, juce::TextButton::buttonOnColourId, plugin_shared::ColourRole::accent);
     monoButton.setTooltip(
-        "Fold the final output to mono after Delta or bypass, including Post analysis and offline renders"
+        "Fold the final output to mono, after Delta and Bypass. "
+        "Sound that gets quieter or disappears was wide or out of phase. "
+        "The peak meters and the Post spectrogram show the result, and renders include it, so turn it off afterwards"
     );
     monoAttachment
         = std::make_unique<plugin_shared::HistoryButtonAttachment>(parameters, MONO_ID, monoButton, owner.getHistory());

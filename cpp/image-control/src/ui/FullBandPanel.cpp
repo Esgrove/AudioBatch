@@ -202,8 +202,8 @@ FullBandPanel::FullBandPanel(
         "Level of the whole output's side, after the bands are joined. Off makes the output mono. Double-click to reset"
     );
     widthSlider.setTooltip(
-        "Side multiplier of the whole output after the bands are joined, band pans included: "
-        "0 is mono, 1 is unchanged, and 2 doubles Side. Double-click to reset"
+        "Multiplies Side of the whole output, band pans included: 0 is mono, 1 is unchanged, and 2 doubles Side. "
+        "Check the sound in mono above 1. Double-click to reset"
     );
     midAttachment
         = std::make_unique<plugin_shared::HistorySliderAttachment>(parameters, FULL_MID_ID, midSlider, history);
