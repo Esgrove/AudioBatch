@@ -66,6 +66,7 @@ public:
             content,
             owner,
             [this] { ++settingsOpened; },
+            [this] { ++guideOpened; },
             [this](juce::PopupMenu menu, const juce::PopupMenu::Options&) { menus.push_back(std::move(menu)); },
             [this] { return menuKeyIsDown; }
         )
@@ -107,6 +108,8 @@ public:
     std::vector<juce::PopupMenu> menus;
     /// Number of times a menu item opened Settings.
     int settingsOpened {0};
+    /// Number of times a menu item opened the user guide.
+    int guideOpened {0};
     /// Number of times the panel's action ran.
     int actionsRun {0};
     /// What the router reads as the state of the Windows menu key.
@@ -407,8 +410,10 @@ TEST(ContextMenu, EditorStateAndActionItemsAreNotUndoable)
     EXPECT_TRUE(linesOf(panelMenu(editor)).contains("Editor scale/150% *"));
 
     choose(panelMenu(editor), "Settings...");
+    choose(panelMenu(editor), "User guide");
     choose(panelMenu(editor), PANEL_ACTION);
     EXPECT_EQ(editor.settingsOpened, 1);
+    EXPECT_EQ(editor.guideOpened, 1);
     EXPECT_EQ(editor.actionsRun, 1);
     EXPECT_FALSE(processor.getHistory().canUndo());
 }

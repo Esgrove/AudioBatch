@@ -228,6 +228,7 @@ ContextMenuRouter::ContextMenuRouter(
     juce::Component& editorContent,
     EditableProcessor& editedProcessor,
     std::function<void()> settingsOpener,
+    std::function<void()> guideOpener,
     ContextMenuPresenter menuPresenter,
     std::function<bool()> menuKeyState
 ) :
@@ -235,6 +236,7 @@ ContextMenuRouter::ContextMenuRouter(
     content(editorContent),
     processor(editedProcessor),
     openSettings(std::move(settingsOpener)),
+    openGuide(std::move(guideOpener)),
     presenter(std::move(menuPresenter)),
     menuKeyDown(std::move(menuKeyState))
 {
@@ -347,6 +349,9 @@ void ContextMenuRouter::show(
     general.addStateChoice(choices.theme);
     general.addStateChoice(choices.editorScale);
     general.addAction("Settings...", openSettings);
+    if (openGuide) {
+        general.addAction("User guide", openGuide);
+    }
     menu.setLookAndFeel(&content.getLookAndFeel());
     presenter(std::move(menu), options.withDeletionCheck(content));
 }

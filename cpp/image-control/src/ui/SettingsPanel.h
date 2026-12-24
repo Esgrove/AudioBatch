@@ -8,6 +8,7 @@
 #include "plugin-shared/ui/ControlSlider.h"
 #include "plugin-shared/ui/RadioChoice.h"
 #include "plugin-shared/ui/SettingsControls.h"
+#include "plugin-shared/ui/UserGuide.h"
 #include "ui/KeyboardShortcutsPanel.h"
 #include "ui/SettingsChoices.h"
 
@@ -129,6 +130,8 @@ private:
 
     /// Opens the nested keyboard and pointer shortcuts view.
     juce::TextButton keyboardShortcutsButton {"Keyboard shortcuts"};
+    /// Opens the user guide in the browser.
+    plugin_shared::UserGuideButton userGuideButton;
     /// Resets visual appearance properties to their defaults.
     juce::TextButton resetAppearanceButton {"Reset display appearance"};
 

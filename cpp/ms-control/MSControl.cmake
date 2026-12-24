@@ -69,6 +69,8 @@ set(MS_CONTROL_SOURCES
     "${MS_CONTROL_DIR}/src/MSControlEditorMenus.cpp"
     "${MS_CONTROL_DIR}/src/MSControlEditorScope.cpp"
     "${MS_CONTROL_DIR}/src/MSControlEditorWindows.cpp"
+    "${MS_CONTROL_DIR}/src/MSControlGuide.cpp"
+    "${MS_CONTROL_DIR}/src/MSControlGuide.h"
     "${MS_CONTROL_DIR}/src/MSControlProcessor.cpp"
     "${MS_CONTROL_DIR}/src/MSControlProcessor.h"
     "${MS_CONTROL_DIR}/src/Parameters.cpp"
@@ -100,6 +102,14 @@ if(IMAGE_CONTROL_HARDENING)
         target_compile_definitions(MSControl PUBLIC _MSVC_STL_HARDENING=1)
     endif()
 endif()
+# The user guide that the plugin opens from its settings, built and checked by cargo xtask guides.
+juce_add_binary_data(
+    MSControlGuide
+    HEADER_NAME MSControlGuideData.h
+    NAMESPACE MSControlGuideData
+    SOURCES "${REPOSITORY_ROOT}/docs/user-guide/html/MS-Control-User-Guide.html"
+)
+
 target_link_libraries(
     MSControl
     PRIVATE
@@ -108,6 +118,7 @@ target_link_libraries(
         juce::juce_dsp
         ${PLUGIN_PARTICLE_LIBRARIES}
         PluginFonts
+        MSControlGuide
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags
 )
 

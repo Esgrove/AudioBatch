@@ -9,6 +9,7 @@
 
 #include "ImageControlEditor.h"
 
+#include "ImageControlGuide.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
 #include "plugin-shared/analysis/SpatialAnalyzer.h"
@@ -24,6 +25,7 @@
 #include "plugin-shared/ui/PluginLookAndFeel.h"
 #include "plugin-shared/ui/ProcessingToolbar.h"
 #include "plugin-shared/ui/Theme.h"
+#include "plugin-shared/ui/UserGuide.h"
 #include "ui/BandStrip.h"
 #include "ui/FullBandPanel.h"
 #include "ui/SpatialSpectrogramView.h"
@@ -80,6 +82,7 @@ ImageControlEditor::ImageControlEditor(ImageControlProcessor& owner) :
                 openSettings();
             }
         },
+        plugin_shared::userGuideOpener(userGuide(), content),
         [this](juce::PopupMenu menu, const juce::PopupMenu::Options& options) {
             menuPresenter(std::move(menu), options);
         },

@@ -98,7 +98,10 @@ Read the architecture section of the area you change before changing DSP, state,
   the descriptors of the editor settings that Settings offers in `SettingsChoices.*`,
   the context menu router and item builders in `ContextMenu.*`,
   the context menu sections of the sliders, parameter buttons, and meters in `ContextMenuSections.*`,
-  the dark and light themes, and the theme preference that every editor of both plugins shares.
+  the dark and light themes, the theme preference that every editor of both plugins shares,
+  and the user guide in `UserGuide.*`, which writes the embedded page to a temporary file and opens it.
+  Each plugin embeds its page of `docs/user-guide/html/`, and its `UserGuideTests.cpp` fails
+  when a parameter or a setting is missing from the guide.
   `plugin-shared/ui/particles/` holds the particle type and colours, the renderer, its look, and its queue,
   which know no graphics API, and `plugin-shared/ui/particles/metal/` the Metal backend for macOS.
   `plugin-shared/ui/particles/direct3d/` holds the Direct3D 11 backend, which Windows uses, and its HLSL shaders,

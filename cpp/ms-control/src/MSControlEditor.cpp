@@ -6,6 +6,7 @@
 
 #include "MSControlEditor.h"
 
+#include "MSControlGuide.h"
 #include "MSControlProcessor.h"
 #include "Parameters.h"
 #include "plugin-shared/dsp/LinkwitzRileySplitter.h"
@@ -26,6 +27,7 @@
 #include "plugin-shared/ui/SoloButton.h"
 #include "plugin-shared/ui/Theme.h"
 #include "plugin-shared/ui/ThemePreference.h"
+#include "plugin-shared/ui/UserGuide.h"
 #include "SettingsPanel.h"
 
 #include <algorithm>
@@ -251,6 +253,7 @@ MSControlEditor::MSControlEditor(MSControlProcessor& owner, plugin_shared::Conte
                 openSettings();
             }
         },
+        plugin_shared::userGuideOpener(userGuide(), content),
         std::move(menuPresenter)
     ),
     bandRowsShown(parameterBandCount()),

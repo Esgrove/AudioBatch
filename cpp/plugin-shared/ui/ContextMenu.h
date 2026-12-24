@@ -89,11 +89,10 @@ private:
 };
 
 /// Opens the context menus of an editor: the section of the nearest registered element,
-/// under the pointer or with the keyboard focus, then the general section with Theme, Editor scale, and Settings.
-/// A right click and a Control click on macOS open it through a mouse listener on the editor content
-/// and all its children. A juce::TextEditor keeps its own menu.
-/// The editor forwards its key events for Shift+F10 and the Windows menu key.
-/// The editor owns the router and destroys it before the content.
+/// under the pointer or with the keyboard focus, then the general section with Theme, Editor scale, Settings, and User
+/// guide. A right click and a Control click on macOS open it through a mouse listener on the editor content and all its
+/// children. A juce::TextEditor keeps its own menu. The editor forwards its key events for Shift+F10 and the Windows
+/// menu key. The editor owns the router and destroys it before the content.
 class ContextMenuRouter final : public juce::MouseListener
 {
 public:
@@ -102,6 +101,7 @@ public:
         juce::Component& editorContent,
         EditableProcessor& editedProcessor,
         std::function<void()> settingsOpener,
+        std::function<void()> guideOpener,
         ContextMenuPresenter menuPresenter = showContextMenu,
         std::function<bool()> menuKeyState = isMenuKeyDown
     );
@@ -142,6 +142,8 @@ private:
     std::vector<ContextMenuEntry> entries;
     /// Opens the editor's Settings.
     std::function<void()> openSettings;
+    /// Opens the user guide, or empty where the plugin cannot open it.
+    std::function<void()> openGuide;
     /// Shows each built menu.
     ContextMenuPresenter presenter;
     /// Returns whether the Windows menu key is held.

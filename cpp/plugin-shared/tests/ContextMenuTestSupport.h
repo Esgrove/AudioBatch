@@ -141,6 +141,7 @@ inline juce::StringArray generalLines()
         "Editor scale/150%",
         "Editor scale/200%",
         "Settings...",
+        "User guide",
     };
 }
 

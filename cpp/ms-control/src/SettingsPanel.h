@@ -1,12 +1,13 @@
 /// Declares SettingsPanel, the content of MS Control's Settings callout:
 /// the processing choices that are set once rather than played, the stereo scope,
-/// the interface settings of both plugins, and the build information.
+/// the interface settings of both plugins, the user guide, and the build information.
 
 #pragma once
 
 #include "plugin-shared/state/ParameterHistory.h"
 #include "plugin-shared/ui/BuildInfoButton.h"
 #include "plugin-shared/ui/SettingsControls.h"
+#include "plugin-shared/ui/UserGuide.h"
 #include "scope/ScopeSettingsSection.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -63,6 +64,8 @@ private:
     ScopeSettingsSection scopeSettings;
     /// Theme, editor scale, and meter range.
     plugin_shared::InterfaceSettings interfaceSettings;
+    /// Opens the user guide in the browser.
+    plugin_shared::UserGuideButton userGuideButton;
     /// Version, build date, and commit at the bottom of the panel.
     plugin_shared::BuildInfoButton buildInfoButton;
 };

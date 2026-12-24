@@ -9,6 +9,7 @@
 #include "plugin-shared/ui/ControlSlider.h"
 #include "plugin-shared/ui/PluginLookAndFeel.h"
 #include "plugin-shared/ui/RadioChoice.h"
+#include "plugin-shared/ui/UserGuide.h"
 #include "ProcessingState.h"
 #include "tests/ControlLayoutTestSupport.h"
 #include "tests/ViewInteractionTestSupport.h"
@@ -490,12 +491,15 @@ TEST(SettingsPanel, ViewportBoundsNaturalContentWithoutEmbeddedHelp)
         EXPECT_EQ(settingsControl<juce::Component>(panel, "displayControlsHelp"), nullptr);
         auto* shortcuts = settingsControl<juce::TextButton>(panel, "showKeyboardShortcuts");
         auto* reset = settingsControl<juce::TextButton>(panel, "resetDisplayAppearance");
+        auto* guide = settingsControl<plugin_shared::UserGuideButton>(panel, "openUserGuide");
         ASSERT_NE(shortcuts, nullptr);
+        ASSERT_NE(guide, nullptr);
         ASSERT_NE(reset, nullptr);
         auto* buildInfo = settingsControl<plugin_shared::BuildInfoButton>(panel, "buildInfo");
         ASSERT_NE(buildInfo, nullptr);
         EXPECT_GE(shortcuts->getY() - reset->getBottom(), 8);
-        EXPECT_GE(buildInfo->getY() - shortcuts->getBottom(), 8);
+        EXPECT_GE(guide->getY() - shortcuts->getBottom(), 8);
+        EXPECT_GE(buildInfo->getY() - guide->getBottom(), 8);
         EXPECT_EQ(panel.getNaturalHeight() - buildInfo->getBottom(), buildInfo->getX());
         viewport->setViewPosition(0, content->getHeight());
         if (maximumHeight < content->getHeight()) {
@@ -503,8 +507,8 @@ TEST(SettingsPanel, ViewportBoundsNaturalContentWithoutEmbeddedHelp)
         } else {
             EXPECT_EQ(viewport->getViewPositionY(), 0);
         }
-        if (maximumHeight >= shortcuts->getHeight()) {
-            const auto bounds = viewport->getLocalArea(shortcuts, shortcuts->getLocalBounds());
+        if (maximumHeight >= guide->getHeight()) {
+            const auto bounds = viewport->getLocalArea(guide, guide->getLocalBounds());
             EXPECT_GE(bounds.getY(), 0);
             EXPECT_LE(bounds.getBottom(), viewport->getViewHeight());
         }

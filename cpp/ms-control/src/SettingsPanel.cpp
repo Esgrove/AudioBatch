@@ -4,11 +4,13 @@
 #include "SettingsPanel.h"
 
 #include "BuildInfo.h"
+#include "MSControlGuide.h"
 #include "Parameters.h"
 #include "plugin-shared/ParameterSupport.h"
 #include "plugin-shared/state/ParameterHistory.h"
 #include "plugin-shared/ui/Explanations.h"
 #include "plugin-shared/ui/SettingsControls.h"
+#include "plugin-shared/ui/UserGuide.h"
 #include "scope/ScopeSettingsSection.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -23,6 +25,10 @@ namespace
 {
 /// Space above the first section, in pixels.
 constexpr int TOP_INSET {4};
+/// Height of the user guide button with the gap above it, or nothing where the plugin cannot open its guide.
+constexpr int USER_GUIDE_HEIGHT {
+    plugin_shared::USER_GUIDE_AVAILABLE ? plugin_shared::SETTINGS_FOOTER_GAP + plugin_shared::SETTINGS_ROW_HEIGHT : 0
+};
 }  // namespace
 
 /// Returns the choices of the Processing section: the Pan law, then the Phase and Slope of the crossovers.
@@ -62,6 +68,7 @@ SettingsPanel::SettingsPanel(
     processingSettings(parameters, history, processingChoices()),
     scopeSettings(editorState),
     interfaceSettings(editorState),
+    userGuideButton(userGuide()),
     buildInfoButton(JucePlugin_Name, build_info::VERSION, build_info::BUILD_DATE, build_info::COMMIT)
 {
     plugin_shared::identifySettingsControl(*this, "settings-panel", "Settings");
@@ -74,6 +81,8 @@ SettingsPanel::SettingsPanel(
     content.addAndMakeVisible(processingSettings);
     content.addAndMakeVisible(scopeSettings);
     content.addAndMakeVisible(interfaceSettings);
+    content.addChildComponent(userGuideButton);
+    userGuideButton.setVisible(plugin_shared::USER_GUIDE_AVAILABLE);
     content.addAndMakeVisible(buildInfoButton);
     juce::Desktop::getInstance().addFocusChangeListener(this);
     setSize(plugin_shared::SETTINGS_PANEL_WIDTH, getNaturalHeight());
@@ -90,7 +99,7 @@ int SettingsPanel::getNaturalHeight() const
 {
     return TOP_INSET + processingSettings.naturalHeight() + plugin_shared::SETTINGS_SECTION_TOP_GAP
         + SCOPE_SETTINGS_HEIGHT + plugin_shared::SETTINGS_SECTION_TOP_GAP + plugin_shared::INTERFACE_SETTINGS_HEIGHT
-        + plugin_shared::SETTINGS_FOOTER_GAP + plugin_shared::SETTINGS_BUILD_INFO_HEIGHT
+        + USER_GUIDE_HEIGHT + plugin_shared::SETTINGS_FOOTER_GAP + plugin_shared::SETTINGS_BUILD_INFO_HEIGHT
         + plugin_shared::SETTINGS_MARGIN;
 }
 
@@ -126,6 +135,10 @@ void SettingsPanel::resized()
     scopeSettings.setBounds(area.removeFromTop(SCOPE_SETTINGS_HEIGHT));
     area.removeFromTop(plugin_shared::SETTINGS_SECTION_TOP_GAP);
     interfaceSettings.setBounds(area.removeFromTop(plugin_shared::INTERFACE_SETTINGS_HEIGHT));
+    if constexpr (plugin_shared::USER_GUIDE_AVAILABLE) {
+        area.removeFromTop(plugin_shared::SETTINGS_FOOTER_GAP);
+        userGuideButton.setBounds(area.removeFromTop(plugin_shared::SETTINGS_ROW_HEIGHT));
+    }
     area.removeFromTop(plugin_shared::SETTINGS_FOOTER_GAP);
     buildInfoButton.setBounds(area.removeFromTop(plugin_shared::SETTINGS_BUILD_INFO_HEIGHT));
 }

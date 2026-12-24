@@ -106,7 +106,7 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   `ContextMenuRouter` listens on an editor's content and all its children.
   A right click, a Control click on macOS, Shift+F10,
   or the Windows menu key opens the section of the nearest registered element under the pointer
-  or with the keyboard focus, then Theme, Editor scale, and Settings.
+  or with the keyboard focus, then Theme, Editor scale, Settings, and User guide.
   A text editor keeps its own menu.
   A button under a menu press is not clicked.
   The editor forwards its key presses and key state changes,

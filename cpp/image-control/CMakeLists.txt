@@ -307,6 +307,8 @@ set(PLUGIN_SHARED_SOURCES
     "${PLUGIN_SHARED_DIR}/ui/ThemePreference.h"
     "${PLUGIN_SHARED_DIR}/ui/TooltipOverlay.cpp"
     "${PLUGIN_SHARED_DIR}/ui/TooltipOverlay.h"
+    "${PLUGIN_SHARED_DIR}/ui/UserGuide.cpp"
+    "${PLUGIN_SHARED_DIR}/ui/UserGuide.h"
 )
 
 include("${PLUGIN_SHARED_DIR}/ParticleBackend.cmake")
@@ -320,6 +322,8 @@ set(IMAGE_CONTROL_SOURCES
     "${IMAGE_CONTROL_DIR}/src/ImageControlEditorMenus.cpp"
     "${IMAGE_CONTROL_DIR}/src/ImageControlEditorWindows.cpp"
     "${IMAGE_CONTROL_DIR}/src/ImageControlEditor.h"
+    "${IMAGE_CONTROL_DIR}/src/ImageControlGuide.cpp"
+    "${IMAGE_CONTROL_DIR}/src/ImageControlGuide.h"
     "${IMAGE_CONTROL_DIR}/src/ImageControlProcessor.cpp"
     "${IMAGE_CONTROL_DIR}/src/ImageControlProcessor.h"
     "${IMAGE_CONTROL_DIR}/src/Parameters.cpp"
@@ -454,6 +458,14 @@ juce_add_binary_data(
             "${REPOSITORY_ROOT}/assets/RobotoMono-Regular.ttf" "${REPOSITORY_ROOT}/assets/RobotoMono-SemiBold.ttf"
 )
 
+# The user guide that the plugin opens from its settings, built and checked by cargo xtask guides.
+juce_add_binary_data(
+    ImageControlGuide
+    HEADER_NAME ImageControlGuideData.h
+    NAMESPACE ImageControlGuideData
+    SOURCES "${REPOSITORY_ROOT}/docs/user-guide/html/ImageControl-User-Guide.html"
+)
+
 foreach(plugin_target IN LISTS IMAGE_CONTROL_PLUGIN_TARGETS)
     target_link_libraries(
         ${plugin_target}
@@ -463,6 +475,7 @@ foreach(plugin_target IN LISTS IMAGE_CONTROL_PLUGIN_TARGETS)
             juce::juce_dsp
             ${PLUGIN_PARTICLE_LIBRARIES}
             PluginFonts
+            ImageControlGuide
         PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags
     )
 endforeach()
@@ -804,9 +817,11 @@ if(IMAGE_CONTROL_BUILD_TESTS)
         "${IMAGE_CONTROL_DIR}/tests/StereoHistoryEditorTests.cpp"
         "${IMAGE_CONTROL_DIR}/tests/StereoHistoryTests.cpp"
         "${IMAGE_CONTROL_DIR}/tests/ThemeTests.cpp"
+        "${IMAGE_CONTROL_DIR}/tests/UserGuideTests.cpp"
         "${PLUGIN_SHARED_DIR}/tests/SnapshotSupport.h"
         "${PLUGIN_SHARED_DIR}/tests/ThemeTestSupport.h"
         "${PLUGIN_SHARED_DIR}/tests/TooltipTestSupport.h"
+        "${PLUGIN_SHARED_DIR}/tests/UserGuideTestSupport.h"
         "${IMAGE_CONTROL_DIR}/tests/TestMain.cpp"
     )
     add_executable(ImageControlTests ${IMAGE_CONTROL_TEST_SOURCES})

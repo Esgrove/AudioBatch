@@ -3,12 +3,14 @@
 #include "ui/SettingsPanel.h"
 
 #include "BuildInfo.h"
+#include "ImageControlGuide.h"
 #include "Parameters.h"
 #include "plugin-shared/ui/ControlSlider.h"
 #include "plugin-shared/ui/RadioChoice.h"
 #include "plugin-shared/ui/SettingsChoices.h"
 #include "plugin-shared/ui/SettingsControls.h"
 #include "plugin-shared/ui/Theme.h"
+#include "plugin-shared/ui/UserGuide.h"
 #include "ui/SettingsChoices.h"
 
 #include <algorithm>
@@ -53,7 +55,8 @@ SettingsPanel::SettingsPanel(
     state(editorState),
     processingSettings(parameters, history, crossoverChoices()),
     interfaceSettings(editorState),
-    buildInfoButton(JucePlugin_Name, build_info::VERSION, build_info::BUILD_DATE, build_info::COMMIT)
+    buildInfoButton(JucePlugin_Name, build_info::VERSION, build_info::BUILD_DATE, build_info::COMMIT),
+    userGuideButton(userGuide())
 {
     plugin_shared::identifySettingsControl(*this, "displaySettings", "Settings");
     setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
@@ -207,6 +210,8 @@ SettingsPanel::SettingsPanel(
     keyboardShortcutsButton.setTooltip("Open the keyboard and pointer shortcuts submenu. F1.");
     keyboardShortcutsButton.onClick = [this] { showKeyboardShortcuts(); };
     content.addAndMakeVisible(keyboardShortcutsButton);
+    content.addChildComponent(userGuideButton);
+    userGuideButton.setVisible(plugin_shared::USER_GUIDE_AVAILABLE);
 
     content.addAndMakeVisible(processingSettings);
     content.addAndMakeVisible(interfaceSettings);
@@ -432,6 +437,10 @@ void SettingsPanel::layoutPreferences(const int width)
     resetAppearanceButton.setBounds(takeRow(plugin_shared::SETTINGS_ROW_HEIGHT));
     nextY += plugin_shared::SETTINGS_FOOTER_GAP;
     keyboardShortcutsButton.setBounds(takeRow(plugin_shared::SETTINGS_ROW_HEIGHT));
+    if constexpr (plugin_shared::USER_GUIDE_AVAILABLE) {
+        nextY += plugin_shared::SETTINGS_FOOTER_GAP;
+        userGuideButton.setBounds(takeRow(plugin_shared::SETTINGS_ROW_HEIGHT));
+    }
     nextY += plugin_shared::SETTINGS_FOOTER_GAP;
     buildInfoButton.setBounds(takeRow(plugin_shared::SETTINGS_BUILD_INFO_HEIGHT));
 }
