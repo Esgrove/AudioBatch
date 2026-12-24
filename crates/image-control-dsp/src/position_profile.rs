@@ -132,8 +132,8 @@ impl PositionProfile {
         let lower = (place as usize).min(POSITION_PROFILE_BINS - 2);
         let upper_share = place - lower as f32;
         if let Some([first, second]) = self.levels.get_mut(lower..lower + 2) {
-            *first += power * (1.0 - upper_share);
-            *second += power * upper_share;
+            *first = power.mul_add(1.0 - upper_share, *first);
+            *second = power.mul_add(upper_share, *second);
         }
     }
 
