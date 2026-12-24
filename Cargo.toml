@@ -141,7 +141,8 @@ clack-extensions = { git = "https://github.com/Esgrove/clack", rev = "56835d8476
 clack-host = { git = "https://github.com/Esgrove/clack", rev = "56835d8476511e2142dfa9c9379862e7c71460da" }
 clack-plugin = { git = "https://github.com/Esgrove/clack", rev = "56835d8476511e2142dfa9c9379862e7c71460da" }
 # The Esgrove/Symphonia fork is the upstream main branch, whose decoder fixes are not released yet,
-# with overflow checks for malformed WAV formats and CAF fields.
+# with overflow checks for malformed WAV formats and CAF fields, the frame count of AIFF headers as a limit,
+# and the last frame of FLAC files that have other data after the audio.
 # Keep the revision equal to the one in fuzz/Cargo.toml.
 symphonia = { git = "https://github.com/Esgrove/Symphonia", rev = "63e88fc06017366ba5bb54c066b4964fe0056c6c" }
 symphonia-common = { git = "https://github.com/Esgrove/Symphonia", rev = "63e88fc06017366ba5bb54c066b4964fe0056c6c" }
