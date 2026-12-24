@@ -9,6 +9,7 @@
 #include "analysis/NativeWaveformBuilder.h"
 #include "analysis/NativeWaveformData.h"
 #include "analysis/SpectrogramData.h"
+#include "analysis/Sqlite.h"
 #include "gui/PreviewArtifactDecoder.h"
 #include "gui/PreviewEnrichmentScheduler.h"
 #include "serato/SeratoPreviewLoader.h"
@@ -32,6 +33,8 @@
 #include <mutex>
 #include <optional>
 #include <span>
+#include <sqlite3.h>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -220,6 +223,38 @@ private:
     bool spectrogramCompleted {false};
 };
 
+/// Holds the write lock of a database on a connection of its own, like another application that writes to it.
+/// The lock ends after the given time, which the destructor waits for.
+class DatabaseWriteLock final
+{
+public:
+    /// Takes the lock and starts the time.
+    DatabaseWriteLock(const juce::File& databaseFile, const std::chrono::milliseconds duration)
+    {
+        sqlite3* opened = nullptr;
+        held = sqlite3_open(databaseFile.getFullPathName().toRawUTF8(), &opened) == SQLITE_OK;
+        database.reset(opened);
+        held = held && sqlite::execute(*database, "BEGIN IMMEDIATE;");
+        releaseThread = std::jthread([this, duration] {
+            std::this_thread::sleep_for(duration);
+            database.reset();
+        });
+    }
+
+    /// Returns true when the lock was taken.
+    [[nodiscard]] bool wasTaken() const noexcept
+    {
+        return held;
+    }
+
+private:
+    /// The connection, which only the release thread uses once it runs.
+    sqlite::Database database;
+    /// Joined before the connection it closes is destroyed.
+    std::jthread releaseThread;
+    bool held {false};
+};
+
 /// Captures lightweight source geometry without retaining measurements or waveform blobs.
 PreviewEnrichmentCandidate candidateFor(const juce::File& file)
 {
@@ -251,6 +286,7 @@ private:
     void testPersistence(const juce::File& first);
     void testProgress(const juce::File& first, const juce::File& second);
     void testScheduling(const juce::File& first, const juce::File& second);
+    void testShutdown(const juce::File& first);
     void testStreamingWaveformChunks();
     void testStreamingWaveformInvalidInputs();
     void testStreamingWaveformSnapshots();
@@ -266,6 +302,7 @@ void PreviewEnrichmentTests::runTest()
     testScheduling(first, second);
     testProgress(first, second);
     testPersistence(first);
+    testShutdown(first);
     testMetadata(first);
     testArtifacts(first);
     testWaveforms(first);
@@ -595,8 +632,9 @@ void PreviewEnrichmentTests::testPersistence(const juce::File& first)
         scheduler.persistOperation(std::move(output), std::move(source));
         expect(outputSpectrum.expired());
         expect(sourceSpectrum.expired());
-        scheduler.stop();
+        // Released first, because stopping waits for the queued row.
         probe->release(std::numeric_limits<std::size_t>::max());
+        scheduler.stop();
         expect(probe->waitForFinished(1));
     }
 
@@ -638,6 +676,66 @@ void PreviewEnrichmentTests::testPersistence(const juce::File& first)
         probe->release(std::numeric_limits<std::size_t>::max());
         expect(probe->waitForFinished(2));
         expectEquals(probe->getMaximumActive(), 1);
+    }
+}
+
+/// Destroys the scheduler right after an explicit edit, as quitting the application does.
+void PreviewEnrichmentTests::testShutdown(const juce::File& first)
+{
+    const auto record = analyzeFile(first);
+    expect(!record.hasError());
+    const CustomGainUpdate update {
+        .file = first,
+        .customGain = Decibels {-4.5f},
+        .fileSize = record.fileSize,
+        .modifiedTimeMs = record.modifiedTimeMs,
+    };
+    const auto storedGain = [&](AnalysisCache& cache) {
+        return cache.getCustomGain(first, record.fileSize, record.modifiedTimeMs).value_or(Decibels {}).value;
+    };
+
+    beginTest("Quitting stores a gain edit while another connection locks the database");
+    // The longer lock outlasts the time that one write waits for it.
+    for (const auto duration : {std::chrono::milliseconds(300), std::chrono::milliseconds(2300)}) {
+        const TemporaryDirectory directory;
+        const auto database = directory.getChildFile("cache.db");
+        AnalysisCache cache(database);
+        expect(cache.storeAnalysis(record));
+        const DatabaseWriteLock lock(database, duration);
+        expect(lock.wasTaken());
+        {
+            PreviewEnrichmentScheduler scheduler(database, {});
+            scheduler.storeCustomGains({update});
+        }
+        expectWithinAbsoluteError(storedGain(cache), -4.5f, 0.0001f);
+    }
+
+    beginTest("Quitting stores a gain edit after the row that it belongs to");
+    {
+        const TemporaryDirectory directory;
+        const auto database = directory.getChildFile("cache.db");
+        AnalysisCache cache(database);
+        expect(cache.open());
+        {
+            PreviewEnrichmentScheduler scheduler(database, {});
+            scheduler.storeCustomGains({update});
+            scheduler.persistOperation(record);
+        }
+        expect(cache.getAnalysis(first).has_value());
+        expectWithinAbsoluteError(storedGain(cache), -4.5f, 0.0001f);
+    }
+
+    beginTest("Quitting does not wait for a gain edit without a row");
+    {
+        const TemporaryDirectory directory;
+        const auto database = directory.getChildFile("cache.db");
+        AnalysisCache cache(database);
+        expect(cache.open());
+        PreviewEnrichmentScheduler scheduler(database, {});
+        scheduler.storeCustomGains({update});
+        const auto started = std::chrono::steady_clock::now();
+        scheduler.stop();
+        expect(std::chrono::steady_clock::now() - started < std::chrono::seconds(2));
     }
 }
 

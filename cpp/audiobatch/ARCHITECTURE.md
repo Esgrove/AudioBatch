@@ -241,7 +241,9 @@ unless Clear All Files discarded that run's presentation events.
   feeding the `analysis/` `NativeWaveformBuilder` and `SpectrogramBuilder` without a loudness meter.
   The waveform builder serializes JUCE thumbnails directly, without source-backed `AudioThumbnailCache` decoding.
   Coalesced explicit gain edits and committed output persistence share the worker, ahead of optional repair.
-  Shutdown cancels artifact publication without joining a worker against UI delivery.
+  Shutdown cancels artifact publication without joining a worker against UI delivery,
+  and waits up to five seconds for the queued gain edits and output rows,
+  repeating a gain edit that a locked database refused.
 - **Gain-adjusted loudness.** `AudioInfoPanel` owns a separate cancellable `BackgroundRunner` worker.
   It debounces selection and custom-gain changes, measures hard-clipped loudness,
   and derives an empirical integrated limiter estimate rather than rendering a plugin.

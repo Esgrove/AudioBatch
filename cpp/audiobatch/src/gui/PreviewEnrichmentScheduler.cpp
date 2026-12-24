@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <deque>
 #include <memory>
@@ -63,6 +64,8 @@ struct PreviewEnrichmentState {
 
     /// Wakes the worker when work arrives or the scheduler stops.
     std::condition_variable condition;
+    /// Wakes the shutdown when the worker retires a job.
+    std::condition_variable retired;
     /// Protects every non-atomic field shared with the worker.
     std::mutex mutex;
 
@@ -84,6 +87,11 @@ struct PreviewEnrichmentState {
     /// Successfully retired directory paths, preventing selected promotion from counting a file twice.
     std::unordered_set<juce::String> completedPaths;
 
+    /// End of the time that shutdown waits for explicit writes, set before stopped.
+    std::chrono::steady_clock::time_point writeDeadline;
+
+    /// True while the active job stores gain edits or a committed output.
+    bool activeWrite {false};
     /// True while foreground work has finished and directory repair may read missing artifacts.
     bool gateOpen {false};
     /// True when deferred gain edits should be retried once.
@@ -101,6 +109,12 @@ struct PreviewEnrichmentState {
 
 namespace
 {
+/// How long quitting waits for the worker to store the queued explicit edits and committed outputs.
+/// It covers two attempts at a database that another connection keeps locked for the whole busy timeout.
+constexpr std::chrono::seconds SHUTDOWN_WRITE_TIMEOUT {5};
+/// Pause before the worker repeats a refused write while the application quits.
+constexpr std::chrono::milliseconds SHUTDOWN_RETRY_INTERVAL {250};
+
 /// A committed output and the captured source row to remove if conversion changed its path.
 struct EnrichmentOutput {
     AudioAnalysisRecord output;
@@ -305,6 +319,13 @@ void enrich(
     }
 }
 
+/// Returns true while an explicit write is queued, or deferred with a retry that is due.
+/// The caller holds the queue mutex.
+bool hasQueuedWrites(const PreviewEnrichmentState& state)
+{
+    return !state.gains.empty() || !state.outputs.empty() || (state.retryDeferredGains && !state.deferredGains.empty());
+}
+
 /// Moves explicit edits first, retrying an unavailable source row only once after foreground completion.
 void takeGains(PreviewEnrichmentState& state, EnrichmentJob& job)
 {
@@ -352,7 +373,7 @@ std::optional<EnrichmentJob> nextJob(PreviewEnrichmentState& state)
         return state.stopped || !state.gains.empty() || !state.outputs.empty() || state.retryDeferredGains
             || state.selectionPending || (state.gateOpen && !state.pending.empty());
     });
-    if (state.stopped && state.gains.empty() && state.outputs.empty()) {
+    if (state.stopped && !hasQueuedWrites(state)) {
         return std::nullopt;
     }
     EnrichmentJob job;
@@ -368,6 +389,7 @@ std::optional<EnrichmentJob> nextJob(PreviewEnrichmentState& state)
     }
     job.loadGeneration = state.loadGeneration;
     job.interruption = state.interruption;
+    state.activeWrite = !job.gains.empty() || job.output.has_value();
     state.activeCandidate = job.candidate;
     state.activePath = job.candidate ? job.candidate->file.getFullPathName() : juce::String();
     state.activeInterruption = job.interruption;
@@ -375,14 +397,43 @@ std::optional<EnrichmentJob> nextJob(PreviewEnrichmentState& state)
     return job;
 }
 
+/// Returns true when a refused gain edit has the row that it belongs to, so only a locked database can refuse it.
+bool hasMeasuredRow(AnalysisCache& cache, const CustomGainUpdate& gain)
+{
+    if (!cache.open()) {
+        return true;
+    }
+    const auto record = cache.getAnalysis(gain.file);
+    return record && record->fileSize == gain.fileSize && record->modifiedTimeMs == gain.modifiedTimeMs;
+}
+
+/// Stores one explicit edit, and returns false when the database refused it or has no row for it yet.
+/// While the application quits there is no later attempt, so a refused edit is repeated until the shutdown gives up.
+bool persistGain(PreviewEnrichmentState& state, const CustomGainUpdate& gain)
+{
+    const auto mayRepeat = [&state] {
+        const std::scoped_lock lock(state.mutex);
+        return state.stopped && std::chrono::steady_clock::now() < state.writeDeadline;
+    };
+    while (state.cache.storeCustomGains({gain}) <= 0) {
+        if (!mayRepeat() || !hasMeasuredRow(state.cache, gain)) {
+            return false;
+        }
+        std::this_thread::sleep_for(SHUTDOWN_RETRY_INTERVAL);
+    }
+    return true;
+}
+
 /// Persists coalesced explicit edits, retaining only a bounded retry when the measured row is not ready yet.
 void persistGains(PreviewEnrichmentState& state, const EnrichmentJob& job)
 {
     for (const auto& gain : job.gains) {
-        const auto stored = state.cache.storeCustomGains({gain}) > 0;
+        const auto stored = persistGain(state, gain);
         const std::scoped_lock lock(state.mutex);
         if (!stored && !job.retryingGains && !state.gains.contains(gain.file.getFullPathName())) {
             state.deferredGains.insert_or_assign(gain.file.getFullPathName(), gain);
+            // No foreground completion follows a shutdown, so the retry comes after the queued outputs.
+            state.retryDeferredGains = state.retryDeferredGains || state.stopped;
         }
     }
 }
@@ -440,6 +491,8 @@ void retireJob(PreviewEnrichmentState& state, const EnrichmentJob& job, const bo
     state.activePath.clear();
     state.activeCandidate.reset();
     state.activity.clear();
+    state.activeWrite = false;
+    state.retired.notify_all();
 }
 
 /// Runs one job at a time, giving coalesced explicit gains precedence over optional audio work.
@@ -473,7 +526,7 @@ PreviewEnrichmentScheduler::PreviewEnrichmentScheduler(
     std::thread([shared = state] { run(*shared); }).detach();
 }
 
-/// Requests cancellation without a message-thread join or worker-to-UI rendezvous.
+/// Cancels optional work and stores the queued explicit edits, without joining the worker.
 PreviewEnrichmentScheduler::~PreviewEnrichmentScheduler()
 {
     stop();
@@ -574,12 +627,27 @@ void PreviewEnrichmentScheduler::clear()
 }
 
 /// Invalidates all publication and drains queued explicit writes after the current cancellable stage exits.
-/// Returns without joining, so callback captures remain worker-owned and must tolerate overlapping shutdown.
+/// Waits for those writes up to SHUTDOWN_WRITE_TIMEOUT, because the process can end once the owner is destroyed,
+/// and returns at once without any, or when the scheduler was stopped before.
+/// The worker is not joined, so callback captures remain worker-owned and must tolerate overlapping shutdown.
+/// It never waits for the message thread, so waiting for it there cannot deadlock.
 void PreviewEnrichmentScheduler::stop()
 {
+    std::unique_lock lock(state->mutex);
+    if (state->stopped) {
+        return;
+    }
+    state->writeDeadline = std::chrono::steady_clock::now() + SHUTDOWN_WRITE_TIMEOUT;
+    state->retryDeferredGains = true;
     state->stopped = true;
     ++state->interruption;
     state->condition.notify_one();
+    if (!state->retired.wait_until(
+            lock, state->writeDeadline, [this] { return !state->activeWrite && !hasQueuedWrites(*state); }
+        ))
+    {
+        utils::logWarn("Quitting before the queued gain edits and output rows were stored");
+    }
 }
 
 /// Coalesces only explicit edits by path and preserves their latest captured source identity.

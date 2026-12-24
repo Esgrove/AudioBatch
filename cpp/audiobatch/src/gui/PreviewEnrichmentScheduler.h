@@ -1,6 +1,7 @@
 /// One GUI-owned admission path for native waveforms, spectrograms, Serato metadata and ordered cache edits.
 /// Selected and directory requests share one expensive worker, with a post-measurement completion gate.
 /// Shared worker state owns its cache connection and can finish cancellation without joining the GUI thread.
+/// Shutdown waits for the queued explicit edits up to a limit, because the process can end right afterwards.
 
 #pragma once
 
