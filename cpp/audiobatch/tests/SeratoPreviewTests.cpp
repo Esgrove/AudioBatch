@@ -106,6 +106,7 @@ juce::String panelValue(const AudioInfoPanel& panel, const juce::String& name)
     }
     return {};
 }
+
 /// Finds actual visible metric text without depending on private label storage.
 bool hasVisibleMetricText(const AudioInfoMetric& metric, const juce::String& text)
 {

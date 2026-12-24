@@ -914,6 +914,7 @@ void NormalizationTests::runFileTests()
         expectEquals(source.getSize(), normalizedSize);
     }
 }
+
 /// Checks that every source maps to a sibling `.aif` file.
 void NormalizationTests::runOutputPathTests()
 {

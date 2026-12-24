@@ -183,8 +183,11 @@ public:
     }
 
 private:
+    /// Bytes before the samples, with the sizes of the full file.
     Bytes header;
+    /// Length of the whole file in bytes.
     juce::int64 length {0};
+    /// Next byte to read.
     juce::int64 position {0};
 };
 }  // namespace

@@ -17,6 +17,8 @@ extern bool (*isEventBlockedByModalComps)(NSEvent*);
 
 namespace audiobatch::tests
 {
+/// Dispatches window events, timers, and asynchronous callbacks for the given time.
+/// Only the message thread may call it.
 /// Follows the loop that JUCE compiles only when modal loops are permitted.
 void dispatchMessagesFor(const std::chrono::milliseconds duration)
 {

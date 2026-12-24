@@ -9,8 +9,6 @@
 
 namespace audiobatch::tests
 {
-/// Dispatches window events, timers, and asynchronous callbacks for the given time.
-/// Only the message thread may call it.
 void dispatchMessagesFor(std::chrono::milliseconds duration);
 
 /// Dispatches queued messages until the condition holds, and returns false when it does not within 30 seconds.

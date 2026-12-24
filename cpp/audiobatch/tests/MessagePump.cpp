@@ -15,6 +15,8 @@ bool dispatchNextMessageOnSystemQueue(bool returnIfNoPendingMessages);
 
 namespace audiobatch::tests
 {
+/// Dispatches window events, timers, and asynchronous callbacks for the given time.
+/// Only the message thread may call it.
 void dispatchMessagesFor(const std::chrono::milliseconds duration)
 {
     const auto deadline = std::chrono::steady_clock::now() + duration;

@@ -729,6 +729,7 @@ juce::StringArray buildSubcommandUsage(const juce::String& executableName, const
 
     return lines;
 }
+
 /// Returns the arguments of the literal paths after "--", which are never options.
 juce::Array<juce::ArgumentList::Argument> literalArguments(const juce::StringArray& literals)
 {

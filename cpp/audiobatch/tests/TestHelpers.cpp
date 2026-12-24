@@ -136,6 +136,7 @@ public:
     {
         return opened;
     }
+
     /// Reports whether a render callback is registered.
     bool isPlaying() override
     {
@@ -243,6 +244,7 @@ public:
     {
         return state.outputDeviceNames;
     }
+
     /// Allows output-only operation without an input device name.
     bool hasSeparateInputsAndOutputs() const override
     {

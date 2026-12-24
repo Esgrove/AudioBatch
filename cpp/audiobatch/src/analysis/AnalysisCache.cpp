@@ -60,6 +60,7 @@ std::optional<AudioAnalysisStatus> statusFromColumn(const int value)
 
     return static_cast<AudioAnalysisStatus>(value);
 }
+
 /// Rejects SQLite coercions and values that cannot safely become a shared record.
 bool validRecordColumns(sqlite3_stmt& statement)
 {
@@ -171,6 +172,7 @@ bool validMeasurements(const AudioAnalysisRecord& record)
         && record.truePeakRight >= 0.0 && record.overallTruePeak >= 0.0 && validLoudness(record.maxShortTermLufs)
         && validLoudness(record.integratedLufs);
 }
+
 /// Restores required bounded histories independently of optional waveform and tag artifacts.
 bool readRequiredHistories(sqlite3_stmt& statement, AudioAnalysisRecord& record)
 {

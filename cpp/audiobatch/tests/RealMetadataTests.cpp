@@ -289,6 +289,7 @@ void RealMetadataTests::checkOverview(const serato::Overview& value, const juce:
         }
     }
 }
+
 /// Requires binary64 identity for stored grid positions and terminal tempos, never a timing tolerance.
 void RealMetadataTests::exactReal(const double actual, const double expected)
 {

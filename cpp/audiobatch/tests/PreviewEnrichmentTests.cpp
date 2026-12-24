@@ -252,6 +252,7 @@ private:
     sqlite::Database database;
     /// Joined before the connection it closes is destroyed.
     std::jthread releaseThread;
+    /// Whether the constructor took the write lock.
     bool held {false};
 };
 
