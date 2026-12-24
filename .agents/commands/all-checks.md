@@ -85,7 +85,8 @@ Leave the others to CI, as the Host Platform Checks section of `AGENTS.md` descr
 ## Formatting and shared tooling
 
 For `all`, run `cargo xtask format --check` from the repository root.
-It covers both projects, the plugins, the test plugin, shell scripts, Python, prose, and JSON in parallel.
+It covers both projects, the plugins, the test plugin, shell scripts, Python, prose, and JSON in parallel,
+and checks that the HTML user guides match their Markdown in `docs/user-guide/`.
 `--scope cpp`, `rust`, or `plugins` runs only the formatters that project needs, still over every file they format.
 
 The format tasks can skip optional tools such as shfmt and slb when absent.

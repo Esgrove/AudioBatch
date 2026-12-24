@@ -26,6 +26,9 @@ cargo xtask test --scope plugins --release --validate
 cargo xtask format --check
 cargo xtask lint --changed
 
+# Build the HTML user guides from docs/user-guide, which the format subcommand does as well
+cargo xtask guides
+
 # Package the Rust plugins without signing them
 cargo xtask bundle ms-control --release
 

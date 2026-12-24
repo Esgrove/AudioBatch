@@ -12,10 +12,10 @@ use crate::options::Options;
 use crate::parity::{self, Input, ParityArguments, Target};
 use crate::sanitize::{self, Sanitizer};
 use crate::session::Session;
-use crate::{audits, cpp, cpp_plugins, format, installer, lint, miri, mutants, nextest, rtsan, rust};
+use crate::{audits, cpp, cpp_plugins, format, installer, lint, miri, mutants, nextest, rtsan, rust, user_guide};
 
 /// Every task with its name.
-pub const TASKS: [(&str, Task); 80] = [
+pub const TASKS: [(&str, Task); 81] = [
     // Formatting
     ("format-cpp", |session, options| {
         format::cpp(session, options.write_format)
@@ -37,6 +37,9 @@ pub const TASKS: [(&str, Task); 80] = [
     }),
     ("format-prose", |session, options| {
         format::prose(session, options.write_format)
+    }),
+    ("format-guides", |session, options| {
+        user_guide::build(session, options.write_format)
     }),
     // Lints
     ("lint-rust", lint::rust),

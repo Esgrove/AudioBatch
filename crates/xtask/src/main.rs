@@ -42,6 +42,7 @@ mod sanitize;
 mod session;
 mod tasks;
 mod tools;
+mod user_guide;
 mod validators;
 mod version;
 

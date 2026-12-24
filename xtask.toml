@@ -46,6 +46,7 @@ tasks = [
   "format-python",
   "format-json",
   "format-prose",
+  "format-guides",
 ]
 
 [groups.lint]
@@ -68,6 +69,7 @@ tasks = [
   "format-python",
   "format-json",
   "format-prose",
+  "format-guides",
   "lint-rust",
   "lint-cpp",
   "lint-shell",
@@ -231,6 +233,7 @@ tasks = [
   "format-python",
   "format-json",
   "format-prose",
+  "format-guides",
   "lint-rust",
   "lint-cpp",
   "lint-shell",
@@ -319,6 +322,7 @@ tasks = [
   "format-python",
   "format-json",
   "format-prose",
+  "format-guides",
   "lint-rust",
   "lint-cpp",
   "lint-shell",
@@ -380,6 +384,14 @@ scopes = ["shared", "cpp", "rust", "plugins-cpp", "plugins-rust"]
 after = ["format-cpp", "format-cmake", "format-rust", "format-shell", "format-python"]
 skip_if_missing = { name = "slb", hint = "Install it with: cargo install --locked --git https://github.com/Esgrove/cli-tools" }
 builtin = "format-prose"
+
+# The HTML pages are built from the Markdown that the prose task reflows.
+[tasks.format-guides]
+label = "User guides"
+priority = 1
+scopes = ["shared", "cpp", "rust", "plugins-cpp", "plugins-rust"]
+after = ["format-prose"]
+builtin = "format-guides"
 
 # Lints
 

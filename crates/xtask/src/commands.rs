@@ -21,7 +21,7 @@ use crate::parity::{self, ParityArguments};
 use crate::paths::{Generator, Project, XTASK_CRATE, slashed};
 use crate::session::Session;
 use crate::version::{self, BumpArguments};
-use crate::{cores, digest, jobs_per_task, runner};
+use crate::{cores, digest, jobs_per_task, runner, user_guide};
 
 /// Leaves everything that is not a direct subcommand to the task runner, including its own help.
 #[derive(Debug, Parser)]
@@ -151,6 +151,14 @@ pub struct FormatArguments {
     runner: RunnerArguments,
 }
 
+/// Arguments of the guides subcommand.
+#[derive(Args, Clone, Debug)]
+pub struct GuideArguments {
+    /// Check that the pages match their sources without changing files
+    #[arg(short, long)]
+    check: bool,
+}
+
 /// Arguments of the lint subcommand.
 #[derive(Args, Clone, Debug)]
 pub struct LintArguments {
@@ -227,6 +235,8 @@ pub enum Command {
     Bundle(BundleArguments),
     /// Format every source file, or check the formatting
     Format(FormatArguments),
+    /// Build the HTML user guides from docs/user-guide, which the format subcommand does as well
+    Guides(GuideArguments),
     /// Lint the Rust, C++, shell, and Python sources and the workflows, without fixing anything by default
     Lint(LintArguments),
     /// Build the fuzz targets of a project, replay their corpora, and fuzz them for a bounded time, on macOS
@@ -425,6 +435,7 @@ impl Command {
                 };
                 runner(options).run_with_args(&arguments.runner.arguments(&["format"]))
             }
+            Self::Guides(arguments) => in_terminal(|session| user_guide::build(session, !arguments.check)),
             Self::Lint(arguments) => {
                 let files = match (arguments.changed, arguments.staged) {
                     (true, _) => FileSelection::Changed,

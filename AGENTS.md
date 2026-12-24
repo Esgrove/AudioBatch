@@ -161,6 +161,12 @@ Develop on either macOS or Windows, and require only the checks that the current
 - `cargo xtask format` runs clang-format, cmake-format, cargo fmt, rsorder, shfmt, ruff, jq with two-space indentation,
   and slb in parallel, and `--check` only verifies the formatting.
   `cargo xtask lint` reports warnings without applying fixes, which `--fix` applies.
+- `docs/user-guide/` holds the Markdown of the user guides, with one guide for both applications and one per plugin,
+  the shared part `stereo.md`, and the SVG diagrams.
+  `cargo xtask guides` builds one self-contained HTML page of each into `docs/user-guide/html/`,
+  with the formulas as MathML, and `cargo xtask format` does the same after the prose formatting.
+  Commit the pages with their sources, because `cargo xtask format --check` fails for an outdated page or a broken link.
+  Update the guide when a control, a setting, or a calculation that it describes changes.
 - `cargo xtask package` builds the installers of both applications and the C++ plugins in parallel,
   into `dist/windows/` or `dist/macos/`, with the options `--scope`, `--plugin`, `--sign`, and `--no-build`.
   Every app, CLI, and plugin gets a generated `THIRD-PARTY-NOTICES.txt` from `crates/xtask/src/notices.rs`.

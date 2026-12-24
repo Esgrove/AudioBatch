@@ -94,6 +94,16 @@ repos:
         language: system
         priority: 1
 
+      # After slb, which reflows the Markdown sources of the pages.
+      - id: user-guides
+        name: User Guides
+        description: Build the HTML user guides, which fails for a broken link or formula.
+        entry: cargo xtask guides
+        files: ^docs/user-guide/
+        language: system
+        pass_filenames: false
+        priority: 4
+
       # After ruff format, because both rewrite the same Python files.
       - id: ruff-check
         name: Python Lint
