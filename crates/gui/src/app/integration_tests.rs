@@ -29,7 +29,7 @@ use super::cue_start::CueStartIntent;
 use super::{AppOptions, AppView, LaunchOptions};
 use crate::control_ids;
 use crate::menus::{
-    AddFiles, CancelRun, ClearList, OpenAudioSettings, ReanalyzeSelected, RemoveSelected, SelectAll,
+    AddFiles, CancelRun, ClearList, OpenAudioSettings, ReanalyzeSelected, RemoveSelected, Rescan, SelectAll,
     SetPreviewViewMode, ToggleColumn, ToggleContinuePlayback, ToggleGainAdjustedMetrics, ToggleLoudnessGraph,
     ToggleOverloadLines, TogglePlayFromFirstCuePoint, TogglePreviewSection, ToggleSampleOverloads, ToggleSeratoColours,
     ToggleTruePeakOverloads,
@@ -2580,6 +2580,65 @@ async fn integration_reanalysis_waits_for_the_one_in_progress(cx: &mut TestAppCo
         let table = workflow.view.read(cx).table.read(cx).delegate();
         assert!(table.row_for(&second).expect("second row").ready_record().is_some());
     });
+}
+
+/// Removes files from a listed folder and scans it again in every way the application offers.
+/// A removed file returns only when it is added itself or after the list was cleared.
+#[gpui_kit::test]
+async fn integration_removed_files_stay_out_of_later_scans(cx: &mut TestAppContext) {
+    let workflow = Workflow::new(cx);
+    let folder = |name: &str, files: &[&str]| {
+        let folder = workflow.directory.path().join(name);
+        fs::create_dir(&folder).expect("source folder");
+        for file in files {
+            fs::copy(test_fixtures::fixture("sine_mono_44100_16.wav"), folder.join(file)).expect("source copy");
+        }
+        folder.canonicalize().expect("canonical folder")
+    };
+    let listed = folder("listed", &["kept.wav", "removed.wav", "removed-later.wav"]);
+    let other = folder("other", &["other.wav"]);
+    let [kept, removed, removed_later] = ["kept.wav", "removed.wav", "removed-later.wav"].map(|name| listed.join(name));
+    let assert_listed = |expected: &[&Path], context: &str, cx: &TestAppContext| {
+        cx.read(|cx| {
+            let table = workflow.view.read(cx).table.read(cx).delegate();
+            assert_eq!(table.len(), expected.len(), "{context}");
+            for path in expected {
+                assert!(table.row_for(path).is_some(), "{context}: {}", path.display());
+            }
+        });
+    };
+    workflow.add(vec![listed.clone()], cx);
+    workflow.idle(cx).await;
+    assert_listed(&[&kept, &removed, &removed_later], "scan", cx);
+
+    workflow.select(&removed, cx);
+    workflow.dispatch(RemoveSelected, cx);
+    workflow.add(vec![other.clone()], cx);
+    workflow.idle(cx).await;
+    let other_file = other.join("other.wav");
+    assert_listed(&[&kept, &removed_later, &other_file], "another folder was added", cx);
+
+    workflow.select(&removed_later, cx);
+    cx.update_window(workflow.window, |_, window, cx| {
+        window.dispatch_action(Box::new(Rescan), cx);
+        window.dispatch_action(Box::new(RemoveSelected), cx);
+    })
+    .expect("remove a file before the scan in progress has listed it");
+    workflow.idle(cx).await;
+    assert_listed(&[&kept, &other_file], "removed during a scan", cx);
+
+    workflow.dispatch(Rescan, cx);
+    workflow.idle(cx).await;
+    assert_listed(&[&kept, &other_file], "rescan", cx);
+
+    workflow.add(vec![removed.clone()], cx);
+    workflow.idle(cx).await;
+    assert_listed(&[&kept, &removed, &other_file], "added again", cx);
+
+    workflow.dispatch(ClearList, cx);
+    workflow.add(vec![listed], cx);
+    workflow.idle(cx).await;
+    assert_listed(&[&kept, &removed, &removed_later], "after the list was cleared", cx);
 }
 
 /// A renamed folder leaves one stale candidate for each of its files, and any number of them must drain.
