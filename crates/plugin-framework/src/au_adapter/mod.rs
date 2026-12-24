@@ -28,7 +28,7 @@ mod editor;
 mod tests;
 
 /// Incremented on every incompatible table or structure change. The component requires an exact match.
-pub const TABLE_VERSION: u32 = 4;
+pub const TABLE_VERSION: u32 = 5;
 /// Fixed byte length of a parameter or choice name, including the terminating zero.
 pub const PARAMETER_NAME_BYTES: usize = 64;
 
@@ -134,6 +134,20 @@ pub struct AuBytes {
     pub length: usize,
 }
 
+/// Smallest and largest size of an editor's container view in points.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct AuEditorLimits {
+    /// Smallest width.
+    pub minimum_width: u32,
+    /// Smallest height.
+    pub minimum_height: u32,
+    /// Largest width.
+    pub maximum_width: u32,
+    /// Largest height.
+    pub maximum_height: u32,
+}
+
 /// Main-thread callbacks from the editor to the component, which forwards them to the host.
 /// The component keeps `context` valid until `editor_close` returns for the same token.
 #[repr(C)]
@@ -214,6 +228,8 @@ pub struct AuTable {
     pub restore_state: unsafe extern "C" fn(instance: *const AuHandle, data: *const u8, length: usize) -> i32,
     /// Reads the editor's last accepted logical size in points.
     pub editor_size: unsafe extern "C" fn(token: u64, width: *mut u32, height: *mut u32) -> i32,
+    /// Reads the sizes in points that the editor accepts at its chosen scale.
+    pub editor_limits: unsafe extern "C" fn(token: u64, limits: *mut AuEditorLimits) -> i32,
     /// Attaches the editor to a live `NSView` on the main thread.
     pub editor_open:
         unsafe extern "C" fn(token: u64, parent: *mut c_void, width: u32, height: u32, host: *const AuHost) -> i32,
@@ -320,6 +336,7 @@ pub const fn table<P: PluginDescription>() -> AuTable {
         free_bytes,
         restore_state: restore_state::<P>,
         editor_size: editor_size::<P>,
+        editor_limits: editor_limits::<P>,
         editor_open: editor_open::<P>,
         editor_resize,
         editor_close,
@@ -830,6 +847,29 @@ unsafe extern "C" fn editor_size<P: PluginDescription>(token: u64, width: *mut u
         unsafe {
             width.write(native_width as u32);
             height.write(native_height as u32);
+        }
+        STATUS_OK
+    })
+}
+
+/// Reads the smallest and largest window of a live instance's editor, which follow the plugin and the chosen scale.
+unsafe extern "C" fn editor_limits<P: PluginDescription>(token: u64, limits: *mut AuEditorLimits) -> i32 {
+    if limits.is_null() {
+        return STATUS_INVALID_ARGUMENT;
+    }
+    contain_panic(STATUS_PANICKED, || {
+        let Some(instance) = lookup::<P>(token) else {
+            return STATUS_INVALID_STATE;
+        };
+        let bounds = instance.instance.geometry.native_bounds(1.0);
+        // SAFETY: the output was checked non-null and is owned by the component.
+        unsafe {
+            limits.write(AuEditorLimits {
+                minimum_width: bounds.minimum.0 as u32,
+                minimum_height: bounds.minimum.1 as u32,
+                maximum_width: bounds.maximum.0 as u32,
+                maximum_height: bounds.maximum.1 as u32,
+            });
         }
         STATUS_OK
     })

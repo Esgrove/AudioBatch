@@ -27,13 +27,6 @@ namespace esgrove::image_control::au
 {
 namespace
 {
-/// Smallest editor size in points, matching the Rust editor bounds.
-constexpr std::uint32_t MINIMUM_WIDTH {760};
-/// Smallest editor height in points.
-constexpr std::uint32_t MINIMUM_HEIGHT {600};
-/// Largest editor size in points.
-constexpr std::uint32_t MAXIMUM_SIZE {4096};
-
 /// Reports an editor gesture boundary to every host listener of the parameter.
 void gesture(void* context, std::uint32_t parameter, bool begin)
 {
@@ -70,11 +63,11 @@ bool requestResize(void* context, std::uint32_t width, std::uint32_t height)
     return true;
 }
 
-/// Clamps a view dimension to the editor's bounds in whole points.
-std::uint32_t clampDimension(CGFloat value, std::uint32_t minimum)
+/// Clamps a view dimension to the limits of the editor in whole points.
+std::uint32_t clampDimension(CGFloat value, std::uint32_t minimum, std::uint32_t maximum)
 {
     return static_cast<std::uint32_t>(
-        std::clamp(std::lround(value), static_cast<long>(minimum), static_cast<long>(MAXIMUM_SIZE))
+        std::clamp(std::lround(value), static_cast<long>(minimum), static_cast<long>(maximum))
     );
 }
 }  // namespace
@@ -107,24 +100,30 @@ std::uint32_t clampDimension(CGFloat value, std::uint32_t minimum)
         .changed = esgrove::image_control::au::changed,
         .requestResize = esgrove::image_control::au::requestResize,
     };
+    esgrove::image_control::au::EditorLimits limits {};
+    if (_table->editorLimits(_token, &limits) != esgrove::image_control::au::Status::ok) {
+        return nil;
+    }
     const auto width
-        = esgrove::image_control::au::clampDimension(size.width, esgrove::image_control::au::MINIMUM_WIDTH);
+        = esgrove::image_control::au::clampDimension(size.width, limits.minimumWidth, limits.maximumWidth);
     const auto height
-        = esgrove::image_control::au::clampDimension(size.height, esgrove::image_control::au::MINIMUM_HEIGHT);
+        = esgrove::image_control::au::clampDimension(size.height, limits.minimumHeight, limits.maximumHeight);
     _open = _table->editorOpen(_token, (__bridge void*)self, width, height, &_host)
         == esgrove::image_control::au::Status::ok;
     return _open ? self : nil;
 }
 
-/// Forwards every frame change, from the host or from the editor's own grip, to the editor within its bounds.
+/// Forwards every frame change, from the host or from the editor's own grip, to the editor within its limits.
+/// They are read again for each change, because they follow the chosen editor scale.
 - (void)setFrameSize:(NSSize)size
 {
     [super setFrameSize:size];
-    if (_open) {
+    esgrove::image_control::au::EditorLimits limits {};
+    if (_open && _table->editorLimits(_token, &limits) == esgrove::image_control::au::Status::ok) {
         (void)_table->editorResize(
             _token,
-            esgrove::image_control::au::clampDimension(size.width, esgrove::image_control::au::MINIMUM_WIDTH),
-            esgrove::image_control::au::clampDimension(size.height, esgrove::image_control::au::MINIMUM_HEIGHT)
+            esgrove::image_control::au::clampDimension(size.width, limits.minimumWidth, limits.maximumWidth),
+            esgrove::image_control::au::clampDimension(size.height, limits.minimumHeight, limits.maximumHeight)
         );
     }
 }

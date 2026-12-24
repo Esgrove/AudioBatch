@@ -3,6 +3,7 @@
 use std::mem::{offset_of, size_of};
 
 use super::*;
+use crate::geometry::EditorScale;
 use crate::test_plugin::TestPlugin;
 use crate::test_schema::{BYPASS, GAIN, LISTEN, LISTEN_CHOICES, MODE, MODE_CHOICES, SCHEMA, SECOND_VERSION_STATE};
 
@@ -142,13 +143,16 @@ fn abi_layout_matches_the_c_header() {
     assert_eq!(table.version, TABLE_VERSION);
     assert_eq!(table.size as usize, size_of::<AuTable>());
     assert_eq!(table.parameter_count, PARAMETER_COUNT);
-    assert_eq!(size_of::<AuTable>(), 184);
+    assert_eq!(size_of::<AuTable>(), 192);
     assert_eq!(offset_of!(AuTable, create), 16);
     assert_eq!(offset_of!(AuTable, bus_layout), 40);
     assert_eq!(offset_of!(AuTable, render), 80);
     assert_eq!(offset_of!(AuTable, parameter_choice), 96);
     assert_eq!(offset_of!(AuTable, timing), 120);
-    assert_eq!(offset_of!(AuTable, editor_close), 176);
+    assert_eq!(offset_of!(AuTable, editor_limits), 160);
+    assert_eq!(offset_of!(AuTable, editor_close), 184);
+    assert_eq!(size_of::<AuEditorLimits>(), 16);
+    assert_eq!(offset_of!(AuEditorLimits, maximum_width), 8);
     assert_eq!(size_of::<AuBusLayout>(), 8);
     assert_eq!(size_of::<AuPrepared>(), 8);
     assert_eq!(size_of::<AuParameterInfo>(), 104);
@@ -458,6 +462,46 @@ fn destroyed_tokens_no_longer_resolve() {
     drop(instance);
     // SAFETY: both outputs are writable, and the destroyed token is rejected.
     let status = unsafe { (table().editor_size)(token, &raw mut width, &raw mut height) };
+    assert_eq!(status, STATUS_INVALID_STATE);
+}
+
+/// The container view bounds its editor by the sizes of the plugin at the chosen scale, which every size fits.
+#[test]
+fn editor_limits_follow_the_plugin_and_its_scale() {
+    let instance = TestInstance::new();
+    // SAFETY: the handle is live.
+    let token = unsafe { (table().token)(instance.0) };
+    let sizes = TestPlugin::EDITOR_SIZES;
+    let mut limits = AuEditorLimits::default();
+    for (scale, factor) in [
+        (EditorScale::Percent100, 1.0),
+        (EditorScale::Percent150, 1.5),
+        (EditorScale::Percent200, 2.0),
+    ] {
+        instance.instance().instance.geometry.set_scale(scale);
+        // SAFETY: the output is writable.
+        assert_eq!(unsafe { (table().editor_limits)(token, &raw mut limits) }, STATUS_OK);
+        let scaled = |length: u32| (f64::from(length) * factor) as u32;
+        let expected = AuEditorLimits {
+            minimum_width: scaled(sizes.minimum.width),
+            minimum_height: scaled(sizes.minimum.height),
+            maximum_width: scaled(sizes.maximum.width),
+            maximum_height: scaled(sizes.maximum.height),
+        };
+        assert_eq!(limits, expected);
+        let (mut width, mut height) = (0, 0);
+        // SAFETY: both outputs are writable.
+        let status = unsafe { (table().editor_size)(token, &raw mut width, &raw mut height) };
+        assert_eq!(status, STATUS_OK);
+        assert!((limits.minimum_width..=limits.maximum_width).contains(&width));
+        assert!((limits.minimum_height..=limits.maximum_height).contains(&height));
+    }
+    // SAFETY: a null output is rejected before it is written.
+    let status = unsafe { (table().editor_limits)(token, std::ptr::null_mut()) };
+    assert_eq!(status, STATUS_INVALID_ARGUMENT);
+    drop(instance);
+    // SAFETY: the output is writable, and the destroyed token is rejected.
+    let status = unsafe { (table().editor_limits)(token, &raw mut limits) };
     assert_eq!(status, STATUS_INVALID_STATE);
 }
 

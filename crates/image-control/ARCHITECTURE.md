@@ -508,6 +508,7 @@ and the bundle exports only its factory.
   The container reaches its component only through an editor token, which stops resolving when the component is destroyed.
   Editor gestures and values reach the host through `AUEventListenerNotify` and `AUParameterSet` on the main thread.
   A grip resize sets the container's frame, which hosts follow.
+  The container keeps the editor within the limits that the table reports for the plugin and its chosen scale.
 
 [`au/tests/audit_upstream.py`](../plugin-framework/au/tests/audit_upstream.py)
 checks the pinned SDK paths that these overrides rely on.

@@ -16,7 +16,7 @@ struct Instance;
 /// Identifies the table of the plugin that the build selects. Spells the subtype of its component.
 constexpr std::uint32_t TABLE_MAGIC {IMAGE_CONTROL_AU_TABLE_MAGIC};
 /// Incremented on every incompatible table or structure change. The component requires an exact match.
-constexpr std::uint32_t TABLE_VERSION {4};
+constexpr std::uint32_t TABLE_VERSION {5};
 /// Fixed byte length of a parameter or choice name, including the terminating zero.
 constexpr std::size_t PARAMETER_NAME_BYTES {64};
 
@@ -92,6 +92,18 @@ struct Bytes {
     std::uint8_t* data {nullptr};
     /// Number of initialized bytes.
     std::size_t length {0};
+};
+
+/// Smallest and largest size of an editor's container view in points.
+struct EditorLimits {
+    /// Smallest width.
+    std::uint32_t minimumWidth {0};
+    /// Smallest height.
+    std::uint32_t minimumHeight {0};
+    /// Largest width.
+    std::uint32_t maximumWidth {0};
+    /// Largest height.
+    std::uint32_t maximumHeight {0};
 };
 
 /// Main-thread callbacks from the editor to the component.
@@ -174,6 +186,8 @@ struct Table {
     Status (*restoreState)(const Instance* instance, const std::uint8_t* data, std::size_t length);
     /// Reads the editor's last accepted logical size in points.
     Status (*editorSize)(std::uint64_t token, std::uint32_t* width, std::uint32_t* height);
+    /// Reads the sizes in points that the editor accepts at its chosen scale.
+    Status (*editorLimits)(std::uint64_t token, EditorLimits* limits);
     /// Attaches the editor to a live `NSView` on the main thread.
     Status (*editorOpen)(
         std::uint64_t token,
@@ -188,13 +202,16 @@ struct Table {
     void (*editorClose)(std::uint64_t token);
 };
 
-static_assert(sizeof(Table) == 184);
+static_assert(sizeof(Table) == 192);
 static_assert(offsetof(Table, create) == 16);
 static_assert(offsetof(Table, busLayout) == 40);
 static_assert(offsetof(Table, render) == 80);
 static_assert(offsetof(Table, parameterChoice) == 96);
 static_assert(offsetof(Table, timing) == 120);
-static_assert(offsetof(Table, editorClose) == 176);
+static_assert(offsetof(Table, editorLimits) == 160);
+static_assert(offsetof(Table, editorClose) == 184);
+static_assert(sizeof(EditorLimits) == 16);
+static_assert(offsetof(EditorLimits, maximumWidth) == 8);
 static_assert(sizeof(BusLayout) == 8);
 static_assert(sizeof(Prepared) == 8);
 static_assert(sizeof(ParameterInfo) == 104);
