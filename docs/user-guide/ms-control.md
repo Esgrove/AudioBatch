@@ -13,66 +13,88 @@ They have the same controls and the same sound.
 2. Lower **Width** to make the track narrower, or raise it to make it wider.
 3. Use **Pan** to place it.
 4. Press **Mono** to check that the track is still there in mono, and press it again.
-5. Press **Bypass** to compare with the original.
+5. Compare with **Bypass**. Match the loudness with **Output Gain** and check the channel peaks in the host.
+6. If only the bass needs narrowing, reset the main Width to 1.00 and work on band 1 instead.
 
 At its default settings the output is the input, bit for bit.
 
+![Signal flow for stereo input.](diagrams/ms-control-flow.svg)
+
 ## Controls
 
-### Input
+### Global input controls
 
-| Control | What it does |
-| --- | --- |
-| **Swap L/R** | Exchanges the left and the right channel |
-| **Invert Left** | Turns the polarity of the left channel around |
+| Control          | What it does                                   |
+| ---------------- | ---------------------------------------------- |
+| **Swap L/R**     | Exchanges the left and the right channel       |
+| **Invert Left**  | Turns the polarity of the left channel around  |
 | **Invert Right** | Turns the polarity of the right channel around |
 
-Invert one channel when a sound disappears in mono.
-Inverting both changes nothing that you can hear on its own.
+These switches affect the whole track before any split. Swap comes first, then the two polarity switches.
+Use them for a reversed stereo recording or a known wiring error.
+Inverting both reverses the waveform without changing the stereo balance.
+It can change how the track adds to other microphones.
 
 ### Levels and image
 
-| Control | Range | What it does |
-| --- | --- | --- |
-| **Mid** | Off, −60 to +12 dB | The level of what both channels share |
-| **Side** | Off, −60 to +12 dB | The level of what differs between the channels. Off makes the track mono |
-| **Width** | 0.00 to 2.00 | Multiplies Side after the levels. 0 is mono, 1 is unchanged, and 2 doubles Side |
-| **Recover** | 0 to 200% | Adds the Side that Width below 1 removes back to Mid, turned by 90° in phase |
-| **Pan** | 100% left to 100% right | Moves the image toward one channel |
-| **Output Gain** | −24 to +12 dB | The level of the output |
+| Control         | Range                   | What it does                                                                                  |
+| --------------- | ----------------------- | --------------------------------------------------------------------------------------------- |
+| **Mid**         | Off, −60 to +12 dB      | The level of the half-sum of the channels                                                     |
+| **Side**        | Off, −60 to +12 dB      | The level of what differs between the channels. Off removes Side before Recover and Pan       |
+| **Width**       | 0.00 to 2.00            | Scales the channel difference before Pan. 0 removes it, 1 keeps it and 2 raises it by 6.02 dB |
+| **Recover**     | 0 to 200%               | Feeds a phase-shifted share of the Side removed by narrowing into Mid                         |
+| **Pan**         | 100% left to 100% right | Moves the image toward one channel                                                            |
+| **Output Gain** | −24 to +12 dB           | The level of the output                                                                       |
 
 **Recover** helps when narrowing makes a sound lose its reverb or its detail.
-It has no effect while Width is 1 or higher, or while Side is off.
+One Recover setting serves all bands.
+It adds signal only where the combined Width is below 1 and Side is present and turned up.
+In Minimum mode, nonzero Recover can still change the phase of the whole track even when it adds no signal.
+See [Width and Recover](#width-and-recover) for listening examples and the signal math.
 
 ### Bands
 
 **Bands** chooses 2, 3, or 4 bands.
-Each band has its own **Mid**, **Side**, and **Width**, which add to the main controls:
-levels in dB add up, and widths multiply.
+On stereo input, each band has three icon toggles in addition to the global input switches.
+Reducing the band count keeps the hidden bands' trims and switches.
+They have no effect until those bands are active again.
+Look for opposing arrows for **Swap** and a slashed circle marked **L** or **R** for polarity.
+After the split, **Swap** exchanges the channels of that band,
+then **Invert L** and **Invert R** reverse the polarity of the resulting channels.
+This happens before Mid and Side gains, Width and Recover. The band switches are unavailable on mono input.
+
+Each band has its own **Mid**, **Side** and **Width** trims.
+Mid and Side levels add to the main settings in dB. Widths multiply.
+For example, main Width 1.20 and band Width 0.75 give 0.90, so Recover can act in that band.
+Pan moves the joined bands, not each band separately.
 Hosts list them as **Band 1: Mid** and so on.
 **Solo** plays one or several bands alone.
 
-| Bands | Crossovers in use | Default |
-| --- | --- | --- |
-| 2 | **Low Crossover** | 120 Hz |
-| 3 | and **Mid Crossover** | 500 Hz |
-| 4 | and **High Crossover** | 5 kHz |
+| Bands | Crossovers in use      | Default |
+| ----- | ---------------------- | ------- |
+| 2     | **Low Crossover**      | 120 Hz  |
+| 3     | and **Mid Crossover**  | 500 Hz  |
+| 4     | and **High Crossover** | 5 kHz   |
 
 Neighbouring crossovers stay at least a third of an octave apart.
-While every band is at its default, the sound skips the crossovers and stays bit for bit the same.
-A higher window gives each slider of a band a line of its own.
+With neutral trims and band switches and all bands audible, the sound does not need a split.
+The main controls still work, and Linear still adds delay.
+Make the window taller to give each band slider a line of its own.
 
 ### Listening
 
-| Control | What it does |
-| --- | --- |
+| Control    | What it does                                                                            |
+| ---------- | --------------------------------------------------------------------------------------- |
 | **Listen** | **Stereo** plays the output. **Mid** and **Side** play only that part, on both speakers |
-| **Mono** | Folds what plays to mono, also while bypassed |
-| **Delta** | Plays only what the plugin changes. Silence means that it changes nothing |
-| **Bypass** | Passes the input through |
+| **Mono**   | Folds what plays to mono, also while bypassed                                           |
+| **Delta**  | Subtracts an aligned dry reference for the audible bands before Listen                  |
+| **Bypass** | Passes the input through                                                                |
 
-These are for checking and not part of presets.
-They do affect renders, so turn them off when you are done.
+To hear just a bass edit, solo band 1, leave Output Gain at 0 dB and switch on Delta.
+Listen in Stereo first, then select Side to hear the difference signal's Side on both speakers.
+Bypass skips Delta and Listen, not Mono.
+Before rendering, restore Stereo and clear Solo, Delta, Mono and Bypass.
+These checks affect the output but are not in presets.
 
 ### Editing
 
@@ -82,11 +104,17 @@ The preset menu loads, saves, renames, deletes, imports, and exports sounds.
 
 ## Meters
 
-- **Mid** and **Side** show the peaks of the output.
+The meters follow the final output, including Listen, Bypass and Mono.
+
+- **Mid** and **Side** show sample peaks, not channel or true peaks.
   The bars fall at 24 dB per second, and the number keeps the highest peak until you click it.
 - **Correlation** runs from −1 to +1. The line is live, the yellow highlight is the trend,
   and the trail is the recent range. [Correlation](#correlation) explains the numbers.
-- **Width** is the level of Side relative to Mid. 0 is mono, and above 1 the Side is louder.
+- **Width** is the measured Side-to-Mid RMS ratio, not the Width setting. Zero means no Side.
+  Above 1 the Side is stronger. One channel alone gives width 1 and no correlation.
+
+A mono output has no stereo readings. With **Listen: Side** on stereo output, both channels play the same signal,
+so the meters show Mid even though the scope deliberately shows Side.
 
 ## Stereo scope
 
@@ -97,13 +125,13 @@ Choose a display with the arrows, its name, or the Left and Right keys.
 
 ![Mid points up and Side points sideways in the first three displays.](diagrams/stereo-image.svg)
 
-| Display | What it shows | How to read it |
-| --- | --- | --- |
-| **Lissajous** | Every sample | A vertical line is mono, a cloud is wide, and a horizontal line is out of phase |
-| **Polar sample** | The same samples in a half disc | As Lissajous, with everything folded to the upper half |
-| **Polar level** | The level of each frequency in its direction | Louder is further out. A narrow beam is mono, and a fan is wide |
-| **Mid/Side history** | The recent levels of Mid and Side | The closer Side comes to Mid, the wider the sound |
-| **Position histogram** | The level at each position from left to right | A peak in the middle is centred, and a broad line is spread out |
+| Display                | What it shows                                 | How to read it                                                                                                                           |
+| ---------------------- | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| **Lissajous**          | Stereo sample pairs                           | A vertical line means identical channels, a diagonal can mean one channel alone, and a horizontal line means equal and opposite channels |
+| **Polar sample**       | The same samples in a half disc               | As Lissajous, with everything folded to the upper half                                                                                   |
+| **Polar level**        | The level of each frequency in its direction  | Louder is further out. A vertical beam suggests mono. A tilted beam can be a single panned source                                        |
+| **Mid/Side history**   | Recent Mid and Side peaks                     | Compare attacks and tails. The peaks can occur at different times                                                                        |
+| **Position histogram** | The level at each position from left to right | A central peak means similar channel levels, not necessarily matching phase                                                              |
 
 With **Listen: Side** the speakers play the Side on both channels, which would look like mono.
 The scope still draws it sideways, where the Side lies in the image,
@@ -111,17 +139,20 @@ so you can tell it from the Mid at a glance.
 
 ### Colours
 
-**Level** tells how loud each sample is, in dBFS:
+**Level** uses the louder channel of each sample pair in Lissajous and Polar sample.
+Polar level uses spectral power instead. The scale is in dBFS:
 
 ![Level colours.](diagrams/level-colours.svg)
 
-**Frequency** tells which part of the spectrum a sound is in:
+**Frequency** separates the sample plots into low, middle and high components at 250 Hz and 4 kHz.
+These boundaries do not follow the audio crossovers. Polar level colours individual frequencies:
 
 ![Frequency colours.](diagrams/frequency-colours.svg)
 
-**Phase** tells how the channels relate:
+**Phase** uses short-term correlation (10 ms) in the sample plots, and local spectral coherence in Polar level.
+The meter averages over a longer interval:
 
-![Phase colours. Red parts disappear in mono.](diagrams/phase-colours.svg)
+![Phase colours. Red warns of possible cancellation. Check in mono.](diagrams/phase-colours.svg)
 
 ### Placement
 
@@ -135,28 +166,38 @@ In a window that is too small for both, the scope covers the controls.
 ### Narrow the bass of a track
 
 1. Leave **Bands** at 2, and set the crossover to between 100 and 150 Hz.
-2. Set **Width** of band 1 to 0.00.
+2. Solo band 1, listen for how much of the instrument falls below the split, then clear Solo.
+3. Set band 1 **Width** to 0.00. Leave main Width at 1.00 and Pan centred.
+4. If the low notes lose body, try Recover at 50%. Listen again with the upper band playing.
 
 ### Make a track wider without losing it in mono
 
 1. Raise **Width** to between 1.10 and 1.40.
 2. Watch the correlation. Lower Width if it stays below 0.
-3. Compare with **Mono** on and off. The level should stay close.
+3. Compare with **Mono** on and off. Listen for the lead and the attack, not just overall volume.
+   Widening alone does not raise the Mid level, but it can raise stereo peaks.
 
 ### Bring a vocal forward
 
-Raise **Mid** by 1 to 2 dB instead of the whole track, or lower **Side** by the same amount.
+If the vocal is centred, raise **Mid** by 1 to 2 dB or lower **Side** by the same amount.
+Compare at matched loudness. Other centred sounds will move with the vocal.
 
 ### Fix a track that disappears in mono
 
-1. Look at Lissajous. A horizontal shape means that the channels are opposite.
-2. Press **Invert Left** or **Invert Right**, and keep it if the shape turns upright.
-3. If the shape stays round, lower **Width** and raise **Recover** instead.
+1. Compare stereo and mono. A nearly horizontal Lissajous trace suggests opposite polarity.
+2. If the whole track is affected, try global **Invert Right**.
+   If only the bass vanishes, try **Invert R** in band 1 instead.
+3. Clear Solo and check the result with the other tracks, especially near the crossover.
+   Undo the inversion if the centre thins out elsewhere. A timing mismatch calls for alignment, not a polarity switch.
+
+If the channels are simply reversed, use **Swap** instead. Two swaps, one global and one in a band,
+restore that band's original orientation when all polarity switches are off.
 
 ### Place a mono track
 
-Use **Pan**.
-Side, Width, Recover, and Swap are dimmed, because a mono track has no Side.
+Use a mono input and stereo output. The input is copied to both sides, so **Pan** can place it.
+With ordinary polarity there is no Side to widen. Inverting one copy makes the pair cancel in mono.
+On mono input Recover is disabled. On mono output Pan has no effect, and **Invert Left** reverses the single channel.
 Choose the **Pan law** in Settings by how much the level may rise:
 
 ![The level of both outputs for a mono track. Transfer adds the lost channel to the other one, up to 6 dB louder. Balance keeps the level of the other one.](diagrams/pan-laws.svg)
@@ -165,50 +206,50 @@ Choose the **Pan law** in Settings by how much the level may rise:
 
 Press **Side** in **Listen**.
 Reverb and effects are normal there.
-A lead vocal or a kick in the Side is a sign of a phase problem.
-
-## Filter phase
-
-**Phase** and **Slope** in Settings choose the crossovers of the bands.
-Minimum is the default here, because it adds no latency.
-They matter only while a band differs from its default, or while Recover is on.
-
-<!-- include: crossover-phase.md -->
+If a centred lead or kick is strong there, check for intentional doubling or panning before suspecting a phase problem.
 
 ## Settings
 
+Open Settings with the gear or the keyboard shortcut below.
+For a quiet track, raise scope Gain rather than Output Gain to enlarge the trace without changing the mix.
+Use a short Persistence to follow attacks and a longer one to see where a reverb tail sits.
+
 ### Processing settings
 
-| Setting | Choices | What it does |
-| --- | --- | --- |
-| **Pan law** | Transfer, Balance | How Pan moves the sound |
-| **Phase** | Linear, Minimum | The kind of the crossovers. See [Filter phase](#filter-phase) |
-| **Slope** | 24 dB/oct, 48 dB/oct | How steep the minimum-phase crossovers are |
+Leave **Minimum** on for recording. Choose **Linear** for a parallel path with host delay compensation.
+It adds about 91 ms at 48 kHz even with neutral bands. Slope only affects active Minimum crossovers.
+Pan law, band count, Phase and Slope are not automatable.
+
+| Setting     | Choices              | What it does                                                                    |
+| ----------- | -------------------- | ------------------------------------------------------------------------------- |
+| **Pan law** | Transfer, Balance    | Transfer moves the attenuated part across. Balance just turns down the far side |
+| **Phase**   | Linear, Minimum      | The kind of the crossovers. See [Filter phase](#filter-phase)                   |
+| **Slope**   | 24 dB/oct, 48 dB/oct | How steep the minimum-phase crossovers are                                      |
 
 ### Stereo scope settings
 
-| Setting | Choices | What it does |
-| --- | --- | --- |
-| **Show stereo scope** | On or off | Opens the scope |
-| **Layout** | Single, Grid | One display, or four |
-| **Placement** | Auto, Right, Left, Below, Above | The side of the controls that the scope stands on |
-| **Display** | Five displays | What the scope shows |
-| **Rendering** | Particles, Solid | How the scope is drawn |
-| **Colours** | Level, Frequency, Phase | What the colours of the scope tell |
-| **Trace** | Dots, Connected | Draws the samples as dots or as a line |
-| **Persistence** | 0.05 to 3 s | How long the picture takes to fade |
-| **Gain** | Auto, 0 to 24 dB | Enlarges the picture of quiet sounds. It does not change the sound |
-| **History span** | 5 to 60 s | How much time the Mid/Side history shows |
-| **Pause scope** | On or off | Stops the picture |
-| **Show frame rate** | On or off | The refresh rate of the scope |
+| Setting               | Choices                         | What it does                                               |
+| --------------------- | ------------------------------- | ---------------------------------------------------------- |
+| **Show stereo scope** | On or off                       | Opens the scope                                            |
+| **Layout**            | Single, Grid                    | One display, or four                                       |
+| **Placement**         | Auto, Right, Left, Below, Above | The side of the controls that the scope stands on          |
+| **Display**           | Five displays                   | What the scope shows                                       |
+| **Rendering**         | Particles, Solid                | How the scope is drawn                                     |
+| **Colours**           | Level, Frequency, Phase         | What the colours of the scope tell                         |
+| **Trace**             | Dots, Connected                 | Draws dots or a line in Lissajous and Polar sample         |
+| **Persistence**       | 0.05 to 3 s                     | How long the picture takes to fade                         |
+| **Gain**              | Auto, 0, 6, 12, 18 or 24 dB     | Enlarges the sample plots without changing audio or meters |
+| **History span**      | 5, 10, 30 or 60 s               | How much time the Mid/Side history shows                   |
+| **Pause scope**       | On or off                       | Stops the picture                                          |
+| **Show frame rate**   | On or off                       | The refresh rate of the scope                              |
 
 ### Interface settings
 
-| Setting | Choices | What it does |
-| --- | --- | --- |
-| **Theme** | Dark, Light | The colours of every ImageControl and MS Control editor |
-| **Editor scale** | 100 to 200% | The size of every control and of the window |
-| **Meter range** | −60 to −24, −24 to +12 dBFS | The bottom and the top of the peak meters |
+| Setting          | Choices                     | What it does                                            |
+| ---------------- | --------------------------- | ------------------------------------------------------- |
+| **Theme**        | Dark, Light                 | The colours of every ImageControl and MS Control editor |
+| **Editor scale** | 100 to 200%                 | The size of every control and of the window             |
+| **Meter range**  | −60 to −24, −24 to +12 dBFS | The bottom and the top of the peak meters               |
 
 Only Pan law, Phase, and Slope change the sound.
 **User guide** at the bottom of Settings opens this page.
@@ -218,136 +259,124 @@ Click the version below it to copy it, such as for a bug report.
 
 The shortcuts work while the plugin window has the focus and the host passes the keys on.
 
-| Action | macOS | Windows |
-| --- | --- | --- |
-| Undo | Cmd+Z | Ctrl+Z |
-| Redo | Cmd+Shift+Z or Cmd+Y | Ctrl+Shift+Z or Ctrl+Y |
-| Bypass | Cmd+B | Ctrl+B |
-| Delta | Cmd+D | Ctrl+D |
-| Settings | Cmd+comma | Ctrl+comma |
-| Change the display of the scope | Left and Right | Left and Right |
-| Menu of an element | Right-click or Control-click | Right-click or Shift+F10 |
+| Action                          | macOS                        | Windows                  |
+| ------------------------------- | ---------------------------- | ------------------------ |
+| Undo                            | Cmd+Z                        | Ctrl+Z                   |
+| Redo                            | Cmd+Shift+Z or Cmd+Y         | Ctrl+Shift+Z or Ctrl+Y   |
+| Bypass                          | Cmd+B                        | Ctrl+B                   |
+| Delta                           | Cmd+D                        | Ctrl+D                   |
+| Settings                        | Cmd+comma                    | Ctrl+comma               |
+| Change the display of the scope | Left and Right               | Left and Right           |
+| Menu of an element              | Right-click or Control-click | Right-click or Shift+F10 |
 
-| Control | Gesture |
-| --- | --- |
-| Reset | Double-click the slider |
-| Fine steps | Hold Shift while you drag, scroll, or press an arrow key |
-| Type a value | Click the number, type, and press Return |
-| Show one display of the grid alone | Double-click it, and again to return |
+| Control                            | Gesture                                                  |
+| ---------------------------------- | -------------------------------------------------------- |
+| Reset                              | Double-click the slider                                  |
+| Fine steps                         | Hold Shift while you drag, scroll, or press an arrow key |
+| Type a value                       | Click the number, type, and press Return                 |
+| Show one display of the grid alone | Double-click it, and again to return                     |
 
 ## Presets and projects
 
-A preset holds every sound setting, including the band count, the crossovers, Phase, Slope, and the Pan law.
+A preset holds the global input switches and each band's **Swap**, **Invert L** and **Invert R** toggles.
+It also holds the gains, Width, Recover, Pan, band count, crossovers, Phase, Slope and Pan law.
 Listen, Mono, Delta, Solo, Bypass, and the display settings are not part of it.
 The host saves both sounds, A and B, with the project, so a project never needs the preset files.
+Older projects and presets without the band channel switches load with all three off in every band.
+MS Control uses XML presets in the folders below.
+MS Control RS uses separate JSON presets. Replace `MSControl` in each path with `MSControl RS`.
+The files are not interchangeable.
 
-| System | Folder of the presets |
-| --- | --- |
-| macOS | `~/Library/Application Support/esgrove/MSControl/Presets` |
-| Windows | `%APPDATA%\esgrove\MSControl\Presets` |
+| System  | Folder of the presets                                     |
+| ------- | --------------------------------------------------------- |
+| macOS   | `~/Library/Application Support/esgrove/MSControl/Presets` |
+| Windows | `%APPDATA%\esgrove\MSControl\Presets`                     |
 
 ## Troubleshooting
 
-| Problem | What to check |
-| --- | --- |
-| I hear nothing | Turn **Delta** off, and set **Listen** to Stereo |
-| Side and Width are dimmed | The track is mono, so it has no Side |
-| Recover does nothing | It needs **Width** below 1 and **Side** above Off |
-| Everything I play is late | Phase is Linear. Choose Minimum in Settings |
-| A parallel track sounds hollow | The phase shift of Minimum works against the dry copy. Choose Linear, or turn Recover and the band changes off |
-| Turning Recover on or off clicks softly | Minimum fades between two phase responses for 20 ms. Leave it on, or choose Linear |
-| The scope is empty | It needs a stereo output, and Direct3D 11 on Windows or Metal on macOS. The sound does not depend on it |
+| Problem                            | What to check                                                                                                  |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| I hear nothing                     | Turn **Delta** off, and set **Listen** to Stereo                                                               |
+| Side and Width are dimmed          | The track is mono, so it has no Side                                                                           |
+| Recover does nothing               | Check stereo input, Side content and both Side gains. Main Width times band Width must be below 1              |
+| Everything I play is late          | Phase is Linear. Choose Minimum in Settings                                                                    |
+| A parallel track sounds hollow     | The phase shift of Minimum works against the dry copy. Choose Linear, or turn Recover and the band changes off |
+| A switch briefly changes the level | Compare settled settings. Phase changes fade out and back in                                                   |
+| The scope is empty                 | It needs a stereo output, and Direct3D 11 on Windows or Metal on macOS. The sound does not depend on it        |
 
 <!-- include: stereo.md -->
 
-## How it works
+<!-- include: width-recovery.md -->
 
-![The signal flow. Every change glides over 20 ms, so no control clicks.](diagrams/ms-control-flow.svg)
+## How MS Control combines the bands
 
-### Levels, Width, and Recover
+### Main settings and band trims
 
-The main controls and the trims of a band work together.
-With the levels $g_M$ and $g_S$ in dB of the main controls, $m$ and $s$ of the band, and the widths $w_0$ and $w_b$:
+For one active band, let $m,s$ be the main Mid and Side gains in dB and $m_b,s_b$ the matching trims in dB.
+Let $w_0,w_b$ be the main and band Width multipliers.
+The effective linear gains $G_M,G_S$ and Width $w$ for [Width and Recover](#width-and-recover) are
 
-$$G_M = 10^{(g_M + m)/20}, \qquad G_S = 10^{(g_S + s)/20}, \qquad w = w_0 \, w_b$$
+$$G_M=10^{(m+m_b)/20}, \qquad G_S=10^{(s+s_b)/20}, \qquad w=w_0 w_b$$
 
-$$M' = G_M M + r \, \max(0, 1 - w) \, G_S \, Q(S)$$
+Off at either gain stage makes the corresponding gain zero.
+Both Width controls range from 0 to 2, so the product can reach 4.
+Unlike ImageControl's full band Width, the main Width here enters each band's recovery calculation before summation.
+For example, main Width 0.80 and band Width 1.25 give unity, so that band contributes no recovered signal.
+The same Recover percentage applies to every band. There is no second Width stage after Pan.
 
-$$S' = w \, G_S \, S$$
+### Pan laws
 
-$r$ is Recover from 0 to 2, and $Q(S)$ is the Side with every frequency turned by 90°.
-Without that turn, adding the Side to the Mid would only bring back the left channel, because $M + S = L$.
+Let $L,R$ be the left and right samples of the joined bands and $L',R'$ the panned samples before Output Gain.
+For rightward Pan, $p$ runs from 0 at centre to 1 at hard right.
+Let $k$ be 1 for Transfer and 0 for Balance:
 
-![The Side that Width leaves, and the part of the removed Side that Recover adds to Mid.](diagrams/recover.svg)
+$$L'=(1-p)L, \qquad R'=R+kpL$$
 
-### Recover without latency
+For leftward Pan exchange left and right throughout and use the positive distance from centre.
+Transfer preserves the sum, not the power.
+At hard right identical inputs double on the right and opposite inputs cancel.
+Balance leaves the right channel unchanged, so a duplicated mono input loses 6.02 dB in the mono fold at hard right.
 
-A filter cannot turn every frequency by exactly 90° without a delay.
-MS Control instead passes the Mid and the Side through two different chains of allpass filters,
-which keep every level and shift the phase.
-Their phases are not flat, but they differ by 90° to within 1° from 20 Hz to 20 kHz.
-Each section of the chains, with its coefficient $a$, is:
+### Correlation and measured width
 
-$$A(z) = \frac{a - z^{-2}}{1 - a \, z^{-2}}, \qquad |A| = 1$$
+The meters use exponential averages with a 150 ms time constant.
+Let $v_L,v_R$ be the left and right output variances (mean square minus squared mean)
+and $c$ their covariance (mean product minus product of means).
+Correlation $\rho$ and the measured Side-to-Mid RMS ratio $q$ are
 
-This is why Recover shifts the phase of the whole track while it is on.
-With Linear phase, a symmetric filter does the same with latency and without that shift.
+$$\rho=\frac{c}{\sqrt{v_L v_R}}, \qquad q=\sqrt{\frac{v_L+v_R-2c}{v_L+v_R+2c}}$$
 
-### Pan
+Correlation needs both channels above −100 dBFS RMS after centring.
+If Mid is at or below that threshold, width is infinite with Side above threshold and unavailable otherwise.
 
-For a Pan of $p$ to the right, from 0 to 1, Transfer moves signal to the other channel:
+### Scope coordinates
 
-$$L' = (1 - p) \, L, \qquad R' = R + p \, L$$
+For a left and right sample pair $L,R$ in the scope feed, Lissajous uses horizontal coordinate $x$ positive right
+and vertical coordinate $y$ positive up, before display gain:
 
-Balance only turns one channel down:
+$$x=\frac{R-L}{\sqrt{2}}, \qquad y=\frac{L+R}{\sqrt{2}}$$
 
-$$L' = (1 - p) \, L, \qquad R' = R$$
+Polar sample negates both coordinates when $y$ is negative. This folds opposite polarities through the origin.
+Listen Side reverses the right channel for the scope only, keeping Side horizontal in these views.
 
-### Crossovers
+Polar level uses a bin's level over the meter range for its radius.
+Across a 1/32-octave neighbourhood, let $P_L,P_R$ be summed left and right spectral powers
+and $K$ the sum of the real parts of each left spectrum value times the conjugate of its right counterpart.
+For nonzero powers, the left-positive balance $b$ and signed coherence $c$ are
 
-The minimum-phase crossovers are Linkwitz-Riley filters, which are a Butterworth low-pass filter applied twice.
-With $s = jf/f_c$, the 24 dB/oct low-pass and high-pass filters are:
+$$b=\frac{P_L-P_R}{P_L+P_R}, \qquad c=\frac{K}{\sqrt{P_L P_R}}$$
 
-$$
-H_{\mathrm{low}} = \left( \frac{1}{s^2 + \sqrt{2} \, s + 1} \right)^2, \qquad
-H_{\mathrm{high}} = \left( \frac{s^2}{s^2 + \sqrt{2} \, s + 1} \right)^2
-$$
+The angle $\theta$ from vertical is positive **left**.
+Here $\mathrm{atan2}$ gives the quadrant-aware angle in radians from its second argument towards its first:
 
-At the crossover both are at −6 dB and in phase, so they add to exactly one in level.
-The sum turns the phase by 180° at the crossover, and by 360° far above it.
-With 48 dB/oct both numbers double.
-A band below a further crossover passes the allpass of that crossover too,
-so all bands have the same phase and add up without a dip.
+$$\theta=\frac{1}{2}\,\mathrm{atan2}\left(b,c\sqrt{1-b^2}\right)$$
 
-The linear-phase crossovers are symmetric filters of 8193 samples at 48 kHz.
-Their latency is half of the filter and one block of 256 samples:
+Equal in-phase channels point up. With one channel alone the balance is +1 or −1 and coherence is undefined.
+The display places the signal 45° towards the active channel.
+Nearly balanced bins with negative coherence are drawn on both horizontal edges rather than jumping between sides.
+The position histogram instead groups power by channel level difference,
+so opposite but equally loud channels still appear in the centre.
 
-$$T = \frac{4096 + 256}{48\,000 \, \mathrm{Hz}} = 90.7 \, \mathrm{ms}$$
+## Filter phase
 
-### Correlation and width
-
-The meters average the products of the channels with a time constant of 150 ms, after removing any DC offset.
-With the averages $\sigma_L^2$, $\sigma_R^2$, and $c$ of $L^2$, $R^2$, and $LR$:
-
-$$
-\rho = \frac{c}{\sigma_L \, \sigma_R}, \qquad
-\mathrm{width} = \sqrt{\frac{\sigma_L^2 + \sigma_R^2 - 2c}{\sigma_L^2 + \sigma_R^2 + 2c}}
-$$
-
-### Scope displays
-
-Lissajous draws each sample at a point that is the stereo image turned by 45°, so Mid points up:
-
-$$x = \frac{R - L}{\sqrt{2}}, \qquad y = \frac{L + R}{\sqrt{2}}$$
-
-Polar sample mirrors the points with a negative $y$ through the centre,
-so both halves of a wave lie on top of each other.
-
-Polar level gives each frequency one direction, from the balance $b$ of the channels and their coherence $c$:
-
-$$\theta = \frac{1}{2} \, \mathrm{atan2} \left( b, \; c \, \sqrt{1 - b^2} \right), \qquad b = \frac{|X_R|^2 - |X_L|^2}{|X_R|^2 + |X_L|^2}$$
-
-$\theta$ is 0 for mono, ±45° for a single channel, and ±90° for opposite channels.
-
-With **Listen: Side** both speakers play $S$, which would be a vertical line.
-The scope turns the right channel around again, so the sound lies along $x$, the direction of the Side.
+<!-- include: crossover-phase.md -->

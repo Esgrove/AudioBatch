@@ -19,13 +19,13 @@
 <text x="750" y="250" fill="currentColor" fill-opacity="1" font-size="12" text-anchor="middle">2</text>
 <path d="M70 40L750 40" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.15"/>
 <text x="60" y="44" fill="currentColor" fill-opacity="1" font-size="12" text-anchor="end">2</text>
-<path d="M70 230L750 40" fill="none" stroke="#35a86b" stroke-width="2.5" stroke-linejoin="round"/>
-<text x="610" y="62" fill="#35a86b" fill-opacity="1" font-size="14" text-anchor="end" font-weight="600">Side that stays</text>
-<path d="M70 40L410 230" fill="none" stroke="#e0803a" stroke-width="1.8" stroke-linejoin="round" stroke-dasharray="6 4"/>
-<text x="88.2" y="34" fill="#e0803a" fill-opacity="1" font-size="13" text-anchor="start">Recover 200%</text>
-<path d="M70 135L410 230" fill="none" stroke="#e0803a" stroke-width="2.5" stroke-linejoin="round"/>
-<text x="88.2" y="129" fill="#e0803a" fill-opacity="1" font-size="13" text-anchor="start">Recover 100%</text>
-<path d="M70 182.5L410 230" fill="none" stroke="#e0803a" stroke-width="1.8" stroke-linejoin="round" stroke-dasharray="6 4"/>
-<text x="88.2" y="176.5" fill="#e0803a" fill-opacity="1" font-size="13" text-anchor="start">Recover 50%</text>
+<path d="M70 230L750 40" fill="none" stroke="var(--side, #35a86b)" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="610" y="62" fill="var(--side, #35a86b)" fill-opacity="1" font-size="14" text-anchor="end" font-weight="600">Side that stays</text>
+<path d="M70 40L410 230" fill="none" stroke="var(--alert, #e0803a)" stroke-width="1.8" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<text x="88.2" y="34" fill="var(--alert, #e0803a)" fill-opacity="1" font-size="13" text-anchor="start">Recover 200%</text>
+<path d="M70 135L410 230" fill="none" stroke="var(--alert, #e0803a)" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="88.2" y="129" fill="var(--alert, #e0803a)" fill-opacity="1" font-size="13" text-anchor="start">Recover 100%</text>
+<path d="M70 182.5L410 230" fill="none" stroke="var(--alert, #e0803a)" stroke-width="1.8" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<text x="88.2" y="176.5" fill="var(--alert, #e0803a)" fill-opacity="1" font-size="13" text-anchor="start">Recover 50%</text>
 <text x="410" y="272" fill="currentColor" fill-opacity="1" font-size="13" text-anchor="middle">Width</text>
 </svg>

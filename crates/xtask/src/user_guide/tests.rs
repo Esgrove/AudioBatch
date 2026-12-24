@@ -39,6 +39,21 @@ fn a_page_is_self_contained() {
 }
 
 #[test]
+fn theme_selection_is_local_to_the_page_and_defaults_to_system() {
+    let page = render("# Guide").expect("the page renders");
+    let navigation = page.split_once("<nav ").unwrap().1.split_once("<ul>").unwrap().0;
+    assert!(navigation.contains("<legend>Theme</legend>"));
+    assert_eq!(navigation.matches("type=\"radio\" name=\"theme\"").count(), 3);
+    assert_eq!(navigation.matches(" checked").count(), 1);
+    assert!(navigation.contains("value=\"system\" checked"));
+    for theme in ["light", "dark"] {
+        assert!(navigation.contains(&format!("value=\"{theme}\"")));
+        assert!(page.contains(&format!("input[value=\"{theme}\"]:checked")));
+    }
+    assert!(page.contains("#121315") && page.contains("#e4e7ec"));
+}
+
+#[test]
 fn a_figure_stands_outside_of_a_paragraph() {
     let page = render("# Guide\n\n![Caption](diagram.svg)\n").expect("the page renders");
     assert!(!page.contains("<p><figure>"));

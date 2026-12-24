@@ -220,7 +220,17 @@ fn anchor(title: &str) -> String {
 
 /// Returns the list of the chapters and their sections.
 fn contents(sections: &[Section]) -> Result<String> {
-    let mut list = String::from("<nav aria-label=\"Contents\">\n<ul>\n");
+    let mut list = String::from(
+        r#"<nav aria-label="Contents">
+<fieldset>
+<legend>Theme</legend>
+<label><input type="radio" name="theme" value="system" checked>System</label>
+<label><input type="radio" name="theme" value="light">Light</label>
+<label><input type="radio" name="theme" value="dark">Dark</label>
+</fieldset>
+<ul>
+"#,
+    );
     for section in sections {
         let class = match section.level {
             HeadingLevel::H1 => "title",

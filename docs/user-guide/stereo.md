@@ -2,60 +2,93 @@
 
 ### Mid and Side
 
-A stereo sound has a left channel $L$ and a right channel $R$.
-The same sound can be written as what the channels share, the Mid $M$, and what differs between them, the Side $S$:
+Try playing a centred vocal through a stereo reverb. Listen to Mid alone, then Side alone.
+The dry vocal may largely disappear in Side, but some of the room remains.
+This separates **sums and differences**, not instruments. A hard-left guitar contributes to both.
 
-$$M = \frac{L + R}{2}, \qquad S = \frac{L - R}{2}$$
+At one instant let $L$ and $R$ be the signed left and right sample amplitudes.
+Mid $M$ is their average and Side $S$ is half their difference:
 
-Adding and subtracting them gives the channels back without any loss:
+$$M = (L + R)/2, \qquad S = (L - R)/2$$
+
+Add and subtract those components to reconstruct the channels:
 
 $$L = M + S, \qquad R = M - S$$
 
-A centred vocal, kick, or bass is mostly Mid.
-Reverb, wide guitars, and stereo effects are mostly Side.
-Less Side makes the sound narrower, and no Side makes it mono.
-More Side makes it wider.
+The factors of one half keep a dual-mono signal at its original amplitude in Mid.
+For equal but opposite channels, Mid is zero and Side equals the left channel.
+A mono downmix by averaging reproduces Mid. Playing just one speaker does not.
 
-![The stereo image that the displays show. Mid points up and Side points to the sides, so the shape tells how wide the sound is.](diagrams/stereo-image.svg)
+![Mid points up. Equal channels form a vertical trace. Channel differences spread the trace sideways.](diagrams/stereo-image.svg)
 
 ### Correlation
 
-The correlation $\rho$ tells how alike the two channels are, from −1 to +1:
+Correlation measures how closely the channels follow a straight-line relationship.
+For a simple window of samples, subtract each channel's own mean first.
+Call the resulting amplitudes $L_n$ and $R_n$, where $n$ is the sample index within the window.
+The correlation coefficient $\rho$ (rho) is
 
 $$\rho = \frac{\sum_n L_n R_n}{\sqrt{\sum_n L_n^2 \, \sum_n R_n^2}}$$
 
-| Correlation | What it means | What to do |
-| --- | --- | --- |
-| +1 | Both channels are the same, as in mono | Nothing, unless the sound should be wide |
-| 0 to +1 | Ordinary stereo | Nothing |
-| Around 0 | The channels are unrelated, or only one plays | Check that it is meant to be this wide |
-| Below 0 for long | The channels work against each other | Listen in mono, and narrow the sound or fix its polarity |
-| −1 | The channels are opposite and cancel in mono | Invert one channel, or remove the Side |
+Each $\sum_n$ adds over the same samples. Squaring an amplitude gives a nonnegative value.
+The square root in the denominator normalizes the sum of products so the result has no units.
+The live meters weight recent samples more heavily.
+See [Correlation and measured width](#correlation-and-measured-width).
 
-![Four sounds with their correlation. Short dips below 0 are normal in wide music.](diagrams/correlation.svg)
+| Reading    | What it means                                         | What to check                                                     |
+| ---------- | ----------------------------------------------------- | ----------------------------------------------------------------- |
+| +1         | The waveforms are proportional with the same polarity | They need not have the same level or sound centred                |
+| Near zero  | Little net linear correlation                         | A quarter-cycle offset between two equal tones can also give zero |
+| Below zero | The cross-products are negative on average            | Listen in mono for a loss of important material                   |
+| −1         | The waveforms are proportional with opposite polarity | Only equal levels cancel completely in mono                       |
 
-### Width as a number
+If either channel has no variation, the denominator is zero and correlation is undefined.
+A meter fallback in silence is not evidence that the channels are unrelated.
 
-The width is the level of Side relative to the level of Mid, with $\sigma$ as the RMS level of each:
+![Examples at equal channel levels. A brief negative reading need not indicate a wiring error.](diagrams/correlation.svg)
+
+### Width as a measurement
+
+Measured width compares the levels of Side and Mid, not the positions of sound sources.
+Let $\sigma_S$ and $\sigma_M$ be the root mean square (RMS) amplitudes of Side and Mid after removing their means.
+RMS is the square root of the average squared amplitude. For nonzero Mid,
 
 $$\mathrm{width} = \frac{\sigma_S}{\sigma_M}$$
 
-It is 0 in mono, and 1 when Side is as loud as Mid, as with two unrelated channels of the same level.
-Above 1 the Side is louder than the Mid, which usually means that the sound loses much of itself in mono.
+The ratio is zero for identical varying channels. A signal playing only on the left gives 1,
+as do two uncorrelated channels of equal RMS level. These can sound very different.
+With Side but no Mid the ratio has no finite value. In silence the ratio is undefined.
 
-### Why mono still matters
+### Polarity, phase and time
 
-Phone speakers, club systems, smart speakers, and many Bluetooth speakers play one channel, which is the Mid alone.
-Everything in the Side disappears there.
-A sound that is out of phase can be loud in headphones and silent on a phone.
-Press Mono, or listen to Mid alone, before you call a wide mix finished.
+**Polarity inversion** changes the sign of every sample. It does not move a transient in time.
+**Phase** describes position within a cycle. One cycle is 360°.
+For a single sine wave, inversion sounds the same as delaying it by half a cycle in steady state.
+That is not generally true of music.
+For example, a 1 ms delay is half a cycle at 500 Hz but a full cycle at 1 kHz.
+Mixing that delayed copy with the original cancels the first tone and reinforces the second.
+Repeated peaks and dips like these form a comb filter.
 
-### Phase
+### Channel switches in a band
 
-Phase tells where in its cycle a wave is, in degrees, with 360° for one full cycle.
-Two copies of a wave add up when they are in phase, and cancel when they are 180° apart.
-A filter can shift the phase of a sound by a different amount at each frequency.
-That shift is inaudible in most music on its own.
-It is audible when the filtered sound is mixed with an unfiltered copy of itself,
-because some frequencies then add up and others cancel.
-This is called comb filtering.
+**Swap L/R** exchanges the two channels.
+**Invert Left** and **Invert Right** then change the signs of the channels at their new positions.
+These operations happen before the band's gains, Width and Recover.
+The table shows settled settings. A minus sign means reversed polarity.
+
+| Switches              | Left, right after switching | Mid, Side after switching |
+| --------------------- | --------------------------- | ------------------------- |
+| None                  | $L,R$                       | $M,S$                     |
+| Swap                  | $R,L$                       | $M,-S$                    |
+| Invert Left           | $-L,R$                      | $-S,-M$                   |
+| Invert Right          | $L,-R$                      | $S,M$                     |
+| Invert both           | $-L,-R$                     | $-M,-S$                   |
+| Swap and invert left  | $-R,L$                      | $S,-M$                    |
+| Swap and invert right | $R,-L$                      | $-S,M$                    |
+| Swap and invert both  | $-R,-L$                     | $-M,S$                    |
+
+A single inversion exchanges the roles of Mid and Side. That can bring back a cancelled bass line,
+but can also move a centred kick entirely into Side. Listen to both before and after folding to mono.
+The switches glide over 20 ms rather than jumping between sample values.
+During an inversion the affected channel passes briefly through zero.
+Adjacent bands overlap, so inverting both channels of just one band can create a dip near a crossover.

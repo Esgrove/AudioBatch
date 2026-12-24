@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 280" role="img" aria-label="Cosine, quadrature sine and inverted cosine over one cycle" font-family="system-ui, sans-serif" font-size="15">
+  <path d="M60 54H660M60 144H660M60 234H660M60 54V234M210 54V234M360 54V234M510 54V234M660 54V234" stroke="currentColor" opacity="0.25" fill="none"/>
+  <g fill="currentColor" text-anchor="middle">
+    <text x="33" y="59">+1</text><text x="33" y="149">0</text><text x="33" y="239">−1</text>
+    <text x="60" y="260">0°</text><text x="210" y="260">90°</text><text x="360" y="260">180°</text>
+    <text x="510" y="260">270°</text><text x="660" y="260">360°</text>
+    <text x="162" y="27">Reference</text><text x="366" y="27">Quadrature</text><text x="590" y="27">Inverted</text>
+  </g>
+  <g stroke-width="3" fill="none">
+    <path stroke="var(--accent, #3077bb)" d="M60 21H110 M60 54C115 54 160 96.88 210 144S305 234 360 234S460 191.12 510 144S605 54 660 54"/>
+    <path stroke="var(--side, #338855)" stroke-dasharray="10 4" d="M260 21H310 M60 144C110 96.88 155 54 210 54S310 96.88 360 144S455 234 510 234S610 191.12 660 144"/>
+    <path stroke="var(--alert, #bb5522)" stroke-dasharray="3 4" d="M490 21H540 M60 234C115 234 160 191.12 210 144S305 54 360 54S460 96.88 510 144S605 234 660 234"/>
+  </g>
+</svg>
