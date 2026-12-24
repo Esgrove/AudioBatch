@@ -467,6 +467,10 @@ def main() -> None:
     """Snapshots inputs or compares normalized folders against each other and their original sources."""
     parser = build_parser()
     arguments = parser.parse_args()
+    # The lists and snapshots that this script prints are read again as UTF-8.
+    # Windows would write redirected output in its code page, which lacks most characters of file names.
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(encoding="utf-8")
 
     if arguments.snapshot is not None:
         if arguments.expectations is None:
