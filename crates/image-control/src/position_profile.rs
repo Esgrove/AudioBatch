@@ -44,6 +44,17 @@ struct CurveState<Renderer: PlotRenderer> {
     curve: canvas::Cache<Renderer>,
 }
 
+/// Part of the curve between two neighbouring bins, as a Bézier curve.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct CurveSegment {
+    /// Point at the first bin.
+    start: Point,
+    /// Control points after the first and before the second bin.
+    controls: [Point; 2],
+    /// Point at the second bin.
+    end: Point,
+}
+
 impl<Message, Renderer, Read> Widget<Message, Theme, Renderer> for ProfileCurve<Read>
 where
     Renderer: PlotRenderer + 'static,
@@ -115,17 +126,29 @@ where
             state.curve.clear();
         }
         let geometry = state.curve.draw(renderer, area.size(), |frame| {
+            let segments = curve_segments(&state.shares, area.size());
             let outline = Path::new(|path| {
                 path.move_to(Point::ORIGIN);
-                for point in curve_points(&state.shares, area.size()) {
-                    path.line_to(point);
+                for segment in &segments {
+                    path.line_to(segment.start);
+                    path.bezier_curve_to(segment.controls[0], segment.controls[1], segment.end);
                 }
                 path.line_to(Point::new(0.0, area.height));
                 path.close();
             });
+            // Without energy the curve lies on the left edge of the plot, which a line would trace.
+            let line = Path::new(|path| {
+                for segment in segments
+                    .iter()
+                    .filter(|segment| segment.start.x > 0.0 || segment.end.x > 0.0)
+                {
+                    path.move_to(segment.start);
+                    path.bezier_curve_to(segment.controls[0], segment.controls[1], segment.end);
+                }
+            });
             frame.fill(&outline, theme::PLOT.accent.scale_alpha(FILL_ALPHA));
             frame.stroke(
-                &outline,
+                &line,
                 Stroke::default()
                     .with_color(theme::PLOT.accent.scale_alpha(LINE_ALPHA))
                     .with_width(1.0),
@@ -169,6 +192,28 @@ fn curve_points(shares: &Shares, size: Size) -> impl Iterator<Item = Point> {
         .map(move |(bin, share)| Point::new(share * size.width, PositionProfile::bin_position(bin) * size.height))
 }
 
+/// Returns the smooth curve through the points of every bin.
+fn curve_segments(shares: &Shares, size: Size) -> Vec<CurveSegment> {
+    let slopes = PositionProfile::slopes(shares);
+    let points: Vec<Point> = curve_points(shares, size).collect();
+    points
+        .array_windows()
+        .zip(slopes.array_windows())
+        .map(|(&[start, end], [first, second])| {
+            let third = size.width / 3.0;
+            let control = (end.y - start.y) / 3.0;
+            CurveSegment {
+                start,
+                controls: [
+                    Point::new(first.mul_add(third, start.x), start.y + control),
+                    Point::new(second.mul_add(-third, end.x), end.y - control),
+                ],
+                end,
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -184,5 +229,9 @@ mod tests {
         assert_eq!(points[0], Point::new(46.0, 0.0));
         assert_eq!(points[1], Point::new(0.0, 2.0));
         assert_eq!(points[POSITION_PROFILE_BINS - 1], Point::new(23.0, 254.0));
+        let segments = curve_segments(&shares, Size::new(46.0, 254.0));
+        assert_eq!(segments.len(), POSITION_PROFILE_BINS - 1);
+        assert_eq!((segments[0].start, segments[0].end), (points[0], points[1]));
+        assert_eq!(segments[1].controls.map(|control| control.x), [0.0, 0.0]);
     }
 }

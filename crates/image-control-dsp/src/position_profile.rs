@@ -15,6 +15,11 @@ use crate::particles::{DEFAULT_PERSISTENCE_SECONDS, MIN_DISPLAY_POWER};
 pub const POSITION_PROFILE_BINS: usize = 128;
 /// Level range below the peak of a profile that is drawn, in decibels.
 const PROFILE_RANGE_DECIBELS: f32 = 36.0;
+/// Reach of the smoothing to each side, in bins.
+const SMOOTHING_REACH: usize = 8;
+/// Standard deviation of the smoothing, in bins.
+/// It rounds the curve and closes the gaps between neighbouring points, and keeps positions 5 bins apart distinct.
+const SMOOTHING_DEVIATION: f64 = 1.5;
 /// Time without audio after which the host counts as stopped, so the profile fades.
 const HOST_STALL_TIME: Duration = Duration::from_millis(250);
 
@@ -70,23 +75,43 @@ impl PositionProfile {
         &self.levels
     }
 
-    /// Returns how far each bin reaches, from zero to one, in decibels over 36 dB below the peak of the profile.
+    /// Returns how far each bin of the smoothed profile reaches, from zero to one,
+    /// in decibels over 36 dB below its peak.
     ///
     /// A profile whose peak is below the quietest displayed level draws nothing,
     /// so what is left of a signal that ended does not stay on screen.
     #[must_use]
     pub fn shares(&self) -> [f32; POSITION_PROFILE_BINS] {
-        let peak = self.levels.iter().copied().fold(0.0, f32::max);
+        let levels = self.smoothed();
+        let peak = levels.iter().copied().fold(0.0, f32::max);
         if peak < MIN_DISPLAY_POWER {
             return [0.0; POSITION_PROFILE_BINS];
         }
-        self.levels.map(|level| {
+        levels.map(|level| {
             if level <= 0.0 {
                 0.0
             } else {
                 (10.0 * (level / peak).log10() / PROFILE_RANGE_DECIBELS + 1.0).clamp(0.0, 1.0)
             }
         })
+    }
+
+    /// Returns the slope of a smooth curve through the shares at each bin, per bin.
+    ///
+    /// The harmonic mean of the neighbouring differences keeps the curve monotone between two bins,
+    /// so it never overshoots a peak, dips below zero, or rounds off an extreme.
+    #[must_use]
+    pub fn slopes(shares: &[f32; POSITION_PROFILE_BINS]) -> [f32; POSITION_PROFILE_BINS] {
+        let mut slopes = [0.0; POSITION_PROFILE_BINS];
+        for (slope, neighbours) in slopes.iter_mut().skip(1).zip(shares.array_windows()) {
+            let [previous, current, next] = neighbours;
+            let before = current - previous;
+            let after = next - current;
+            if before * after > 0.0 {
+                *slope = 2.0 * before * after / (before + after);
+            }
+        }
+        slopes
     }
 
     /// Returns the stereo position that a bin stands for, from zero at the left to one at the right,
@@ -103,12 +128,34 @@ impl PositionProfile {
         }
     }
 
-    /// Adds power to the bin nearest to a position from zero to one.
+    /// Shares power between the two bins around a position from zero to one, so a slow pan moves without steps.
     fn add(&mut self, position: f32, power: f32) {
-        let bin = (position.clamp(0.0, 1.0) * (POSITION_PROFILE_BINS - 1) as f32).round() as usize;
-        if let Some(level) = self.levels.get_mut(bin) {
-            *level += power;
+        let place = position.clamp(0.0, 1.0) * (POSITION_PROFILE_BINS - 1) as f32;
+        let lower = (place as usize).min(POSITION_PROFILE_BINS - 2);
+        let upper_share = place - lower as f32;
+        if let Some([first, second]) = self.levels.get_mut(lower..lower + 2) {
+            *first += power * (1.0 - upper_share);
+            *second += power * upper_share;
         }
+    }
+
+    /// Returns the mean powers with each bin spread over its neighbours.
+    /// The weight at the bin itself is one, so content at a single position keeps its level.
+    fn smoothed(&self) -> [f32; POSITION_PROFILE_BINS] {
+        let weights: [f32; SMOOTHING_REACH + 1] = std::array::from_fn(|distance| {
+            let deviations = distance as f64 / SMOOTHING_DEVIATION;
+            (-0.5 * deviations * deviations).exp() as f32
+        });
+        std::array::from_fn(|bin| {
+            let first = bin.saturating_sub(SMOOTHING_REACH);
+            self.levels
+                .iter()
+                .enumerate()
+                .skip(first)
+                .take(bin + SMOOTHING_REACH + 1 - first)
+                .filter_map(|(other, level)| Some(level * weights.get(other.abs_diff(bin))?))
+                .sum()
+        })
     }
 }
 
@@ -272,18 +319,28 @@ mod test_position_profile {
         profile.levels().iter().copied().fold(0.0, f32::max)
     }
 
-    /// The first bin is full left, the last one full right, and the center falls between the middle two.
+    /// The first bin is full left, the last one full right, and positions between two bins share their level.
     #[test]
     fn positions_land_in_their_bins() {
-        for (position, expected) in [(0.0, 0), (0.5, 64), (1.0, 127), (0.25, 32)] {
+        for (position, expected) in [
+            (0.0, [1.0, 0.0]),
+            (0.5, [0.5, 0.5]),
+            (1.0, [0.0, 1.0]),
+            (0.25, [0.25, 0.75]),
+        ] {
             let mut worker = active_worker(0.3, Instant::now());
             worker.add_frame(&[point(position, 1.0)], frame(0, 0.01));
             let profile = worker.profile();
-            let filled: Vec<_> = (0..POSITION_PROFILE_BINS)
-                .filter(|&bin| profile.levels()[bin] > 0.0)
-                .collect();
-            assert_eq!(filled, [expected]);
-            assert!((PositionProfile::bin_position(expected) - position).abs() < 1.0 / 127.0);
+            let total: f32 = profile.levels().iter().sum();
+            let lower = ((position * 127.0) as usize).min(126);
+            for (offset, share) in expected.into_iter().enumerate() {
+                assert!(
+                    (profile.levels()[lower + offset] / total - share).abs() < 1.0e-5,
+                    "{position}"
+                );
+            }
+            assert!(profile.levels().iter().filter(|&&level| level > 0.0).count() <= 2);
+            assert!((PositionProfile::bin_position(lower) - position).abs() < 1.01 / 127.0);
         }
     }
 
@@ -296,7 +353,7 @@ mod test_position_profile {
                 let frames = (persistence / hop).round() as usize;
                 let expected = 0.5 * -(-(frames as f64 * hop) / persistence).exp_m1();
                 for _ in 0..frames {
-                    worker.add_frame(&[point(0.5, 0.5)], frame(tier, hop));
+                    worker.add_frame(&[point(1.0, 0.5)], frame(tier, hop));
                 }
                 let level = f64::from(peak(&worker.profile()));
                 assert!((level - expected).abs() < 1.0e-3, "tier {tier}: {level} and {expected}");
@@ -313,11 +370,75 @@ mod test_position_profile {
         worker.add_frame(&[point(0.2, 1.0), point(0.9, 0.9e-9)], frame(4, 0.01));
         let profile = worker.profile();
         assert!(2.0_f32.mul_add(-single, peak(&profile)).abs() < 1.0e-6);
-        assert_eq!(profile.levels().iter().filter(|&&level| level > 0.0).count(), 1);
+        assert_eq!(profile.levels().iter().filter(|&&level| level > 0.0).count(), 2);
         for malformed in [frame(6, 0.01), frame(0, 0.0), frame(0, f64::NAN)] {
             worker.add_frame(&[point(0.5, 1.0)], malformed);
         }
         assert_eq!(worker.profile(), profile);
+    }
+
+    /// Returns the reach of the curve for one point at a position.
+    fn reach_of(position: f32) -> [f32; POSITION_PROFILE_BINS] {
+        let mut worker = active_worker(0.3, Instant::now());
+        worker.add_frame(&[point(position, 0.25)], frame(0, 0.1));
+        worker.profile().shares()
+    }
+
+    /// Content at one position draws a rounded hill around it, which no bin leaves in one step.
+    #[test]
+    fn one_position_draws_a_rounded_hill() {
+        for position in [0.5, 0.345, 0.885] {
+            let reach = reach_of(position);
+            for pair in reach.windows(2) {
+                assert!((pair[1] - pair[0]).abs() < 0.32, "{position}: {pair:?}");
+            }
+            assert!((reach.iter().copied().fold(0.0, f32::max) - 1.0).abs() < 1.0e-6);
+            assert!(reach.iter().filter(|&&share| share > 0.0).count() <= 14);
+        }
+    }
+
+    /// A slow pan moves the hill in small steps instead of jumping from bin to bin.
+    #[test]
+    fn slow_pans_move_without_jumps() {
+        let mut previous = reach_of(0.25);
+        for step in 1_u8..=200 {
+            let next = reach_of(f32::from(step).mul_add(0.25 / 127.0, 0.25));
+            let change = previous
+                .iter()
+                .zip(&next)
+                .map(|(before, after)| (after - before).abs())
+                .fold(0.0, f32::max);
+            assert!(change < 0.2, "step {step}: {change}");
+            previous = next;
+        }
+    }
+
+    /// The curve through any shares stays between the values of the neighbouring bins, so it cannot overshoot.
+    #[test]
+    fn curves_never_leave_the_range_of_their_neighbours() {
+        let mut seed = 1_u32;
+        for _ in 0..50 {
+            let shares: [f32; POSITION_PROFILE_BINS] = std::array::from_fn(|_| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (((seed >> 16) as f32 / 65_535.0) * 1.5 - 0.5).max(0.0)
+            });
+            let slopes = PositionProfile::slopes(&shares);
+            for (pair, tangents) in shares.windows(2).zip(slopes.windows(2)) {
+                let (low, high) = (pair[0].min(pair[1]), pair[0].max(pair[1]));
+                for step in 0_u8..=8 {
+                    let t = f32::from(step) / 8.0;
+                    let rest = 1.0 - t;
+                    let value = (1.0 + 2.0 * t) * rest * rest * pair[0]
+                        + t * rest * rest * tangents[0]
+                        + t * t * (3.0 - 2.0 * t) * pair[1]
+                        - t * t * rest * tangents[1];
+                    assert!(
+                        (low - 1.0e-5..=high + 1.0e-5).contains(&value),
+                        "{pair:?} at {t}: {value}"
+                    );
+                }
+            }
+        }
     }
 
     /// While off, frames change nothing and nothing is published. Turning the profile off forgets it.
@@ -370,8 +491,8 @@ mod test_position_profile {
     #[test]
     fn shares_span_the_drawn_range() {
         let mut profile = PositionProfile::EMPTY;
-        for (position, decibels) in [(0.0, 0.0_f32), (0.5, -18.0), (0.75, -36.0), (1.0, -50.0)] {
-            profile.add(position, 10.0_f32.powf(decibels / 10.0));
+        for (bin, decibels) in [(0, 0.0_f32), (64, -18.0), (95, -36.0), (127, -50.0)] {
+            profile.add(PositionProfile::bin_position(bin), 10.0_f32.powf(decibels / 10.0));
         }
         for factor in [1.0, 1.0e-3] {
             profile.scale(factor);
