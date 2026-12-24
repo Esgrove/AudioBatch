@@ -1001,6 +1001,7 @@ if(BUILD_TESTING)
             "tests/CacheTests.cpp"
             "tests/CliTests.cpp"
             "tests/FileActivityTests.cpp"
+            "tests/FileListTests.cpp"
             "tests/FormatTests.cpp"
             "tests/GuiFontTests.cpp"
             "tests/MessagePump.h"

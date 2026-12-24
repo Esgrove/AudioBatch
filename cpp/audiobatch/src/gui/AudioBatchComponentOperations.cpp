@@ -28,8 +28,9 @@
 
 namespace audiobatch
 {
-/// Resolves rows still marked pending or active after a run completes,
-/// as failed after the controller has drained every delivered result, so no row is left waiting.
+/// Settles the rows that a completed or cancelled run left waiting, so no row stays busy.
+/// A row with an earlier result keeps it, because a run that did not reach the file says nothing new about it.
+/// A row without one is marked as failed, with a message that tells how to continue.
 /// Never decodes audio, because it runs on the message thread.
 void AudioBatchComponent::reconcilePendingAnalysisResults()
 {
@@ -37,18 +38,13 @@ void AudioBatchComponent::reconcilePendingAnalysisResults()
     bool resultsChanged = false;
 
     for (int row = 0; row < analysisResults.size(); ++row) {
-        const auto& record = analysisResults[row];
-        const auto activity = fileActivity.getActivity(record.fullPath);
-        const auto needsRefresh = activity == FileActivity::analyzing || activity == FileActivity::waiting
-            || record.status == AudioAnalysisStatus::pending;
-
-        if (!needsRefresh) {
+        if (analysisResults[row].status != AudioAnalysisStatus::pending) {
             continue;
         }
 
         resultsChanged = true;
 
-        auto failed = record;
+        auto failed = analysisResults[row];
         failed.status = AudioAnalysisStatus::failed;
         failed.errorMessage = failed.file.existsAsFile() ? "Analysis did not finish. Re-analyze the file to try again."
                                                          : "File does not exist";

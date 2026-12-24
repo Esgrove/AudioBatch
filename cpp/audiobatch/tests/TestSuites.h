@@ -28,6 +28,8 @@ std::unique_ptr<juce::UnitTest> createCacheTests();
 std::unique_ptr<juce::UnitTest> createCliTests();
 /// Creates the suite that checks the per-file activity labels and operation messages of the results table.
 std::unique_ptr<juce::UnitTest> createFileActivityTests();
+/// Creates the suite that checks which files the main view lists, and what it keeps for them, without a window.
+std::unique_ptr<juce::UnitTest> createFileListTests();
 /// Creates the suite that checks the peak, loudness, and file property display formatting.
 std::unique_ptr<juce::UnitTest> createFormatTests();
 /// Creates the suite that checks the embedded UI fonts and the text geometry of the look-and-feel.

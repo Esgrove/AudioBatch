@@ -133,15 +133,6 @@ bool waitUntilCached(AnalysisCache& cache, const juce::Array<juce::File>& files)
     return std::ranges::all_of(files, isCached);
 }
 
-/// Dispatches queued messages until the condition holds, and returns false when it does not within 30 seconds.
-bool dispatchUntil(const std::function<bool()>& complete)
-{
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
-    while (!complete() && std::chrono::steady_clock::now() < deadline) {
-        dispatchMessagesFor(std::chrono::milliseconds(5));
-    }
-    return complete();
-}
 }  // namespace
 
 /// Checks the blocked reasons and the progress derived from each kind of background work.

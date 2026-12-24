@@ -250,6 +250,7 @@ int main(int argumentCount, char* arguments[])
     suites.push_back(audiobatch::tests::createSeratoTagCacheTests());
     suites.push_back(audiobatch::tests::createCliTests());
     suites.push_back(audiobatch::tests::createFileActivityTests());
+    suites.push_back(audiobatch::tests::createFileListTests());
     suites.push_back(audiobatch::tests::createFormatTests());
     suites.push_back(audiobatch::tests::createGuiFontTests());
     suites.push_back(audiobatch::tests::createUserGuideTests());

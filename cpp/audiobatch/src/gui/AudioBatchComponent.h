@@ -68,6 +68,11 @@ struct AudioBatchComponentConfig {
 
 #ifdef AUDIOBATCH_TESTING
 class AudioBatchIntegrationTest;
+
+namespace tests
+{
+class FileListTests;
+}
 #endif
 
 /// Main application view that coordinates analysis, playback preview, and file-list interactions.
@@ -180,6 +185,7 @@ protected:
 private:
 #ifdef AUDIOBATCH_TESTING
     friend class AudioBatchIntegrationTest;
+    friend class tests::FileListTests;
 #endif
 
     void timerCallback() override;
