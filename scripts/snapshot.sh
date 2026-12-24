@@ -119,13 +119,19 @@ copy_inputs() {
 # so the JSON of two runs in different temporary folders compares exactly.
 run_cli() {
     # The physical path, since the CLI reports /var on macOS as /private/var.
-    local folder
+    local folder reported
     folder=$(cd "$1" && pwd -P)
+    reported="$folder"
+    if [ "$BASH_PLATFORM" = "windows" ]; then
+        # The CLI reports the native path. JSON doubles its backslashes, and the pattern of sed doubles them again.
+        folder=$(cygpath --windows --long-name "$folder")
+        reported=${folder//\\/\\\\\\\\}
+    fi
     local output="$2"
     shift 2
     # The CLI exits with code 2 when a file fails, which the JSON records per file.
     "$RUST_CLI" --refresh --recurse --sort path --output json "$@" "$folder" > "$WORK_DIR/raw.json" 2> /dev/null || true
-    sed "s|$folder|<root>|g" "$WORK_DIR/raw.json" > "$output"
+    sed "s|$reported|<root>|g" "$WORK_DIR/raw.json" > "$output"
 }
 
 # Writes the analysis and both normalizations of the paths into the folder.
