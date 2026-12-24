@@ -500,7 +500,7 @@ An absolute `AUDIOBATCH_DATA_ROOT` overrides them with shared `AudioBatch/analys
 and Rust-private `AudioBatch-rs/`, including its `logs/` subdirectory.
 An invalid explicit override never falls back to production storage.
 In-process tests inject `StoragePaths` instead of changing process-wide environment variables.
-Shared measurement contract version 16 accepts either producer's successful levels, required histories,
+Shared measurement contract version 17 accepts either producer's successful levels, required histories,
 and source statistics.
 The nullable source scalars are plain columns,
 and `dc_offsets` and `clip_counts` hold one little-endian `f64` or `u64` per channel.

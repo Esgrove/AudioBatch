@@ -36,7 +36,7 @@ mod test_spectrogram;
 mod test_spectrogram_cleanup;
 
 /// Version of the analysis rules. Rows written with another version are re-analyzed.
-const ANALYSIS_VERSION: i64 = 16;
+const ANALYSIS_VERSION: i64 = 17;
 
 /// Largest accepted loudness history payload, limiting allocations from untrusted databases to 16 MiB.
 const MAXIMUM_HISTORY_BYTES: usize = 16 * 1024 * 1024;

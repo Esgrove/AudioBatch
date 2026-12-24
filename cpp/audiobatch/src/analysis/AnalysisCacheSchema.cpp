@@ -324,6 +324,17 @@ bool AnalysisCache::openUnlocked()
         {
             return false;
         }
+        // The reader closed the gap of a missing FLAC frame, so an old preview of a damaged file is shifted.
+        // The length stayed the same, so nothing in the row tells these files from the undamaged ones.
+        if (!sqlite::execute(*database, R"SQL(
+            DELETE FROM spectrogram_cache WHERE producer = 'cpp' AND file_path IN (
+                SELECT file_path FROM file_analysis WHERE analysis_version < 17 AND format_name = 'FLAC file');
+            UPDATE file_analysis SET waveform_data = NULL
+                WHERE analysis_version < 17 AND format_name = 'FLAC file' AND waveform_data IS NOT NULL;
+        )SQL"))
+        {
+            return false;
+        }
         return transaction.commit();
     };
     if (!prepareSchema()) {

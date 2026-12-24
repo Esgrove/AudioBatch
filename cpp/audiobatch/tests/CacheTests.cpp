@@ -954,7 +954,7 @@ void CacheTests::runSpectrogramTests()
         && measured->shortTermLoudness->values == record.shortTermLoudness->values
     );
     expectSqlScalar(*this, databaseFile, "SELECT updated_at_ms FROM file_analysis;", 123);
-    expectSqlScalar(*this, databaseFile, "SELECT analysis_version FROM file_analysis;", 16);
+    expectSqlScalar(*this, databaseFile, "SELECT analysis_version FROM file_analysis;", 17);
     beginTest("Obsolete Rust AAC previews refill without losing gains or tags");
     expect(executeSql(*this, databaseFile, R"SQL(
         UPDATE file_analysis SET analysis_version = 15, format_name = 'M4A file', bits_per_sample = 16;
@@ -969,6 +969,24 @@ void CacheTests::runSpectrogramTests()
         expect(!reopened.getAnalysis(file));
         expectSqlScalar(*this, databaseFile, "SELECT COUNT(*) FROM rust_waveform_cache;", 0);
         expectSqlScalar(*this, databaseFile, "SELECT COUNT(*) FROM spectrogram_cache;", 0);
+        expect(reopened.storeAnalysis(record));
+        const auto refilled = reopened.getAnalysis(file);
+        expect(refilled && refilled->customGain && juce::approximatelyEqual(refilled->customGain->value, -2.5f));
+        expect(reopened.storeSpectrogramData(identity, artifact));
+    }
+    beginTest("Obsolete C++ previews refill for FLAC files only and keep their gains");
+    for (const auto& [formatName, expectedPreviews] : {std::pair {"WAV file", 1}, std::pair {"FLAC file", 0}}) {
+        const auto sql = juce::String(
+                             "UPDATE spectrogram_cache SET producer = 'cpp';"
+                             "UPDATE file_analysis SET analysis_version = 16, waveform_data = x'010203', format_name = "
+                         )
+            + juce::String(formatName).quoted('\'') + ";";
+        expect(executeSql(*this, databaseFile, sql.toRawUTF8()));
+        AnalysisCache reopened(databaseFile);
+        expect(reopened.open());
+        expect(!reopened.getAnalysis(file));
+        expectSqlScalar(*this, databaseFile, "SELECT COUNT(waveform_data) FROM file_analysis;", expectedPreviews);
+        expectSqlScalar(*this, databaseFile, "SELECT COUNT(*) FROM spectrogram_cache;", expectedPreviews);
         expect(reopened.storeAnalysis(record));
         const auto refilled = reopened.getAnalysis(file);
         expect(refilled && refilled->customGain && juce::approximatelyEqual(refilled->customGain->value, -2.5f));

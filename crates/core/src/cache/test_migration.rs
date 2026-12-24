@@ -40,7 +40,7 @@ fn current_cpp_schema_migrates_only_known_successes_and_preserves_gain_and_tags(
         cache.get_serato_overview(&record.path),
         Some(SeratoOverviewState::Absent)
     );
-    assert_eq!(ANALYSIS_VERSION, 16);
+    assert_eq!(ANALYSIS_VERSION, 17);
     cache.open().expect("idempotent migration");
 }
 
@@ -88,6 +88,61 @@ fn old_rust_aac_previews_are_invalidated_without_losing_gain_or_tags() {
         assert!(cache.get_waveform(&record.path).is_some());
         cache.open().expect("idempotent");
         assert!(cache.get_waveform(&record.path).is_some());
+    }
+}
+
+/// Refills measurements of the previous decoders with their gains.
+/// Only the C++ previews of FLAC files are dropped, whose geometry stayed the same when frames were missing.
+#[test]
+fn old_cpp_flac_previews_are_invalidated_without_losing_gain_or_other_previews() {
+    for (fixture, gain, dropped) in [
+        ("sine_stereo_44100_16.flac", Some(3.0), true),
+        ("sine_stereo_44100_16.flac", None, true),
+        ("sine_stereo_44100_16.wav", Some(3.0), false),
+        ("sine_stereo_44100_16.wav", None, false),
+    ] {
+        let directory = TempDir::new().expect("temporary directory");
+        let record = analyze_fixture_copy(&directory, fixture);
+        let database = temporary_cache_path(&directory);
+        {
+            let cache = temporary_cache(&directory);
+            cache.store_analysis(&record).expect("seed");
+            cache.store_custom_gain_for_record(&record, gain).expect("gain");
+        }
+        let connection = Connection::open(&database).expect("connection");
+        connection
+            .execute_batch(
+                "UPDATE file_analysis SET analysis_version = 16, analysis_producer = 'cpp', waveform_data = x'010203';
+                 DELETE FROM spectrogram_cache;
+                 INSERT INTO spectrogram_cache SELECT file_path, 1, 1, file_size, modified_time_ms,
+                     sample_rate, channels, length_in_samples, 'cpp', x'010203' FROM file_analysis;
+                 INSERT INTO spectrogram_cache SELECT file_path, 2, 1, file_size, modified_time_ms,
+                     sample_rate, channels, length_in_samples, 'rust', x'010203' FROM file_analysis;",
+            )
+            .expect("old decoder artifacts");
+        let count = |sql: &str| -> i64 { connection.query_row(sql, [], |row| row.get(0)).expect("count") };
+        let kept = i64::from(!dropped);
+        let cache = AnalysisCache::with_path(&database);
+        assert!(cache.get_analysis(&record.path).is_none(), "{fixture}");
+        assert_eq!(
+            count("SELECT COUNT(waveform_data) FROM file_analysis"),
+            kept,
+            "{fixture}"
+        );
+        assert_eq!(
+            count("SELECT COUNT(*) FROM spectrogram_cache WHERE producer = 'cpp'"),
+            kept,
+            "{fixture}"
+        );
+        assert_eq!(
+            count("SELECT COUNT(*) FROM spectrogram_cache WHERE producer = 'rust'"),
+            1
+        );
+        assert_eq!(count("SELECT COUNT(*) FROM rust_waveform_cache"), 1, "{fixture}");
+        cache.store_analysis(&record).expect("refill");
+        let refilled = cache.get_analysis(&record.path).expect("refilled");
+        assert!(same_custom_gain(refilled.custom_gain_db, gain), "{fixture}");
+        assert!(cache.get_waveform(&record.path).is_some(), "{fixture}");
     }
 }
 
