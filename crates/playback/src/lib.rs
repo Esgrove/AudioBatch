@@ -41,8 +41,9 @@ mod output;
 mod pipeline;
 mod preview_insert;
 mod stream_errors;
+mod transport;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread::JoinHandle;
@@ -57,6 +58,7 @@ use thiserror::Error;
 pub use device::{DeviceCapabilities, DeviceError, OutputConfig, device_capabilities};
 pub use engine::PlayerEvent;
 pub use preview_insert::{InsertError, PreviewInsert};
+pub use transport::ResumePoint;
 
 use callback_access::CallbackAccess;
 use device::{device_display_name, find_device, output_devices, stream_config};
@@ -65,6 +67,7 @@ use output::insert::DeviceFormat;
 use output::{OutputRenderer, SharedState};
 use preview_insert::{InsertControl, insert_channel};
 use stream_errors::StreamErrors;
+use transport::Transport;
 
 /// What the player reports when the preview insert produced output that is not finite.
 pub(crate) const NON_FINITE_INSERT_MESSAGE: &str = "A live plugin produced non-finite audio. Preview was stopped.";
@@ -95,7 +98,9 @@ pub struct PlayheadHandle {
 pub struct Player {
     /// Transport and position state shared lock-free with the decode thread and the audio callback.
     shared: Arc<SharedState>,
-    /// Sends load, seek, unload, and shutdown commands to the decode thread.
+    /// The loaded file and its load, seek, and playback commands.
+    transport: Transport,
+    /// Sends the shutdown command to the decode thread.
     commands: Sender<Command>,
     /// Receives the events of the decode thread and of failed stream opens, drained on the control thread.
     events: Receiver<PlayerEvent>,
@@ -127,8 +132,6 @@ pub struct Player {
     output_rate: u32,
     /// Buffer size in frames the stream was opened with, or `None` for the device default.
     buffer_size: Option<u32>,
-    /// File most recently loaded, or `None` when nothing is loaded, so play and seek do nothing then.
-    loaded_path: Option<PathBuf>,
     /// Hands preview inserts to the audio callback and takes back the ones it replaced.
     insert: InsertControl,
 }
@@ -257,6 +260,7 @@ impl Player {
             .map_err(PlayerError::DecodeThread)?;
 
         Ok(Self {
+            transport: Transport::new(Arc::clone(&shared), commands.clone()),
             shared,
             commands,
             events,
@@ -274,7 +278,6 @@ impl Player {
             sample_format,
             output_rate,
             buffer_size,
-            loaded_path: None,
             insert,
         })
     }
@@ -311,50 +314,37 @@ impl Player {
     /// Loads a file, starting at `start_seconds`, and starts playing it when `play` is set.
     /// Opening happens on the decode thread, which reports the result as an event.
     pub fn load(&mut self, path: &Path, start_seconds: f64, play: bool) {
-        let generation = self.advance_generation();
-        self.shared.load_generation.store(generation, Ordering::Release);
-        self.shared.source_rate.store(0, Ordering::Relaxed);
-        self.shared.source_frames.store(0, Ordering::Relaxed);
-        self.shared.position.store(0, Ordering::Relaxed);
-        self.shared.ended.store(false, Ordering::Relaxed);
-        self.shared.playing.store(play, Ordering::Relaxed);
-        self.loaded_path = Some(path.to_path_buf());
-        let _ = self.commands.send(Command::Load {
-            path: path.to_path_buf(),
-            generation,
-            start_seconds,
-        });
+        self.transport.load(path, start_seconds, play);
         if play {
             self.ensure_stream();
         }
     }
 
+    /// Loads the file of another player at its position, and plays on when that player was playing.
+    pub fn resume(&mut self, point: &ResumePoint) {
+        if self.transport.resume(point) {
+            self.ensure_stream();
+        }
+    }
+
+    /// Returns where the loaded file is, for a player with another output configuration to continue there.
+    /// It is `None` when nothing is loaded.
+    #[must_use]
+    pub fn resume_point(&self) -> Option<ResumePoint> {
+        self.transport.resume_point()
+    }
+
     /// Closes the current file and stops playback.
     pub fn unload(&mut self) {
-        let generation = self.advance_generation();
-        self.shared.load_generation.store(generation, Ordering::Release);
-        self.shared.playing.store(false, Ordering::Relaxed);
-        self.shared.source_rate.store(0, Ordering::Relaxed);
-        self.shared.source_frames.store(0, Ordering::Relaxed);
-        self.shared.position.store(0, Ordering::Relaxed);
-        self.shared.ended.store(false, Ordering::Relaxed);
-        self.loaded_path = None;
-        let _ = self.commands.send(Command::Unload);
+        self.transport.unload();
     }
 
     /// Starts or resumes playback, from the start when the previous playback reached the end.
     /// After a failure, the file is opened again at the playhead.
     pub fn play(&mut self) {
-        if self.loaded_path.is_none() {
-            return;
+        if self.transport.play() {
+            self.ensure_stream();
         }
-        // A decoded EOF or a playhead near the end can still leave unheard insert latency or tail.
-        // Only the callback's completed drain or a seek to the end means a new play should start over.
-        if let Some(seconds) = self.shared.restart_seconds() {
-            self.seek(seconds);
-        }
-        self.shared.playing.store(true, Ordering::Relaxed);
-        self.ensure_stream();
     }
 
     /// Closes the output stream once playback has been stopped for a moment,
@@ -376,7 +366,7 @@ impl Player {
 
     /// Pauses playback at the current position.
     pub fn pause(&self) {
-        self.shared.playing.store(false, Ordering::Relaxed);
+        self.transport.pause();
     }
 
     /// Stops playback and moves back to the start.
@@ -388,14 +378,7 @@ impl Player {
     /// Moves playback to the given time in seconds. The playhead jumps immediately.
     /// Playback stops at the end of the file.
     pub fn seek(&mut self, seconds: f64) {
-        if self.loaded_path.is_none() || !seconds.is_finite() {
-            return;
-        }
-        let seconds = self
-            .duration_seconds()
-            .map_or(seconds, |duration| seconds.clamp(0.0, duration));
-        let generation = self.shared.begin_seek(seconds);
-        let _ = self.commands.send(Command::Seek { seconds, generation });
+        self.transport.seek(seconds);
     }
 
     /// Sets the linear gain applied before the preview insert, such as a file's custom gain.
@@ -416,9 +399,7 @@ impl Player {
     /// Returns a handle for reading the playhead from other views or threads.
     #[must_use]
     pub fn playhead(&self) -> PlayheadHandle {
-        PlayheadHandle {
-            shared: Arc::clone(&self.shared),
-        }
+        self.transport.playhead()
     }
 
     /// Returns true while audio is playing.
@@ -430,7 +411,7 @@ impl Player {
     /// Returns the loaded file, if any.
     #[must_use]
     pub fn loaded_path(&self) -> Option<&Path> {
-        self.loaded_path.as_deref()
+        self.transport.loaded_path()
     }
 
     /// Returns the playhead position in seconds.
@@ -476,6 +457,19 @@ impl Player {
     /// because the stream is not running.
     pub fn suspend_insert(&mut self) -> Result<(), InsertError> {
         self.insert.suspend()?;
+        self.apply_insert_changes_when_idle();
+        Ok(())
+    }
+
+    /// Keeps the output silent and the playhead still until the next `set_insert`,
+    /// for a new player whose insert is still being prepared.
+    ///
+    /// # Errors
+    ///
+    /// Returns `InsertError::QueueFull` when the audio callback is not taking changes,
+    /// because the stream is not running.
+    pub fn hold_for_insert(&mut self) -> Result<(), InsertError> {
+        self.insert.hold()?;
         self.apply_insert_changes_when_idle();
         Ok(())
     }
@@ -631,11 +625,6 @@ impl Player {
             path: None,
             message: error_message(error),
         });
-    }
-
-    /// Makes a new generation current, so the callback drops every frame of the previous one.
-    fn advance_generation(&self) -> u32 {
-        self.shared.advance_generation()
     }
 }
 

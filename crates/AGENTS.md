@@ -150,7 +150,8 @@ and the coordinated `vst3` and Clack pins described below.
   The callback can run the output through a `PreviewInsert`.
   `output/insert.rs` drives it with the pre-roll of its latency, fades, and the drain of its tail at the end.
   It has no GUI or plugin dependency, only the trait.
-  `lib.rs` holds the `Player`, `device.rs` the output device selection and stream configuration,
+  `lib.rs` holds the `Player`, `transport.rs` its loaded file and playback commands without the output stream,
+  `device.rs` the output device selection and stream configuration,
   `engine.rs` the decode thread, `pipeline.rs` the conversion of a file to stereo frames at the device rate,
   `output/mod.rs` the shared state and the callback renderer, and `preview_insert.rs` the `PreviewInsert` trait.
   `callback_access.rs` gives the callback exclusive renderer access with one atomic admission attempt,

@@ -687,6 +687,8 @@ The decode thread keeps the path of the file, so the next play or seek opens it 
 The preview refuses files with more than two channels.
 The output stream opens on play, and `close_idle_stream` closes it 300 milliseconds after playback stops,
 so other applications can use the device.
+Another output configuration needs a new player.
+It takes over the file at the `ResumePoint` of the previous one, and plays on when that one was playing.
 
 **Inserts.**
 `PreviewInsert` is an effect on the stereo output inside the callback.

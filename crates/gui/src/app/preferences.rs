@@ -6,17 +6,18 @@
 //! updates the waveform and the menu, saves the settings,
 //! and syncs an open settings window with what was actually applied.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 #[cfg(target_os = "macos")]
 use std::sync::Arc;
 #[cfg(target_os = "macos")]
 use std::time::{Duration, Instant};
 
-use audiobatch_playback::{OutputConfig, Player, device_capabilities};
+use audiobatch_playback::{OutputConfig, Player, ResumePoint, device_capabilities};
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, Bounds, Context, Entity, Subscription, TitlebarOptions, WeakEntity, Window,
     WindowBounds, WindowOptions, px, size,
 };
+use vst3_host::UiThread;
 
 use super::AppView;
 use crate::settings::{GuiSettings, PreviewViewMode};
@@ -447,6 +448,7 @@ impl AppView {
     }
 
     /// Opens the player with another output configuration, keeping the loaded file, its position, and the gain.
+    /// A playing file plays on, and a play or seek that waits for the cue points keeps waiting.
     /// When the configuration cannot be opened, the previous one is opened again.
     ///
     /// # Errors
@@ -455,23 +457,18 @@ impl AppView {
     fn reopen_player(&mut self, output: &OutputConfig, cx: &mut Context<Self>) -> anyhow::Result<()> {
         #[cfg(target_os = "macos")]
         self.invalidate_device_refresh(false);
-        let resume = self.player.as_ref().and_then(|player| {
-            player
-                .loaded_path()
-                .map(|path| (path.to_path_buf(), player.position_seconds()))
-        });
+        let resume = self.player.as_ref().and_then(Player::resume_point);
         let gain = self.player.as_ref().map_or(1.0, Player::insert_gain);
-        self.start_after_cues = None;
         self.player = None;
         self.plugins.preview.player_replaced();
         let result = match Player::with_config(output) {
             Ok(player) => {
-                self.install_player(player, resume, gain);
+                self.install_player(player, resume.as_ref(), gain);
                 Ok(())
             }
             Err(error) => {
                 if let Ok(player) = open_player(&self.settings.output_config()) {
-                    self.install_player(player, resume, gain);
+                    self.install_player(player, resume.as_ref(), gain);
                 }
                 Err(error.into())
             }
@@ -485,10 +482,16 @@ impl AppView {
     }
 
     /// Makes a newly opened player current, restoring the gain and the loaded file at its position.
-    fn install_player(&mut self, mut player: Player, resume: Option<(PathBuf, f64)>, gain: f32) {
+    /// With a chain to preview, it stays silent until the next tick has prepared the plugins for its rate,
+    /// so a file that plays on is not heard without them.
+    fn install_player(&mut self, mut player: Player, resume: Option<&ResumePoint>, gain: f32) {
         player.set_insert_gain(gain);
-        if let Some((path, position)) = resume {
-            player.load(&path, position, false);
+        if self.settings.preview_plugin_chain && self.plugins.chain.enabled_count() > 0 && UiThread::current().is_some()
+        {
+            let _ = player.hold_for_insert();
+        }
+        if let Some(point) = resume {
+            player.resume(point);
         }
         self.player = Some(player);
     }
