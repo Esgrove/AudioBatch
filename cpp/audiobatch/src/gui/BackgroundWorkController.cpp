@@ -1,5 +1,5 @@
 /// Implementation of BackgroundWorkController.
-/// Covers moving the coordinator callbacks to the message thread, the results in batches,
+/// Covers moving the coordinator callbacks to the message thread, the events of the files in batches,
 /// dropping the messages of replaced runs and of rows removed during a run,
 /// carrying the inputs of a replaced analysis run over to the next one,
 /// and the blocked reasons and progress text derived from the state of the running pass.
@@ -375,39 +375,29 @@ void BackgroundWorkController::startAnalysis(
 }
 
 /// Connects the analysis coordinator to the message thread handlers and the activity tracker.
-/// Results go through the batcher, which merges a burst of them into one batch.
+/// The plan, starts, progress reports, and results go through one batcher, which keeps their order
+/// and merges a burst of results into one table refresh.
+/// The completion goes through the message queue after them.
 void BackgroundWorkController::connectAnalysisCallbacks()
 {
     const juce::WeakReference<BackgroundWorkController> weakThis(this);
 
-    analysisCoordinator.setPlanCallback([weakThis](const AnalysisPlan& plan) {
-        juce::MessageManager::callAsync([weakThis, plan] {
-            if (auto* controller = weakThis.get()) {
-                controller->handleAnalysisPlan(plan);
-            }
-        });
+    analysisCoordinator.setPlanCallback([this](const AnalysisPlan& plan) {
+        analysisEventBatcher.post({.event = plan, .runId = plan.runId});
+    });
+    analysisCoordinator.setStartingCallback([this](const juce::File& file, const int runId) {
+        analysisEventBatcher.post({.event = FileStartedEvent {.file = file}, .runId = runId});
+    });
+    analysisCoordinator.setProgressCallback([this](const juce::File& file, const float progress, const int runId) {
+        analysisEventBatcher.post({.event = FileProgressEvent {.file = file, .progress = progress}, .runId = runId});
     });
     analysisCoordinator.setResultCallback([this](const AudioAnalysisRecord& record, const int runId) {
-        analysisResultBatcher.post({.record = record, .runId = runId});
+        analysisEventBatcher.post({.event = record, .runId = runId});
     });
     analysisCoordinator.setCompletionCallback([weakThis](const int totalFiles, const int runId) {
         juce::MessageManager::callAsync([weakThis, totalFiles, runId] {
             if (auto* controller = weakThis.get()) {
                 controller->handleAnalysisComplete(totalFiles, runId);
-            }
-        });
-    });
-    analysisCoordinator.setStartingCallback([weakThis](const juce::File& file, const int runId) {
-        juce::MessageManager::callAsync([weakThis, file, runId] {
-            if (auto* controller = weakThis.get(); controller != nullptr && controller->isCurrentAnalysisRun(runId)) {
-                controller->fileActivity.setActive(file.getFullPathName(), FileActivity::analyzing);
-            }
-        });
-    });
-    analysisCoordinator.setProgressCallback([weakThis](const juce::File& file, const float progress, const int runId) {
-        juce::MessageManager::callAsync([weakThis, file, progress, runId] {
-            if (auto* controller = weakThis.get(); controller != nullptr && controller->isCurrentAnalysisRun(runId)) {
-                controller->fileActivity.setProgress(file.getFullPathName(), progress);
             }
         });
     });
@@ -453,7 +443,7 @@ void BackgroundWorkController::connectOperationCallbacks()
 }
 
 /// Ends the running analysis and reports its completion.
-/// Results are batched separately from this message, so the ones still queued are delivered first,
+/// The events of the files are batched separately from this message, so the ones still queued are delivered first,
 /// otherwise the listener would see their rows as unfinished.
 /// Completion of a replaced run is ignored.
 void BackgroundWorkController::handleAnalysisComplete(const int totalFiles, const int runId)
@@ -462,7 +452,7 @@ void BackgroundWorkController::handleAnalysisComplete(const int totalFiles, cons
         return;
     }
 
-    analysisResultBatcher.deliverPending();
+    analysisEventBatcher.deliverPending();
 
     const auto run = std::get<AnalyzingWork>(work);
     work = IdleWork {};
@@ -470,50 +460,55 @@ void BackgroundWorkController::handleAnalysisComplete(const int totalFiles, cons
 }
 
 /// Records how many files the running analysis found and how many it decodes, then reports the plan.
-/// Called once per run, after the coordinator has scanned the input folders.
+/// Called once per run, after the coordinator has scanned the input folders, and only for the running analysis.
 void BackgroundWorkController::handleAnalysisPlan(const AnalysisPlan& plan)
 {
-    auto* analyzing = std::get_if<AnalyzingWork>(&work);
-    if (analyzing == nullptr || plan.runId != analyzing->runId) {
-        return;
-    }
-
-    analyzing->planReceived = true;
-    analyzing->expected = plan.files.size();
-    analyzing->analyzedFiles = plan.staleFiles.size();
-    utils::logInfo("Found {} audio files", analyzing->expected);
-    listener.analysisPlanReceived(plan, *analyzing);
+    auto& analyzing = std::get<AnalyzingWork>(work);
+    analyzing.planReceived = true;
+    analyzing.expected = plan.files.size();
+    analyzing.analyzedFiles = plan.staleFiles.size();
+    utils::logInfo("Found {} audio files", analyzing.expected);
+    listener.analysisPlanReceived(plan, analyzing);
 }
 
-/// Counts a batch of analysis results and passes on the ones the table still wants.
-/// Results from a replaced run are ignored, since their queued messages can arrive after a new run started.
-void BackgroundWorkController::handleAnalysisResults(std::vector<AnalysisResultMessage> messages)
+/// Applies a batch of analysis events in posting order, and passes the results that the table still wants on together.
+/// Events of a replaced run are ignored, since they can still be queued after a new run started.
+void BackgroundWorkController::handleAnalysisEvents(std::vector<AnalysisEvent> events)
 {
-    auto* analyzing = std::get_if<AnalyzingWork>(&work);
-    if (analyzing == nullptr) {
-        return;
-    }
-
     std::vector<AudioAnalysisRecord> records;
-    records.reserve(messages.size());
 
-    for (auto& [record, runId] : messages) {
-        if (runId != analyzing->runId) {
+    for (auto& [event, runId] : events) {
+        if (!isCurrentAnalysisRun(runId)) {
             continue;
         }
 
-        fileActivity.clearActive(record.fullPath);
+        std::visit(
+            Overloaded {
+                [&](const AnalysisPlan& plan) { handleAnalysisPlan(plan); },
+                [&](const FileStartedEvent& started) {
+                    fileActivity.setActive(started.file.getFullPathName(), FileActivity::analyzing);
+                },
+                [&](const FileProgressEvent& progressed) {
+                    fileActivity.setProgress(progressed.file.getFullPathName(), progressed.progress);
+                },
+                [&](AudioAnalysisRecord& record) {
+                    fileActivity.clearActive(record.fullPath);
 
-        // The expected count already went down when the row was removed.
-        if (analyzing->removedPaths.contains(record.fullPath)) {
-            continue;
-        }
-
-        ++analyzing->completed;
-        records.push_back(std::move(record));
+                    // The expected count already went down when the row was removed.
+                    if (auto& analyzing = std::get<AnalyzingWork>(work);
+                        !analyzing.removedPaths.contains(record.fullPath)) {
+                        ++analyzing.completed;
+                        records.push_back(std::move(record));
+                    }
+                },
+            },
+            event
+        );
     }
 
-    listener.analysisResultsReceived(std::move(records));
+    if (!records.empty()) {
+        listener.analysisResultsReceived(std::move(records));
+    }
 }
 
 /// Ends the normalization pass and reports its completion.

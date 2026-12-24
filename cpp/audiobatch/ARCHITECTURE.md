@@ -164,8 +164,8 @@ flowchart LR
     enrichment["PreviewEnrichmentScheduler worker"]
     table["AudioFileTableModel"]
 
-    jobs -->|"analysis results, and normalization and processing starts, progress, and results"| batcher
-    jobs -->|"analysis plans, starts, and progress, and every completion"| async
+    jobs -->|"analysis plans, and starts, progress, and results of every pass"| batcher
+    jobs -->|"every completion"| async
     batcher --> controller
     async --> controller
     controller -->|"BackgroundWorkListener, current run only"| component
@@ -180,9 +180,10 @@ The coordinators publish through `RunCallback`, which copies the callback under 
 `BackgroundWorkController` posts each event to the message thread,
 drops events whose run id is not the current one,
 and calls the `BackgroundWorkListener` that `AudioBatchComponent` implements.
-Analysis results go through one `MessageThreadBatcher`, so a burst of cached results costs one table refresh.
-Each normalization or processing pass has its own batcher for the starts, progress reports, and results of its files,
-so a burst of results costs one sort and one table refresh, and a start never overtakes the result of its file.
+Analysis, normalization, and processing each have one `MessageThreadBatcher` for the starts, progress reports,
+and results of their files, so a burst of results costs one sort and one table refresh,
+and a start never arrives after the result of its file.
+The plan of an analysis run goes through the same batcher, so it arrives before the first event of its files.
 Every completion delivers what its batcher still holds first.
 A normalization or processing result is still passed on after its pass ended, because its file was already written,
 unless Clear All Files discarded that run's presentation events.
@@ -303,7 +304,8 @@ sequenceDiagram
     Coordinator->>Worker: queue planRun
     Worker->>Worker: collectInputFiles
     Worker->>Cache: getAnalysis for each file
-    Worker-->>Controller: plan with all files and stale files
+    Worker->>Batcher: post the plan with all files and stale files
+    Batcher-->>Controller: deliver the plan
     Controller-->>Component: analysisPlanReceived adds pending rows
     Worker->>Batcher: post each cached record
     Worker->>Worker: queue analyzeStaleFile for each stale file

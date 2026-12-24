@@ -2,7 +2,6 @@
 /// and the state of the background work that AudioBatchComponent runs.
 /// Declares BackgroundWork, the variant of the idle state, an analysis run, and a normalization or processing pass,
 /// which never run at the same time.
-/// Also declares AnalysisResultMessage for results waiting to be merged.
 
 #pragma once
 
@@ -143,14 +142,6 @@ struct AnalyzingWork {
     /// True when the files of the run make up the whole results list,
     /// which drops the rows of other files when the plan arrives and picks the message shown when no files are found.
     bool replacesResults {false};
-};
-
-/// One analysis result waiting to be merged into the table, with the run it belongs to.
-struct AnalysisResultMessage {
-    /// The analysis result.
-    AudioAnalysisRecord record;
-    /// Id of the analysis run that produced it.
-    int runId {0};
 };
 
 /// Progress and collected failures of a normalization or plugin processing pass.

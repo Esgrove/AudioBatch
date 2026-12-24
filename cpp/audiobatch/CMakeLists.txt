@@ -1003,6 +1003,9 @@ if(BUILD_TESTING)
             "tests/FileActivityTests.cpp"
             "tests/FormatTests.cpp"
             "tests/GuiFontTests.cpp"
+            "tests/MessagePump.h"
+            $<$<PLATFORM_ID:Darwin>:tests/MessagePump.mm>
+            $<$<PLATFORM_ID:Windows>:tests/MessagePump.cpp>
             "tests/MetadataTests.cpp"
             "tests/NormalizationTests.cpp"
             "tests/NormalizeCoordinatorTests.cpp"

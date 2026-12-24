@@ -1,4 +1,4 @@
-/// Native message dispatch for the GUI integration tests.
+/// Native message dispatch for the GUI integration tests and the unit suites that need queued callbacks.
 /// JUCE offers this only with JUCE_MODAL_LOOPS_PERMITTED, which also changes how dialogs behave,
 /// so the tests would otherwise need a JUCE build of their own that differs from the shipped one.
 

@@ -38,18 +38,29 @@ struct BackgroundProgress {
     std::optional<float> fraction;
 };
 
-/// A worker started on a file of a normalization or processing pass.
+/// A worker started on a file of an analysis run or a normalization or processing pass.
 struct FileStartedEvent {
     /// The file the worker started on.
     juce::File file;
 };
 
-/// A worker reported how far along it is with a file of a normalization or processing pass.
+/// A worker reported how far along it is with a file of an analysis run or a normalization or processing pass.
 struct FileProgressEvent {
     /// The file the worker is on.
     juce::File file;
     /// Completed fraction of the file from 0 to 1.
     float progress {0.0f};
+};
+
+/// One event of an analysis run on its way to the message thread, with the run it belongs to.
+/// The plan, starts, progress reports, and results of a run travel through one batcher,
+/// so the plan arrives first, and a start never arrives after the result of its file.
+struct AnalysisEvent {
+    // Keep the event/run-id aggregate contract used by coordinator callback producers.
+    /// What the run found or what happened to a file.
+    std::variant<AnalysisPlan, FileStartedEvent, FileProgressEvent, AudioAnalysisRecord> event;
+    /// Id of the coordinator run the event belongs to.
+    int runId {0};
 };
 
 /// One event of a normalization or processing pass on its way to the message thread, with the run it belongs to.
@@ -168,8 +179,8 @@ private:
 
     // Events delivered on the message thread.
     void handleAnalysisComplete(int totalFiles, int runId);
+    void handleAnalysisEvents(std::vector<AnalysisEvent> events);
     void handleAnalysisPlan(const AnalysisPlan& plan);
-    void handleAnalysisResults(std::vector<AnalysisResultMessage> messages);
     void handleNormalizeComplete(int totalFiles, int runId);
     void handleNormalizeEvents(std::vector<OperationEvent<AudioNormalizationResult>> events);
     void handleProcessingComplete(int totalFiles, int runId);
@@ -191,11 +202,11 @@ private:
     /// or -1 when none was discarded.
     int discardedProcessingRunId {-1};
 
-    /// Hands analysis results from the workers to the message thread, merging each burst into one batch.
+    /// Hands the plan, starts, progress reports, and results of analysis to the message thread in batches.
     /// Declared before the analysis coordinator, whose workers post to it until the coordinator is destroyed.
-    utils::MessageThreadBatcher<AnalysisResultMessage> analysisResultBatcher {
-        [this](std::vector<AnalysisResultMessage> messages) { handleAnalysisResults(std::move(messages)); }
-    };
+    utils::MessageThreadBatcher<AnalysisEvent> analysisEventBatcher {[this](std::vector<AnalysisEvent> events) {
+        handleAnalysisEvents(std::move(events));
+    }};
     /// Hands the starts, progress reports, and results of normalization to the message thread in batches.
     /// Declared before the normalize coordinator, whose workers post to it until the coordinator is destroyed.
     utils::MessageThreadBatcher<OperationEvent<AudioNormalizationResult>> normalizeEventBatcher {

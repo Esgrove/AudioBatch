@@ -9,6 +9,7 @@
 #include "gui/BackgroundWorkController.h"
 #include "gui/FileActivity.h"
 #include "gui/FileActivityTracker.h"
+#include "MessagePump.h"
 #include "normalization/AudioNormalization.h"
 #include "plugins/PluginProcessing.h"
 #include "plugins/PluginProcessingCoordinator.h"
@@ -17,9 +18,12 @@
 #include "TestHelpers.h"
 #include "TestPlugin.h"
 #include "TestSuites.h"
+#include "utils/StringFormat.h"
 #include <condition_variable>
 
+#include <algorithm>
 #include <chrono>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -35,12 +39,27 @@ namespace
 class WorkListener final : public BackgroundWorkListener
 {
 public:
-    /// Ignores analysis delivery, which these tests do not observe.
-    void analysisCompleted(const AnalyzingWork& /*run*/, int /*totalFiles*/) override {}
-    /// Ignores analysis delivery, which these tests do not observe.
-    void analysisPlanReceived(const AnalysisPlan& /*plan*/, const AnalyzingWork& /*run*/) override {}
-    /// Ignores analysis delivery, which these tests do not observe.
-    void analysisResultsReceived(std::vector<AudioAnalysisRecord> /*records*/) override {}
+    /// Reports the end of the analysis run to the test.
+    void analysisCompleted(const AnalyzingWork& /*run*/, int /*totalFiles*/) override
+    {
+        if (onAnalysisCompleted) {
+            onAnalysisCompleted();
+        }
+    }
+
+    /// Passes the plan of an analysis run to the test.
+    void analysisPlanReceived(const AnalysisPlan& plan, const AnalyzingWork& /*run*/) override
+    {
+        if (onAnalysisPlan) {
+            onAnalysisPlan(plan);
+        }
+    }
+
+    /// Keeps the delivered analysis results in delivery order.
+    void analysisResultsReceived(std::vector<AudioAnalysisRecord> records) override
+    {
+        analysisResults.insert(analysisResults.end(), records.begin(), records.end());
+    }
 
     /// Counts a completed normalization pass.
     void normalizeCompleted(const NormalizingWork& /*pass*/, int /*totalFiles*/) override
@@ -76,6 +95,12 @@ public:
     /// Errors of processing passes that failed to start.
     juce::StringArray startErrors;
 
+    /// Analysis results in delivery order.
+    std::vector<AudioAnalysisRecord> analysisResults;
+    /// Called when an analysis run has completed, when it is set.
+    std::function<void()> onAnalysisCompleted;
+    /// Called with the plan of each analysis run, when it is set.
+    std::function<void(const AnalysisPlan&)> onAnalysisPlan;
     /// Latest completed processing pass.
     std::optional<ProcessingWork> completedProcessing;
     /// Processing results in delivery order.
@@ -96,6 +121,27 @@ AnalyzingWork makeAnalyzingWork(const int completed, const int expected)
     run.expected = expected;
     return run;
 }
+
+/// Waits without dispatching messages until every file has a cached result, which its worker stores before publishing.
+bool waitUntilCached(AnalysisCache& cache, const juce::Array<juce::File>& files)
+{
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    const auto isCached = [&cache](const juce::File& file) { return cache.getAnalysis(file).has_value(); };
+    while (!std::ranges::all_of(files, isCached) && std::chrono::steady_clock::now() < deadline) {
+        juce::Thread::sleep(5);
+    }
+    return std::ranges::all_of(files, isCached);
+}
+
+/// Dispatches queued messages until the condition holds, and returns false when it does not within 30 seconds.
+bool dispatchUntil(const std::function<bool()>& complete)
+{
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    while (!complete() && std::chrono::steady_clock::now() < deadline) {
+        dispatchMessagesFor(std::chrono::milliseconds(5));
+    }
+    return complete();
+}
 }  // namespace
 
 /// Checks the blocked reasons and the progress derived from each kind of background work.
@@ -109,6 +155,8 @@ public:
 private:
     void testClearDuringCommit();
     void testProcessingAfterCommit(bool clear);
+    void testReplacedAnalysis();
+    void testShortFileAnalysis();
     void testStaleProcessingStartError();
 };
 
@@ -120,6 +168,8 @@ void BackgroundWorkTests::runTest()
     testStaleProcessingStartError();
     testProcessingAfterCommit(false);
     testProcessingAfterCommit(true);
+    testShortFileAnalysis();
+    testReplacedAnalysis();
 
     beginTest("Analysis blocks normalization and processing but not changes to the list");
     {
@@ -248,6 +298,96 @@ void BackgroundWorkTests::testClearDuringCommit()
     expectEquals(listener.completions, 1);
     expectEquals(listener.receivedResults, 0);
     expect(!activity.isAnyActive());
+}
+
+/// Replaces a finished run whose results are still queued by a run over another file.
+/// The delivery that the replaced run scheduled also carries the results of the new run,
+/// and the plan of the new run must still arrive before them.
+void BackgroundWorkTests::testReplacedAnalysis()
+{
+    beginTest("The plan of a run arrives before its results when it replaces a run with queued results");
+    const TemporaryDirectory directory;
+    AnalysisCache cache(directory.getChildFile("analysis.db"));
+    juce::Component component;
+    FileActivityTracker activity(component, [] {});
+    WorkListener listener;
+    int completions {0};
+    bool planArrivedFirst {false};
+    bool activeAtCompletion {false};
+    listener.onAnalysisPlan = [&](const AnalysisPlan& plan) {
+        planArrivedFirst = listener.analysisResults.empty();
+        activity.markActive(plan.staleFiles, FileActivity::waiting);
+    };
+    listener.onAnalysisCompleted = [&] {
+        ++completions;
+        activeAtCompletion = activity.isAnyActive();
+    };
+    const auto first = directory.copyFixture("sine_mono_44100_16.wav", "first.wav");
+    const auto second = directory.copyFixture("sine_mono_44100_16.wav", "second.wav");
+    BackgroundWorkController controller(cache, activity, listener);
+    controller.startAnalysis({first}, false, false, false);
+    expect(waitUntilCached(cache, {first}));
+    // The worker publishes right after storing, so its result is queued before the replacement cancels the run.
+    juce::Thread::sleep(50);
+    controller.startAnalysis({second}, false, false, false);
+    expect(waitUntilCached(cache, {second}));
+    expect(dispatchUntil([&] { return completions > 0; }));
+
+    expectEquals(completions, 1);
+    expect(planArrivedFirst, "results arrived before the plan of their run");
+    expect(!activeAtCompletion, "a file was still active after its result arrived");
+    // The new run takes over the input of the replaced one.
+    expectEquals(static_cast<int>(listener.analysisResults.size()), 2);
+}
+
+/// Analyzes many short files while the message thread is busy, so the results of a file and its start are both queued.
+/// A start that arrives after its result would leave the file active,
+/// and the view shows every file still active at the end of a run as failed.
+void BackgroundWorkTests::testShortFileAnalysis()
+{
+    beginTest("Every short file ends an analysis run ready and idle");
+    constexpr int fileCount {300};
+    constexpr double sampleRate {44'100.0};
+    const TemporaryDirectory directory;
+    const auto folder = directory.getChildFile("short");
+    expect(folder.createDirectory());
+    juce::Array<juce::File> files;
+    for (int index = 0; index < fileCount; ++index) {
+        const auto seconds = 0.05 + (0.2 * index / (fileCount - 1));
+        juce::AudioBuffer<float> samples(1, juce::roundToInt(seconds * sampleRate));
+        for (int sample = 0; sample < samples.getNumSamples(); ++sample) {
+            samples.setSample(0, sample, sample % 2 == 0 ? 0.25f : -0.25f);
+        }
+        files.add(folder.getChildFile(utils::format("short {:03}.wav", index)));
+        expect(writeFloatWav(files.getLast(), samples));
+    }
+
+    AnalysisCache cache(directory.getChildFile("analysis.db"));
+    juce::Component component;
+    FileActivityTracker activity(component, [] {});
+    WorkListener listener;
+    int completions {0};
+    int activeAtCompletion {0};
+    listener.onAnalysisPlan
+        = [&](const AnalysisPlan& plan) { activity.markActive(plan.staleFiles, FileActivity::waiting); };
+    listener.onAnalysisCompleted = [&] {
+        ++completions;
+        activeAtCompletion = static_cast<int>(std::ranges::count_if(files, [&activity](const juce::File& file) {
+            return activity.getActivity(file.getFullPathName()).has_value();
+        }));
+    };
+    BackgroundWorkController controller(cache, activity, listener);
+    controller.startAnalysis({folder}, false, false, true);
+
+    // The workers finish every file before the message thread handles the first event.
+    expect(waitUntilCached(cache, files));
+    expect(dispatchUntil([&] { return completions > 0; }));
+
+    expectEquals(completions, 1);
+    expectEquals(activeAtCompletion, 0, "files were still active after their result arrived");
+    expectEquals(static_cast<int>(listener.analysisResults.size()), fileCount);
+    expect(std::ranges::all_of(listener.analysisResults, [](const auto& record) { return record.isReady(); }));
+    expect(controller.isIdle());
 }
 
 /// Delivers a failed attempt after a newer run starts, without dispatching unrelated JUCE messages.

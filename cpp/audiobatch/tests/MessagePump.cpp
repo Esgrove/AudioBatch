@@ -1,4 +1,4 @@
-/// Windows implementation of the message dispatch for the GUI integration tests.
+/// Windows implementation of the message dispatch for the tests.
 
 #include "MessagePump.h"
 
