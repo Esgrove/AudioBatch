@@ -29,7 +29,8 @@ class FileActivityTracker;
 namespace tests
 {
 class BackgroundWorkTests;
-}
+class FileListTests;
+}  // namespace tests
 
 /// The name of the running pass and how far along it is, shown in the window title and the status bar.
 struct BackgroundProgress {
@@ -176,6 +177,7 @@ public:
 
 private:
     friend class tests::BackgroundWorkTests;
+    friend class tests::FileListTests;
 
     [[nodiscard]] bool isCurrentAnalysisRun(int runId) const noexcept;
     [[nodiscard]] bool isCurrentNormalizationRun(int runId) const noexcept;

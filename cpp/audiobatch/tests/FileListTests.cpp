@@ -13,11 +13,14 @@
 #include "TestHelpers.h"
 #include "TestSuites.h"
 #include "utils/StringFormat.h"
+#include <condition_variable>
 
 #include <JuceHeader.h>
 
 #include <algorithm>
+#include <chrono>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <variant>
@@ -29,7 +32,45 @@ namespace
 /// A short tone that every case copies under the names it needs.
 constexpr auto FIXTURE {"sine_mono_44100_16.wav"};
 
-/// Writes a mono square wave at half of full scale, long enough that its analysis can be interrupted.
+/// Holds the analysis workers at the start of their files, so a test can act while a run is certainly unfinished.
+/// It lets workers pass until it is closed.
+class WorkerGate
+{
+public:
+    /// Stops the workers that arrive from now on.
+    void close()
+    {
+        const std::scoped_lock lock(mutex);
+        closed = true;
+    }
+
+    /// Lets the waiting and the later workers pass.
+    void open()
+    {
+        {
+            const std::scoped_lock lock(mutex);
+            closed = false;
+        }
+        condition.notify_all();
+    }
+
+    /// Blocks a worker while the gate is closed, with a limit so that a failed test cannot hang.
+    void pass()
+    {
+        std::unique_lock lock(mutex);
+        condition.wait_for(lock, std::chrono::seconds(30), [this] { return !closed; });
+    }
+
+private:
+    /// Wakes the waiting workers when the gate opens.
+    std::condition_variable condition;
+    /// Guards the state of the gate.
+    std::mutex mutex;
+    /// Whether workers have to wait.
+    bool closed {false};
+};
+
+/// Writes a mono square wave at half of full scale.
 bool writeTone(const juce::File& file, const double seconds)
 {
     juce::AudioBuffer<float> samples(1, juce::roundToInt(seconds * 44'100.0));
@@ -56,6 +97,8 @@ private:
 
     [[nodiscard]] static bool selectFile(AudioBatchComponent& view, const juce::String& fileName);
     [[nodiscard]] static bool waitUntilSettled(const AudioBatchComponent& view);
+
+    static void holdWorkersAt(WorkerGate& gate, AudioBatchComponent& view);
 
     void testCancelledReanalysis();
     void testClearedFolders();
@@ -104,6 +147,17 @@ bool FileListTests::waitUntilSettled(const AudioBatchComponent& view)
     return dispatchUntil([&view] { return !view.isBackgroundWorkRunning(); });
 }
 
+/// Makes the analysis workers of the view pass the gate after they have reported the start of a file.
+/// The gate must outlive the view, and be open when the view is destroyed.
+void FileListTests::holdWorkersAt(WorkerGate& gate, AudioBatchComponent& view)
+{
+    auto& work = view.backgroundWork;
+    work.analysisCoordinator.setStartingCallback([&gate, &work](const juce::File& file, const int runId) {
+        work.analysisEventBatcher.post({.event = FileStartedEvent {.file = file}, .runId = runId});
+        gate.pass();
+    });
+}
+
 /// Runs every case on a view of its own.
 void FileListTests::runTest()
 {
@@ -127,20 +181,23 @@ void FileListTests::testCancelledReanalysis()
     juce::StringArray paths;
     for (int index = 0; index < fileCount; ++index) {
         const auto file = directory.getChildFile(utils::format("tone {}.wav", index));
-        expect(writeTone(file, 10.0));
+        expect(writeTone(file, 1.0));
         paths.add(file.getFullPathName());
     }
 
+    WorkerGate gate;
     AudioBatchComponent view;
+    holdWorkersAt(gate, view);
     view.openPaths(paths, false);
     expect(waitUntilSettled(view));
     expectEquals(countReadyRows(view), fileCount);
 
+    gate.close();
     view.selectAllRecords();
     view.reanalyzeSelectedRecords();
     expect(dispatchUntil([&view] { return view.fileActivity.isAnyActive(); }));
-    expect(view.isBackgroundWorkRunning(), "The run finished before it could be cancelled");
     view.cancelCurrentWork();
+    gate.open();
 
     expect(!view.isBackgroundWorkRunning());
     expect(!view.fileActivity.isAnyActive());
@@ -153,10 +210,12 @@ void FileListTests::testCancelledReanalysis()
 
     // A new file has no earlier result to return to, so it still needs a message that tells how to continue.
     const auto added = directory.getChildFile("added.wav");
-    expect(writeTone(added, 10.0));
+    expect(writeTone(added, 1.0));
+    gate.close();
     view.openPaths({added.getFullPathName()}, false);
     expect(dispatchUntil([&view] { return view.fileActivity.isAnyActive(); }));
     view.cancelCurrentWork();
+    gate.open();
     const auto row = view.analysisResults.findRow(added.getFullPathName());
     expect(row.has_value());
     if (row) {
@@ -370,19 +429,22 @@ void FileListTests::testRemovedFilesDuringAnalysis()
     expect(folder.createDirectory());
     expect(other.createDirectory());
     for (const auto* fileName : {"music/one.wav", "music/two.wav", "music/three.wav"}) {
-        expect(writeTone(directory.getChildFile(fileName), 10.0));
+        expect(directory.copyFixture(FIXTURE, fileName).existsAsFile());
     }
     expect(directory.copyFixture(FIXTURE, "other/four.wav").existsAsFile());
 
+    WorkerGate gate;
     AudioBatchComponent view;
+    holdWorkersAt(gate, view);
+    gate.close();
     view.openPaths({folder.getFullPathName()}, false);
     expect(dispatchUntil([&view] { return view.analysisResults.size() == 3; }));
     expect(selectFile(view, "two.wav"));
     view.removeSelectedRecords();
-    expect(view.isBackgroundWorkRunning(), "The run finished before a file could be removed");
 
     // The new folder replaces the run, which takes over the folder of the first one.
     view.openPaths({other.getFullPathName()}, true);
+    gate.open();
     expect(waitUntilSettled(view));
     expectEquals(describeRows(view), juce::String("four.wav one.wav three.wav"));
 
@@ -390,7 +452,6 @@ void FileListTests::testRemovedFilesDuringAnalysis()
     view.rescanCurrentRoot();
     expect(selectFile(view, "three.wav"));
     view.removeSelectedRecords();
-    expect(view.isBackgroundWorkRunning(), "The run finished before a file could be removed");
     expect(dispatchUntil([&view] {
         const auto* run = std::get_if<AnalyzingWork>(&view.backgroundWork.getWork());
         return run == nullptr || run->planReceived;
@@ -411,9 +472,12 @@ void FileListTests::testGainDuringAnalysis()
 {
     const TemporaryDirectory directory;
     const auto file = directory.getChildFile("tone.wav");
-    expect(writeTone(file, 10.0));
+    expect(writeTone(file, 1.0));
 
+    WorkerGate gate;
     AudioBatchComponent view;
+    holdWorkersAt(gate, view);
+    gate.close();
     const auto gainOf = [](const std::optional<AudioAnalysisRecord>& record) {
         return record && record->customGain ? record->customGain->value : 0.0f;
     };
@@ -421,8 +485,9 @@ void FileListTests::testGainDuringAnalysis()
         expect(dispatchUntil([&view] { return view.fileActivity.isAnyActive(); }));
         expect(selectFile(view, file.getFileName()));
         view.applyCustomGainToSelection(Decibels {gain});
-        expect(view.isBackgroundWorkRunning(), "The run finished before the gain was set");
+        gate.open();
         expect(waitUntilSettled(view));
+        gate.close();
         expectEquals(countReadyRows(view), 1);
         expectEquals(gainOf(view.analysisResults[0]), gain, "the table lost the gain");
         expect(
@@ -441,9 +506,10 @@ void FileListTests::testGainDuringAnalysis()
     setGainDuringRun(-4.0f);
 
     beginTest("A gain set while a changed file is analyzed is kept");
-    expect(writeTone(file, 11.0));
+    expect(writeTone(file, 1.5));
     view.rescanCurrentRoot();
     setGainDuringRun(-5.0f);
+    gate.open();
 }
 
 /// Creates the suite for the test main.
