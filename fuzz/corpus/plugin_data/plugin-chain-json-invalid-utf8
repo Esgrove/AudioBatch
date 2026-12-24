@@ -1,0 +1,30 @@
+{
+  "version": 2,
+  "slots": [
+    {
+      "plugin": {
+        "name": "Eÿample",
+        "vendor": "Vendor",
+        "class_id": "07070707070707070707070707070707",
+        "bundle": "Example.vst3",
+        "format": "VST3"
+      },
+      "enabled": true,
+      "component_state": "AQID",
+      "controller_state": ""
+    },
+    {
+      "plugin": {
+        "name": "Clap",
+        "vendor": "Vendor",
+        "class_id": "com.example.clap",
+        "bundle": "Example.clap",
+        "format": "CLAP"
+      },
+      "enabled": false,
+      "component_state": "",
+      "controller_state": "",
+      "clap_state": "BAUG"
+    }
+  ]
+}

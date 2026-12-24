@@ -18,8 +18,9 @@ const FUZZ_PATH: &str = "fuzz.json";
 /// Number of plugin data readers that the selector byte chooses from.
 const PLUGIN_DATA_READERS: u8 = 4;
 
-/// Reads arbitrary text as `plugins.json`, `plugin-chain.json`, or a strict or lenient chain preset,
+/// Reads arbitrary bytes as `plugins.json`, `plugin-chain.json`, or a strict or lenient chain preset,
 /// chosen by the first byte.
+/// The preset reader takes text, so it only sees bytes that are UTF-8.
 ///
 /// An accepted file must write back to text that reads as the same value,
 /// and no accepted slot may hold state of the other plugin format.
@@ -28,34 +29,34 @@ const PLUGIN_DATA_READERS: u8 = 4;
 ///
 /// Panics when an accepted file does not round-trip, or a slot holds state of the other format.
 pub fn plugin_data(input: &[u8]) {
-    let Some((&selector, text)) = input.split_first() else {
-        return;
-    };
-    let Ok(text) = std::str::from_utf8(text) else {
+    let Some((&selector, bytes)) = input.split_first() else {
         return;
     };
     let path = Path::new(FUZZ_PATH);
     match selector % PLUGIN_DATA_READERS {
         0 => {
-            if let Ok(known) = read_versioned_json::<KnownPlugins>(text, KNOWN_PLUGINS_FORMAT_VERSION, path) {
+            if let Ok(known) = read_versioned_json::<KnownPlugins>(bytes, KNOWN_PLUGINS_FORMAT_VERSION, path) {
                 let written =
                     versioned_json_text(KNOWN_PLUGINS_FORMAT_VERSION, &known).expect("serializable plugin list");
-                let reread: KnownPlugins = read_versioned_json(&written, KNOWN_PLUGINS_FORMAT_VERSION, path)
+                let reread: KnownPlugins = read_versioned_json(written.as_bytes(), KNOWN_PLUGINS_FORMAT_VERSION, path)
                     .expect("a written plugin list reads back");
                 assert_eq!(reread, known, "the plugin list does not round-trip");
             }
         }
         1 => {
-            if let Ok(chain) = read_versioned_json::<PluginChain>(text, CHAIN_FORMAT_VERSION, path) {
+            if let Ok(chain) = read_versioned_json::<PluginChain>(bytes, CHAIN_FORMAT_VERSION, path) {
                 check_slot_formats(&chain.slots);
                 let written = versioned_json_text(CHAIN_FORMAT_VERSION, &chain).expect("serializable chain");
-                let reread: PluginChain =
-                    read_versioned_json(&written, CHAIN_FORMAT_VERSION, path).expect("a written chain reads back");
+                let reread: PluginChain = read_versioned_json(written.as_bytes(), CHAIN_FORMAT_VERSION, path)
+                    .expect("a written chain reads back");
                 assert_eq!(reread, chain, "the plugin chain does not round-trip");
             }
         }
         strictness => {
             let strict = strictness == 2;
+            let Ok(text) = std::str::from_utf8(bytes) else {
+                return;
+            };
             if let Ok(preset) = parse_preset_text(text, path, strict) {
                 check_slot_formats(&preset.slots);
                 let written = serde_json::to_string_pretty(&preset).expect("serializable preset");

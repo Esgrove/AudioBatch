@@ -186,9 +186,9 @@ impl PluginChain {
     ///
     /// Returns an error when the file exists but cannot be read or parsed.
     pub fn load_from(path: &Path) -> Result<Self, PluginDataError> {
-        match fs::read_to_string(path) {
-            Ok(text) => {
-                read_versioned_json(&text, CHAIN_FORMAT_VERSION, path).map_err(|source| PluginDataError::Invalid {
+        match fs::read(path) {
+            Ok(bytes) => {
+                read_versioned_json(&bytes, CHAIN_FORMAT_VERSION, path).map_err(|source| PluginDataError::Invalid {
                     description: "plugin chain",
                     path: path.to_path_buf(),
                     source,
@@ -336,23 +336,25 @@ mod test_plugin_chain {
 
     #[test]
     fn a_file_that_cannot_be_parsed_is_moved_aside() {
-        let folder = TempDir::new().expect("temp dir");
-        let path = folder.path().join("plugin-chain.json");
-        fs::write(&path, b"{ not json").expect("written");
+        for damaged in [b"{ not json".as_slice(), b"{ \"slots\": [], \"name\": \"\xFF\" }"] {
+            let folder = TempDir::new().expect("temp dir");
+            let path = folder.path().join("plugin-chain.json");
+            fs::write(&path, damaged).expect("written");
 
-        let RecoveredData {
-            value: chain,
-            warning: message,
-        } = PluginChain::load_recovering(&path).expect("recovers");
+            let RecoveredData {
+                value: chain,
+                warning: message,
+            } = PluginChain::load_recovering(&path).expect("recovers");
 
-        assert_eq!(chain, PluginChain::default());
-        let moved = folder.path().join("plugin-chain.invalid.json");
-        assert_eq!(fs::read(&moved).expect("moved aside"), b"{ not json");
-        assert!(!path.exists());
-        assert!(
-            message.is_some_and(|message| message.contains("plugin-chain.invalid.json")),
-            "the message names the moved file"
-        );
+            assert_eq!(chain, PluginChain::default());
+            let moved = folder.path().join("plugin-chain.invalid.json");
+            assert_eq!(fs::read(&moved).expect("moved aside"), damaged);
+            assert!(!path.exists());
+            assert!(
+                message.is_some_and(|message| message.contains("plugin-chain.invalid.json")),
+                "the message names the moved file"
+            );
+        }
     }
 
     #[test]

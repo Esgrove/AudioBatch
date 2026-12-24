@@ -321,8 +321,8 @@ impl KnownPlugins {
     ///
     /// Returns an error when the file exists but cannot be read or parsed.
     pub fn load_from(path: &Path) -> Result<Self, PluginDataError> {
-        match fs::read_to_string(path) {
-            Ok(text) => read_versioned_json(&text, KNOWN_PLUGINS_FORMAT_VERSION, path).map_err(|source| {
+        match fs::read(path) {
+            Ok(bytes) => read_versioned_json(&bytes, KNOWN_PLUGINS_FORMAT_VERSION, path).map_err(|source| {
                 PluginDataError::Invalid {
                     description: "plugin list",
                     path: path.to_path_buf(),
@@ -505,18 +505,19 @@ pub(crate) fn versioned_json_text(version: u32, value: &impl Serialize) -> Resul
     serde_json::to_string_pretty(&Versioned { version, value })
 }
 
-/// Reads a value from JSON written by `write_versioned_json`.
+/// Reads a value from the bytes of a JSON file written by `write_versioned_json`.
 /// A file without a version field is from before the field existed, and reads as version 1.
 ///
 /// # Errors
 ///
-/// Returns an error when the text cannot be parsed, or the file was written by a newer version of `AudioBatch`.
+/// Returns an error when the bytes cannot be parsed, which includes text that is not UTF-8,
+/// or the file was written by a newer version of `AudioBatch`.
 pub(crate) fn read_versioned_json<T: DeserializeOwned>(
-    text: &str,
+    bytes: &[u8],
     supported_version: u32,
     path: &Path,
 ) -> Result<T, VersionedJsonError> {
-    let json: serde_json::Value = serde_json::from_str(text)?;
+    let json: serde_json::Value = serde_json::from_slice(bytes)?;
     let version = json.get(VERSION_FIELD).and_then(serde_json::Value::as_u64).unwrap_or(1);
     if version > u64::from(supported_version) {
         return Err(VersionedJsonError::NewerVersion {
@@ -625,7 +626,7 @@ mod test_known_plugins {
 
     #[test]
     fn legacy_vst3_descriptions_default_the_format_and_optional_metadata() {
-        let json = r#"{
+        let json = br#"{
             "plugins": [{
                 "name": "Legacy", "class_id": "07070707070707070707070707070707", "bundle": "Legacy.vst3"
             }]
@@ -693,9 +694,9 @@ mod test_known_plugins {
         };
         known.save_to(&path).expect("saved CLAP list");
         assert_eq!(KnownPlugins::load_from(&path).expect("loaded CLAP list"), known);
-        let text = fs::read_to_string(&path).expect("plugin JSON");
+        let bytes = fs::read(&path).expect("plugin JSON");
         assert!(matches!(
-            read_versioned_json::<KnownPlugins>(&text, 1, &path),
+            read_versioned_json::<KnownPlugins>(&bytes, 1, &path),
             Err(VersionedJsonError::NewerVersion {
                 version: 2,
                 supported_version: 1,
@@ -736,6 +737,32 @@ mod test_known_plugins {
         assert!(message.contains(&error_chain(&error)), "{message}");
         assert!(path.with_extension("invalid.json").is_file());
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_list_with_text_that_is_not_utf8_is_moved_aside() {
+        let folder = tempfile::tempdir().expect("temporary folder");
+        let path = folder.path().join(KNOWN_PLUGINS_FILE_NAME);
+        let known = KnownPlugins {
+            custom_folders: vec![PathBuf::from("/plugins/Effects")],
+            ..KnownPlugins::default()
+        };
+        known.save_to(&path).expect("saved");
+        let mut damaged = fs::read(&path).expect("plugin JSON");
+        let letter = damaged.iter().position(|&byte| byte == b'E').expect("folder name");
+        *damaged.get_mut(letter).expect("folder name") = 0xFF;
+        fs::write(&path, &damaged).expect("damaged file");
+
+        let recovered = KnownPlugins::load_recovering(&path).expect("recovers");
+
+        assert_eq!(recovered.value, KnownPlugins::default());
+        assert!(recovered.warning.is_some());
+        assert_eq!(
+            fs::read(path.with_extension("invalid.json")).expect("moved aside"),
+            damaged
+        );
+        known.save_to(&path).expect("saved again");
+        assert_eq!(KnownPlugins::load_from(&path).expect("loaded again"), known);
     }
 
     #[test]
