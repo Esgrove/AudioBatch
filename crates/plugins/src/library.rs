@@ -37,6 +37,12 @@ pub(crate) const KNOWN_PLUGINS_FORMAT_VERSION: u32 = 2;
 /// Name of the format version field in the JSON data files.
 const VERSION_FIELD: &str = "version";
 
+/// Folders of a bundle that hold its module, on macOS and for each Windows architecture.
+const MODULE_FOLDERS: [&str; 4] = ["MacOS", "x86_64-win", "arm64-win", "arm64x-win"];
+
+/// Where a VST3 bundle keeps its `moduleinfo.json`, in the current and in the older location.
+const MODULE_INFO_FILES: [&str; 2] = ["Resources/moduleinfo.json", "moduleinfo.json"];
+
 /// Loaded plugin data and an optional warning when malformed saved data was preserved separately.
 #[derive(Debug)]
 pub struct RecoveredData<T> {
@@ -71,7 +77,7 @@ pub struct PluginDescription {
     pub sdk_version: String,
     /// Path of the `.vst3` or `.clap` bundle.
     pub bundle: PathBuf,
-    /// Modification time of the bundle when it was scanned, in milliseconds since the Unix epoch.
+    /// Modification time of the bundle when it was scanned, as `bundle_modified_ms` returns it.
     #[serde(default)]
     pub bundle_modified_ms: i64,
     /// Whether the plugin is an instrument rather than an effect.
@@ -420,13 +426,22 @@ impl Default for PluginDataPaths {
 }
 
 /// Returns the modification time of a bundle in milliseconds since the Unix epoch, or 0 when it is unknown.
+///
+/// It is the newest time of the bundle, its module, and its `moduleinfo.json`,
+/// because replacing a file inside a bundle folder leaves the time of the folder itself as it was.
 #[must_use]
 pub fn bundle_modified_ms(bundle: &Path) -> i64 {
-    fs::metadata(bundle)
-        .and_then(|metadata| metadata.modified())
-        .ok()
-        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-        .and_then(|duration| i64::try_from(duration.as_millis()).ok())
+    let contents = bundle.join("Contents");
+    let modules = MODULE_FOLDERS
+        .iter()
+        .filter_map(|folder| fs::read_dir(contents.join(folder)).ok())
+        .flat_map(|entries| entries.flatten().map(|entry| entry.path()));
+    let module_infos = MODULE_INFO_FILES.iter().map(|file| contents.join(file));
+    std::iter::once(bundle.to_path_buf())
+        .chain(modules)
+        .chain(module_infos)
+        .filter_map(|path| modified_ms(&path))
+        .max()
         .unwrap_or_default()
 }
 
@@ -523,6 +538,12 @@ pub(crate) fn error_chain(error: &dyn std::error::Error) -> String {
         cause = error.source();
     }
     message
+}
+
+/// Returns the modification time of one file or folder in milliseconds since the Unix epoch, when it is known.
+fn modified_ms(path: &Path) -> Option<i64> {
+    let time = fs::metadata(path).and_then(|metadata| metadata.modified()).ok()?;
+    i64::try_from(time.duration_since(UNIX_EPOCH).ok()?.as_millis()).ok()
 }
 
 /// Returns `<name>.invalid.json` next to the file, or `<name>.invalid-2.json` and so on when that exists,

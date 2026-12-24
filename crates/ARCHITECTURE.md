@@ -846,8 +846,10 @@ Default roots combine the platform's VST3 and CLAP folders with `VST3_PATH` and 
 CLAP roots are `~/Library/Audio/Plug-Ins/CLAP` and `/Library/Audio/Plug-Ins/CLAP` on macOS,
 and `%LOCALAPPDATA%/Programs/Common/CLAP` and `%COMMONPROGRAMFILES%/CLAP` on Windows.
 Custom roots replace the combined defaults.
-The scan skips unchanged and blacklisted bundles,
-and describes VST3 bundles from `moduleinfo.json` without loading when it is available.
+The scan skips blacklisted bundles and the ones whose newest time has not changed.
+That is the time of the bundle, its module, or its `moduleinfo.json`,
+since an update inside a bundle folder leaves the time of the folder as it was.
+It describes VST3 bundles from `moduleinfo.json` without loading when it is available.
 Other VST3 bundles and all `.clap` entries go to the same worker as format-tagged JSON lines on stdin,
 and replies come back on stdout behind a marker, because plugins print to stdout too.
 A crash blacklists the bundle, and one that takes longer than `SCAN_TIMEOUT` is skipped.

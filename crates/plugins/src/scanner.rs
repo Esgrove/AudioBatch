@@ -713,6 +713,40 @@ mod test_scanner {
         }
     }
 
+    /// Returns the one plugin library inside a test bundle.
+    fn module_library(bundle: &Path) -> PathBuf {
+        let files = |folder: &Path| -> Vec<PathBuf> {
+            std::fs::read_dir(folder)
+                .expect("bundle folder")
+                .map(|entry| entry.expect("bundle entry").path())
+                .collect()
+        };
+        files(&bundle.join("Contents"))
+            .iter()
+            .filter(|folder| folder.is_dir())
+            .find_map(|folder| files(folder).into_iter().next())
+            .expect("test plugin library")
+    }
+
+    /// Replaces a file inside a bundle, dated a minute after the bundle folder, whose own time stays as it was.
+    fn replace_inside(bundle: &Path, file: &Path, contents: &[u8]) {
+        let folder_time = || {
+            std::fs::metadata(bundle)
+                .and_then(|metadata| metadata.modified())
+                .expect("bundle time")
+        };
+        let before = folder_time();
+        let replacement = file.with_extension("new");
+        std::fs::write(&replacement, contents).expect("replacement");
+        File::options()
+            .write(true)
+            .open(&replacement)
+            .and_then(|file| file.set_modified(before + Duration::from_mins(1)))
+            .expect("time of the replacement");
+        std::fs::rename(&replacement, file).expect("replaced file");
+        assert_eq!(folder_time(), before);
+    }
+
     /// Returns the path of the scan worker example, which Cargo builds with the tests of this crate.
     fn worker_path() -> PathBuf {
         audiobatch_test_plugin::module_library_path()
@@ -781,6 +815,52 @@ mod test_scanner {
         let report = setup.scan(&mut known, &[(CRASH, "1")]);
         assert_eq!(report, ScanReport::default());
         assert_eq!(known.plugins.len(), Kind::ALL.len());
+    }
+
+    #[test]
+    fn a_module_replaced_inside_its_bundle_is_scanned_again() {
+        let setup = Setup::new();
+        let mut known = KnownPlugins::default();
+        setup.scan(&mut known, &[]);
+        let library = module_library(&setup.bundle);
+        let contents = std::fs::read(&library).expect("test plugin library");
+        replace_inside(&setup.bundle, &library, &contents);
+        let report = setup.scan(&mut known, &[]);
+        assert_eq!(report.updated.len(), Kind::ALL.len());
+        assert_eq!(setup.scan(&mut known, &[(CRASH, "1")]), ScanReport::default());
+    }
+
+    #[test]
+    fn a_class_removed_from_a_bundle_disappears_with_the_next_scan() {
+        let setup = Setup::new();
+        let bundle = setup.folder.join("Described.vst3");
+        let resources = bundle.join("Contents").join("Resources");
+        std::fs::create_dir_all(&resources).expect("bundle folders");
+        std::fs::remove_dir_all(&setup.bundle).expect("worker bundle removed");
+        let class = |digit: char, name: &str| {
+            let id = String::from(digit).repeat(32);
+            format!(
+                r#"{{ "CID": "{id}", "Category": "Audio Module Class", "Name": "{name}", "Sub Categories": ["Fx"] }}"#
+            )
+        };
+        let [first, second] = [class('1', "Kept"), class('2', "Dropped")];
+        let module_info = resources.join("moduleinfo.json");
+        std::fs::write(&module_info, format!(r#"{{ "Classes": [{first}, {second}] }}"#)).expect("module info");
+        let mut known = KnownPlugins::default();
+        assert_eq!(setup.scan(&mut known, &[]).added.len(), 2);
+        replace_inside(
+            &bundle,
+            &module_info,
+            format!(r#"{{ "Classes": [{first}] }}"#).as_bytes(),
+        );
+        let report = setup.scan(&mut known, &[]);
+        let names = |plugins: &[PluginDescription]| -> Vec<String> {
+            plugins.iter().map(|plugin| plugin.name.clone()).collect()
+        };
+        assert_eq!(names(&report.removed), ["Dropped"]);
+        assert_eq!(names(&report.updated), ["Kept"]);
+        assert_eq!(names(&known.plugins), ["Kept"]);
+        assert_eq!(setup.scan(&mut known, &[]), ScanReport::default());
     }
 
     #[test]
