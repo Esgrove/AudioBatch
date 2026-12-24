@@ -25,6 +25,8 @@ const PROGRESS_TIMEOUT: Duration = Duration::from_secs(2);
 const PARAMETER_COUNT: usize = 36;
 /// Alternating detached states prove successive recalls change the same running instance.
 const RESTORE_COUNT: usize = 4;
+/// Independent latency of the minimum-phase crossovers, which delay nothing.
+const MINIMUM_PHASE_LATENCY: usize = 0;
 
 /// Detached state and the complete plain-unit values accepted before any audio callback.
 struct Recall {
@@ -230,6 +232,7 @@ fn verify_recall(instance: &mut host::Instance, recall: &Recall) -> Result<()> {
 }
 
 /// Leaves every live control different from the first recall, with two independently captured alternating targets.
+/// The live controls and the second recall select minimum phase, and the first recall linear phase.
 fn prepare_recalls(instance: &mut host::Instance) -> Result<[Recall; 2]> {
     let first = capture_recall(instance, 0)?;
     let second = capture_recall(instance, 1)?;
@@ -311,12 +314,13 @@ fn native(case: Case, bundle: &std::path::Path) -> Result<()> {
     let mut instance = host::load(bundle)?;
     host::configure(&mut instance, 2)?;
     host::set_render(&mut instance, RenderMode::Realtime)?;
-    let recalls = if case == Case::StateInteraction {
-        prepare_recalls(&mut instance)?.into_iter().collect()
+    let (recalls, stopped) = if case == Case::StateInteraction {
+        let recalls = prepare_recalls(&mut instance)?;
+        let stopped = host::activate_with_latency(&mut instance, MINIMUM_PHASE_LATENCY)?;
+        (Vec::from(recalls), stopped)
     } else {
-        Vec::new()
+        (Vec::new(), host::activate(&mut instance)?)
     };
-    let stopped = host::activate(&mut instance)?;
     let buffers = host::Buffers::new(2);
     let progress = Arc::new(AtomicUsize::new(0));
     let done = Arc::new(AtomicBool::new(false));
