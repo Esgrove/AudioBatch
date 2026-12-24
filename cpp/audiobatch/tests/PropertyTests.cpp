@@ -9,13 +9,13 @@
 #include "cli/AudioAnalysisCliOutput.h"
 #include "gui/AudioBatchComponentConstants.h"
 #include "gui/ResultsSorting.h"
-#include "metadata/AiffChunks.h"
 #include "normalization/AudioNormalization.h"
 #include "serato/SeratoOverview.h"
 #include "serato/SeratoTags.h"
 #include "serato/SeratoTagTypes.h"
 #include "TestHelpers.h"
 #include "TestSuites.h"
+#include "utils/AiffChunks.h"
 #include "utils/AudioFormatUtils.h"
 #include "utils/StringFormat.h"
 #include <string_view>
@@ -26,6 +26,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <random>
@@ -247,7 +248,27 @@ private:
                 }
             }
             juce::MemoryInputStream input(aiffChunk("FORM", file), true);
-            RC_ASSERT(readDescriptiveAiffChunks(input) == expected);
+            RC_ASSERT(utils::readDescriptiveAiffChunks(input) == expected);
+        }));
+
+        beginTest("AIFF annotations are read in their order between other chunks");
+        expect(rc::check([](const std::vector<std::vector<std::uint8_t>>& annotations) {
+            juce::MemoryBlock file("AIFF", 4);
+            juce::StringArray expected;
+            for (const auto& annotation : annotations) {
+                // Printable ASCII, so that the expected text is the same in every encoding.
+                std::string text;
+                std::ranges::transform(annotation, std::back_inserter(text), [](const std::uint8_t byte) {
+                    return static_cast<char>(' ' + (byte % 95));
+                });
+                const auto annotationChunk = aiffChunk("ANNO", juce::MemoryBlock(text.data(), text.size()));
+                const auto otherChunk = aiffChunk("NAME", juce::MemoryBlock(text.data(), text.size()));
+                file.append(otherChunk.getData(), otherChunk.getSize());
+                file.append(annotationChunk.getData(), annotationChunk.getSize());
+                expected.add(juce::String(text));
+            }
+            juce::MemoryInputStream input(aiffChunk("FORM", file), true);
+            RC_ASSERT(utils::readAiffAnnotations(input) == expected);
         }));
 
         beginTest("Arbitrary AIFF contents never yield more bytes than the file has");
@@ -256,9 +277,10 @@ private:
             body.append(bytes.data(), bytes.size());
             const auto file = aiffChunk("FORM", body);
             juce::MemoryInputStream input(file, false);
-            const auto chunks = readDescriptiveAiffChunks(input);
+            const auto chunks = utils::readDescriptiveAiffChunks(input);
             RC_ASSERT(chunks.has_value());
             RC_ASSERT(chunks->getSize() <= file.getSize());
+            RC_ASSERT(utils::readAiffAnnotations(input).size() * 8 <= static_cast<int>(file.getSize()));
         }));
     }
 

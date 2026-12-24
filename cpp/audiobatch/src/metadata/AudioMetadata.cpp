@@ -6,12 +6,13 @@
 
 #include "metadata/AudioMetadata.h"
 
-#include "metadata/AiffChunks.h"
 #include "serato/SeratoTags.h"
+#include "utils/AiffChunks.h"
 #include "utils/AudioFormatUtils.h"
 #include "utils/FileUtils.h"
 #include "utils/Log.h"
 #include "utils/OptionalRef.h"
+#include "utils/TagReadStream.h"
 #include <initializer_list>
 #include <string_view>
 
@@ -33,7 +34,6 @@
 #include <tbytevector.h>
 #include <textidentificationframe.h>
 #include <tfile.h>
-#include <tfilestream.h>
 #include <tlist.h>
 #include <tpropertymap.h>
 #include <tstring.h>
@@ -299,9 +299,10 @@ void joinTotal(
     }
 }
 
-/// Maps the Vorbis comment conventions of a non-ID3v2 source onto the frames ID3v2 has for them:
+/// Maps the conventions of Vorbis comments and APE tags onto the frames ID3v2 has for them:
 /// the track and disc totals join their numbers in TRCK and TPOS,
-/// and the encoder becomes TSSE through TagLib's ENCODING property.
+/// the encoder becomes TSSE through TagLib's ENCODING property,
+/// and KEY becomes TKEY through its INITIALKEY property when the source has no INITIALKEY of its own.
 void mapVorbisConventions(AudioMetadata& metadata)
 {
     if (metadata.hasId3Tag) {
@@ -314,6 +315,11 @@ void mapVorbisConventions(AudioMetadata& metadata)
         encoder != properties.end() && findProperty(properties, "ENCODING") == properties.end())
     {
         encoder->key = "ENCODING";
+    }
+    if (const auto key = findProperty(properties, "KEY");
+        key != properties.end() && findProperty(properties, "INITIALKEY") == properties.end())
+    {
+        key->key = "INITIALKEY";
     }
 }
 
@@ -511,7 +517,7 @@ std::vector<MetadataPicture> readArtworkCandidates(const juce::File& file, const
     if (!file.existsAsFile() || limits.maximumCount == 0) {
         return {};
     }
-    TagLib::FileStream stream(utils::tagLibFileName(file.getFullPathName()), true);
+    utils::TagReadStream stream(file);
     const TagLib::FileRef fileRef(&stream, false);
     if (fileRef.isNull() || fileRef.file() == nullptr) {
         return {};
@@ -554,10 +560,8 @@ bool readMetadata(const juce::File& file, AudioMetadata& outMetadata)
         return false;
     }
 
-    const auto& fullPath = file.getFullPathName();
-    // A writable open can change native file status even when no tags are saved.
-    // Source reads must not invalidate the identity guarding a later commit.
-    TagLib::FileStream stream(utils::tagLibFileName(fullPath), true);
+    // Source reads must not invalidate the identity guarding a later commit, so the file is opened for reading only.
+    utils::TagReadStream stream(file);
     const TagLib::FileRef fileRef(&stream, false);
 
     if (fileRef.isNull() || fileRef.file() == nullptr) {
@@ -569,7 +573,7 @@ bool readMetadata(const juce::File& file, AudioMetadata& outMetadata)
     outMetadata.properties = readProperties(taglibFile->properties());
     outMetadata.pictures = readPictures(*taglibFile);
     outMetadata.id3v2Frames = readId3Frames(*taglibFile, outMetadata.hasUnsupportedId3Frames);
-    outMetadata.hasId3Tag = serato::findId3Tag(*taglibFile).has_value();
+    outMetadata.hasId3Tag = !outMetadata.id3v2Frames.empty();
     if (dynamic_cast<TagLib::FLAC::File*>(taglibFile) != nullptr) {
         appendSeratoFrames(outMetadata);
     }
@@ -645,7 +649,7 @@ bool writeMetadata(const juce::File& file, const AudioMetadata& metadata)
 /// Returns false when the source could not be opened or writing failed.
 bool copyMetadata(const juce::File& sourceFile, const juce::File& destinationFile)
 {
-    if (!copyAiffChunks(sourceFile, destinationFile)) {
+    if (!utils::copyAiffChunks(sourceFile, destinationFile)) {
         return false;
     }
 

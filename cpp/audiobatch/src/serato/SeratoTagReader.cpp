@@ -5,12 +5,14 @@
 
 #include "serato/SeratoTags.h"
 #include "serato/SeratoTagTypes.h"
-#include "utils/AudioFormatUtils.h"
+#include "utils/AiffChunks.h"
 #include "utils/Log.h"
 #include "utils/OptionalRef.h"
+#include "utils/TagReadStream.h"
 #include "utils/ThreadUtils.h"
 #include <string_view>
 
+#include <aifffile.h>
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -34,7 +36,7 @@ constexpr std::size_t CONTAINER_CODE_BYTES {4};
 constexpr std::size_t CONTAINER_TYPE_OFFSET {2 * CONTAINER_CODE_BYTES};
 constexpr std::size_t CONTAINER_HEADER_BYTES {CONTAINER_TYPE_OFFSET + CONTAINER_CODE_BYTES};
 /// File extensions of the containers that hold Serato tags, as ID3v2 GEOB frames or native FLAC comments.
-constexpr std::string_view SERATO_CONTAINER_EXTENSIONS {"mp3;aif;aiff;aifc;wav;wave;flac"};
+constexpr std::string_view SERATO_CONTAINER_EXTENSIONS {"mp3;aif;aiff;aifc;wav;wave;bwf;flac"};
 
 /// Rejects truncated or mislabeled RIFF containers that TagLib can otherwise report as valid empty tags.
 bool hasValidContainerHeader(const juce::File& file)
@@ -43,7 +45,7 @@ bool hasValidContainerHeader(const juce::File& file)
     if (input == nullptr) {
         return false;
     }
-    if (!file.hasFileExtension("wav;wave;aif;aiff;aifc")) {
+    if (!file.hasFileExtension("wav;wave;bwf;aif;aiff;aifc")) {
         return true;
     }
     std::array<char, CONTAINER_HEADER_BYTES> header {};
@@ -53,8 +55,8 @@ bool hasValidContainerHeader(const juce::File& file)
     const std::string_view bytes(header.data(), header.size());
     const auto container = bytes.substr(0, CONTAINER_CODE_BYTES);
     const auto type = bytes.substr(CONTAINER_TYPE_OFFSET, CONTAINER_CODE_BYTES);
-    return file.hasFileExtension("wav;wave") ? container == "RIFF" && type == "WAVE"
-                                             : container == "FORM" && (type == "AIFF" || type == "AIFC");
+    return file.hasFileExtension("wav;wave;bwf") ? container == "RIFF" && type == "WAVE"
+                                                 : container == "FORM" && (type == "AIFF" || type == "AIFC");
 }
 
 /// Parses one bounded GEOB object, copying the signed TagLib bytes into the unsigned parser input.
@@ -313,6 +315,21 @@ bool containerHoldsKind(const juce::File& file, const TagKind kind)
         && TagLib::FileRef::defaultFileExtensions().contains(TagLib::String(extension.toStdString()));
 }
 
+/// Adds the annotations of an AIFF file without a filled ID3v2 tag as its comments, which TagLib does not read.
+void addAiffAnnotations(TagLib::PropertyMap& properties, const juce::File& file, const TagLib::File& tagFile)
+{
+    if (dynamic_cast<const TagLib::RIFF::AIFF::File*>(&tagFile) == nullptr || !tagFile.tag()->isEmpty()) {
+        return;
+    }
+    juce::FileInputStream input(file);
+    if (input.failedToOpen()) {
+        return;
+    }
+    for (const auto& annotation : utils::readAiffAnnotations(input)) {
+        properties["COMMENT"].append(TagLib::String(annotation.toRawUTF8(), TagLib::String::UTF8));
+    }
+}
+
 /// Replaces supported outcomes after a file-level failure while retaining unsupported requested kinds.
 std::vector<TagReadResult> failedReads(std::vector<TagReadResult> results, const ReadStatus status)
 {
@@ -356,7 +373,8 @@ std::vector<TagReadResult> readTags(
         return failedReads(std::move(results), ReadStatus::ioError);
     }
     const auto& fullPath = file.getFullPathName();
-    const TagLib::FileRef reference(utils::tagLibFileName(fullPath), false);
+    utils::TagReadStream stream(file);
+    const TagLib::FileRef reference(&stream, false);
     if (utils::isCancellationRequested(isCancelled)) {
         return failedReads(std::move(results), ReadStatus::cancelled);
     }
@@ -369,6 +387,7 @@ std::vector<TagReadResult> readTags(
     TagLib::PropertyMap properties;
     if (flac != nullptr || std::ranges::find(kinds, TagKind::trackInfo) != kinds.end()) {
         properties = tagFile->properties();
+        addAiffAnnotations(properties, file, *tagFile);
     }
     for (auto& result : results) {
         if (result.status() == ReadStatus::unsupported) {

@@ -206,8 +206,10 @@ struct TagReadResult {
 
 /// Version of the cached track information rules.
 /// Version 2 added the album, genre, year, and comment.
-/// Version 3 reads every TagLib format and adds the KEY and YEAR fallbacks, so earlier outcomes are read again.
-inline constexpr std::uint32_t TRACK_INFO_PARSER_VERSION {3};
+/// Version 3 reads every TagLib format and adds the KEY and YEAR fallbacks.
+/// Version 4 reads AIFF annotations, broadcast wave files, and tags with an extended ID3v2.3 header.
+/// Earlier outcomes are read again.
+inline constexpr std::uint32_t TRACK_INFO_PARSER_VERSION {4};
 
 /// Reports the independent numeric cache schema version for a supported kind.
 /// Version two reparses native FLAC extraction failures

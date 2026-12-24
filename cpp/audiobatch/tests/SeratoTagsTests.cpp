@@ -304,10 +304,10 @@ void SeratoTagsTests::testPayloads()
     beginTest("Stable kind IDs, versions and analysis are independent of musical key");
     for (std::size_t index = 0; index < serato::ALL_TAG_KINDS.size(); ++index) {
         expectEquals(static_cast<int>(serato::ALL_TAG_KINDS[index]), static_cast<int>(index + 1));
-        const auto kind = serato::ALL_TAG_KINDS[index];
-        const auto expectedVersion = kind == serato::TagKind::overview || kind == serato::TagKind::trackInfo ? 3 : 2;
-        expectEquals(static_cast<int>(serato::parserVersion(kind)), expectedVersion);
     }
+    expect(std::ranges::equal(serato::ALL_TAG_KINDS, std::array {3, 2, 2, 2, 2, 4}, {}, [](const serato::TagKind kind) {
+        return static_cast<int>(serato::parserVersion(kind));
+    }));
     expect(!serato::supportsTagKind(std::bit_cast<serato::TagKind>(std::uint8_t {99})));
     const std::array<std::uint8_t, 2> analysis {2, 1};
     const auto parsedAnalysis = serato::parseAnalysis(analysis);

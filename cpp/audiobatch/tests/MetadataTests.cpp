@@ -3,11 +3,11 @@
 /// and processing without stale Serato overviews.
 
 #include "analysis/AudioAnalysis.h"
-#include "metadata/AiffChunks.h"
 #include "metadata/AudioMetadata.h"
 #include "normalization/AudioNormalization.h"
 #include "TestHelpers.h"
 #include "TestSuites.h"
+#include "utils/AiffChunks.h"
 #include "utils/AudioFormatUtils.h"
 #include "utils/FileUtils.h"
 #include <initializer_list>
@@ -70,7 +70,7 @@ juce::MemoryBlock joinBlocks(const std::initializer_list<juce::MemoryBlock> bloc
 juce::MemoryBlock readChunks(const juce::MemoryBlock& file)
 {
     juce::MemoryInputStream input(file, false);
-    return readDescriptiveAiffChunks(input).value_or(textBody("unreadable"));
+    return utils::readDescriptiveAiffChunks(input).value_or(textBody("unreadable"));
 }
 }  // namespace
 
@@ -747,17 +747,17 @@ void MetadataTests::checkAiffChunks()
              })
         {
             expect(output.replaceWithData(contents.getData(), contents.getSize()));
-            expect(!copyAiffChunks(source, output));
+            expect(!utils::copyAiffChunks(source, output));
             juce::MemoryBlock kept;
             expect(output.loadFileAsData(kept));
             expect(kept == contents);
         }
         expect(output.replaceWithData(emptyForm.getData(), emptyForm.getSize()));
-        expect(copyAiffChunks(source, output));
+        expect(utils::copyAiffChunks(source, output));
         juce::MemoryBlock written;
         expect(output.loadFileAsData(written));
         expect(written == withChunks);
-        expect(!copyAiffChunks(directory.getChildFile("missing.aif"), output));
+        expect(!utils::copyAiffChunks(directory.getChildFile("missing.aif"), output));
     }
 }
 

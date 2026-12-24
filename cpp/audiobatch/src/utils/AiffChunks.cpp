@@ -1,20 +1,22 @@
-/// Implementation of the AIFF chunk copy.
+/// Implementation of the AIFF chunk reading and copy.
 /// Walks the chunks of the source within its FORM chunk, collects the ones that describe the audio,
 /// and appends them to the finished output, whose FORM size then covers them.
 
-#include "metadata/AiffChunks.h"
+#include "utils/AiffChunks.h"
 
 #include "utils/Log.h"
 #include <string_view>
 
 #include <algorithm>
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <utility>
 
-namespace audiobatch
+namespace audiobatch::utils
 {
 namespace
 {
@@ -30,6 +32,10 @@ constexpr juce::int64 CHUNK_HEADER_BYTES {8};
 constexpr juce::int64 FORM_HEADER_BYTES {12};
 /// Position of the FORM size.
 constexpr juce::int64 FORM_SIZE_POSITION {4};
+/// Id of the chunks that hold notes on the audio.
+constexpr std::string_view ANNOTATION_CHUNK {"ANNO"};
+/// Most bytes of one annotation that are read, the limit of the other text fields.
+constexpr juce::int64 MAXIMUM_ANNOTATION_BYTES {32'768};
 /// Most bytes that are copied, shared with the Rust application, so a damaged source cannot fill the memory.
 constexpr juce::int64 MAXIMUM_COPIED_BYTES {juce::int64 {16} * 1024 * 1024};
 
@@ -86,6 +92,51 @@ std::optional<juce::int64> readFormEnd(juce::InputStream& stream)
     return CHUNK_HEADER_BYTES + static_cast<juce::int64>(header->bodyBytes);
 }
 
+/// Calls the visitor with every chunk that lies within an AIFF or AIFF-C stream, positioned at its body.
+/// There are none in another file format, and a chunk that runs past the end of the file ends the walk.
+/// Returns false when the stream cannot be read, or when the visitor returns false.
+template<std::predicate<const ChunkHeader&> Visitor>
+bool visitAiffChunks(juce::InputStream& source, const Visitor& visitor)
+{
+    const auto length = source.getTotalLength();
+    const auto formEnd = length < FORM_HEADER_BYTES ? std::nullopt : readFormEnd(source);
+    if (!formEnd) {
+        return true;
+    }
+    const auto end = std::min(*formEnd, length);
+    auto position = FORM_HEADER_BYTES;
+    while (position + CHUNK_HEADER_BYTES <= end) {
+        const auto header = readChunkHeader(source, position);
+        if (!header) {
+            return false;
+        }
+        const auto bodyBytes = static_cast<juce::int64>(header->bodyBytes);
+        const auto bodyEnd = position + CHUNK_HEADER_BYTES + bodyBytes;
+        if (bodyEnd > end) {
+            break;
+        }
+        if (!visitor(*header)) {
+            return false;
+        }
+        position = bodyEnd + (bodyBytes % 2);
+    }
+    return true;
+}
+
+/// Decodes the text of a chunk, which should be ASCII, as UTF-8, or as Latin-1 when it is not valid UTF-8.
+juce::String decodeChunkText(const std::string& text)
+{
+    const auto size = static_cast<int>(text.size());
+    if (juce::CharPointer_UTF8::isValidString(text.data(), size)) {
+        return juce::String::fromUTF8(text.data(), size);
+    }
+    juce::String decoded;
+    for (const auto character : text) {
+        decoded += static_cast<juce::juce_wchar>(static_cast<unsigned char>(character));
+    }
+    return decoded;
+}
+
 /// Appends chunks to a finished AIFF file and adds their size to its FORM header.
 /// Returns false when the output is not an AIFF file, would outgrow the 32-bit sizes of the format,
 /// or cannot be read or written.
@@ -114,44 +165,57 @@ bool appendAiffChunks(const juce::File& destinationFile, const juce::MemoryBlock
 }
 }  // namespace
 
+/// Reads the annotations of an AIFF or AIFF-C stream in their order, or as many as can be read.
+/// Text that is not valid UTF-8 is read as Latin-1, and the zero characters that some writers pad it with are left out.
+juce::StringArray readAiffAnnotations(juce::InputStream& source)
+{
+    juce::StringArray annotations;
+    const auto completed = visitAiffChunks(source, [&source, &annotations](const ChunkHeader& header) {
+        if (header.name() != ANNOTATION_CHUNK || static_cast<juce::int64>(header.bodyBytes) > MAXIMUM_ANNOTATION_BYTES)
+        {
+            return true;
+        }
+        std::string text(header.bodyBytes, '\0');
+        if (source.read(text.data(), static_cast<int>(text.size())) != static_cast<int>(text.size())) {
+            return false;
+        }
+        text.resize(text.find_last_not_of('\0') + 1);
+        annotations.add(decodeChunkText(text));
+        return true;
+    });
+    if (!completed) {
+        logWarn("Could not read every annotation of an AIFF file");
+    }
+    return annotations;
+}
+
 /// Reads the descriptive chunks of an AIFF or AIFF-C stream with their headers and padding, ready to be appended.
 /// The result is empty for another file format, and a chunk that runs past the end of the file is left out.
 /// Returns nothing when the source cannot be read.
 std::optional<juce::MemoryBlock> readDescriptiveAiffChunks(juce::InputStream& source)
 {
-    const auto length = source.getTotalLength();
-    const auto formEnd = length < FORM_HEADER_BYTES ? std::nullopt : readFormEnd(source);
-    if (!formEnd) {
-        return juce::MemoryBlock();
-    }
-    const auto end = std::min(*formEnd, length);
     juce::MemoryOutputStream copied;
-    auto position = FORM_HEADER_BYTES;
-    while (position + CHUNK_HEADER_BYTES <= end) {
-        const auto header = readChunkHeader(source, position);
-        if (!header) {
-            return std::nullopt;
+    const auto completed = visitAiffChunks(source, [&source, &copied](const ChunkHeader& header) {
+        if (!std::ranges::contains(DESCRIPTIVE_CHUNKS, header.name())) {
+            return true;
         }
-        const auto bodyBytes = static_cast<juce::int64>(header->bodyBytes);
-        const auto bodyEnd = position + CHUNK_HEADER_BYTES + bodyBytes;
-        if (bodyEnd > end) {
-            break;
-        }
+        const auto bodyBytes = static_cast<juce::int64>(header.bodyBytes);
         const auto padding = bodyBytes % 2;
-        if (std::ranges::contains(DESCRIPTIVE_CHUNKS, header->name())) {
-            const auto copiedBytes = static_cast<juce::int64>(copied.getDataSize());
-            if (copiedBytes + CHUNK_HEADER_BYTES + bodyBytes + padding > MAXIMUM_COPIED_BYTES) {
-                utils::logWarn("Skipping a {} chunk of {} bytes that is too large to copy", header->name(), bodyBytes);
-            } else {
-                copied.write(header->identifier.data(), header->identifier.size());
-                copied.writeIntBigEndian(static_cast<int>(header->bodyBytes));
-                if (copied.writeFromInputStream(source, bodyBytes) != bodyBytes) {
-                    return std::nullopt;
-                }
-                copied.writeRepeatedByte(0, static_cast<std::size_t>(padding));
-            }
+        const auto copiedBytes = static_cast<juce::int64>(copied.getDataSize());
+        if (copiedBytes + CHUNK_HEADER_BYTES + bodyBytes + padding > MAXIMUM_COPIED_BYTES) {
+            logWarn("Skipping a {} chunk of {} bytes that is too large to copy", header.name(), bodyBytes);
+            return true;
         }
-        position = bodyEnd + padding;
+        copied.write(header.identifier.data(), header.identifier.size());
+        copied.writeIntBigEndian(static_cast<int>(header.bodyBytes));
+        if (copied.writeFromInputStream(source, bodyBytes) != bodyBytes) {
+            return false;
+        }
+        copied.writeRepeatedByte(0, static_cast<std::size_t>(padding));
+        return true;
+    });
+    if (!completed) {
+        return std::nullopt;
     }
     return copied.getMemoryBlock();
 }
@@ -162,18 +226,18 @@ bool copyAiffChunks(const juce::File& sourceFile, const juce::File& destinationF
 {
     juce::FileInputStream source(sourceFile);
     if (source.failedToOpen()) {
-        utils::logError("Could not open {} to copy its metadata", sourceFile.getFullPathName().quoted());
+        logError("Could not open {} to copy its metadata", sourceFile.getFullPathName().quoted());
         return false;
     }
     const auto chunks = readDescriptiveAiffChunks(source);
     if (!chunks) {
-        utils::logError("Could not read the AIFF chunks of {}", sourceFile.getFullPathName().quoted());
+        logError("Could not read the AIFF chunks of {}", sourceFile.getFullPathName().quoted());
         return false;
     }
     if (!chunks->isEmpty() && !appendAiffChunks(destinationFile, *chunks)) {
-        utils::logError("Failed to write the AIFF chunks to {}", destinationFile.getFullPathName().quoted());
+        logError("Failed to write the AIFF chunks to {}", destinationFile.getFullPathName().quoted());
         return false;
     }
     return true;
 }
-}  // namespace audiobatch
+}  // namespace audiobatch::utils
