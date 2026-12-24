@@ -23,25 +23,28 @@ const INCLUDE_PREFIX: &str = "<!-- include: ";
 /// Ends the line that inserts another Markdown file.
 const INCLUDE_SUFFIX: &str = " -->";
 
+/// Guide of both applications.
+pub const AUDIOBATCH: Guide = Guide {
+    source: "audiobatch.md",
+    page: "AudioBatch-User-Guide.html",
+};
+/// Guide of `ImageControl`.
+pub const IMAGE_CONTROL: Guide = Guide {
+    source: "image-control.md",
+    page: "ImageControl-User-Guide.html",
+};
+/// Guide of MS Control.
+pub const MS_CONTROL: Guide = Guide {
+    source: "ms-control.md",
+    page: "MS-Control-User-Guide.html",
+};
+
 /// Every guide.
-const GUIDES: [Guide; 3] = [
-    Guide {
-        source: "audiobatch.md",
-        page: "AudioBatch-User-Guide.html",
-    },
-    Guide {
-        source: "image-control.md",
-        page: "ImageControl-User-Guide.html",
-    },
-    Guide {
-        source: "ms-control.md",
-        page: "MS-Control-User-Guide.html",
-    },
-];
+const GUIDES: [Guide; 3] = [AUDIOBATCH, IMAGE_CONTROL, MS_CONTROL];
 
 /// One guide with its source and its page.
-#[derive(Clone, Copy, Debug)]
-struct Guide {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Guide {
     /// Name of the Markdown file in the source directory.
     source: &'static str,
     /// Name of the generated page in the `html` directory of the sources.
@@ -49,6 +52,19 @@ struct Guide {
 }
 
 impl Guide {
+    /// Copies the committed page into a directory of an installer or a bundle, creating the directory.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the page is missing or cannot be copied.
+    pub fn copy_into(self, root: &Path, directory: &Path) -> Result<()> {
+        let page = root.join(self.path());
+        std::fs::create_dir_all(directory)?;
+        std::fs::copy(&page, directory.join(self.page))
+            .with_context(|| format!("Failed to copy the user guide {}", page.display()))?;
+        Ok(())
+    }
+
     /// Returns the path of the page, relative to the repository root.
     fn path(self) -> String {
         format!("{SOURCES}/html/{}", self.page)

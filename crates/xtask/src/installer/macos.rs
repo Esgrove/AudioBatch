@@ -10,8 +10,9 @@ use crate::cpp_plugins::Plugin;
 use crate::notices::Notices;
 use crate::paths::slashed;
 use crate::session::{Output, Session};
+use crate::user_guide;
 
-use super::{Application, PackageOptions};
+use super::{Application, BUNDLE_RESOURCES, PackageOptions};
 
 /// Size of the logo in the installer window, in points.
 const LOGO_SIZE: u32 = 120;
@@ -135,6 +136,10 @@ pub fn package_application(
     if session.executes() {
         std::fs::copy(&application.cli, &cli)?;
         (application.write_licenses)(&cli_root.join("usr/local/share/licenses").join(cli_name))?;
+        user_guide::AUDIOBATCH.copy_into(
+            &session.project.root,
+            &cli_root.join("usr/local/share/doc").join(cli_name),
+        )?;
     }
     apple::sign(session, &tools.identities, Signed::Executable(cli_identifier), &cli)?;
     session.run_to_file(
@@ -156,7 +161,7 @@ pub fn package_application(
             title: format!("{cli_name} Command-Line Tool"),
             description: format!(
                 "Install the {cli_name} CLI into /usr/local/bin, which is on the default PATH, \
-                 zsh completions into /usr/local/share/zsh/site-functions, and third-party notices."
+                 zsh completions into /usr/local/share/zsh/site-functions, the user guide, and third-party notices."
             ),
             package: format!("{identifier}.pkg.cli"),
             file: format!("{name}-cli.pkg"),
@@ -208,6 +213,9 @@ pub fn package_plugin(
         copy_bundle(session, bundle, &staged)?;
         if let Some(notices) = notices {
             notices.write_into_bundle(&staged)?;
+            plugin
+                .guide
+                .copy_into(&session.project.root, &staged.join(BUNDLE_RESOURCES))?;
         }
         apple::sign(session, &tools.identities, Signed::Plugin, &staged)?;
         let scripts = audio_unit.then_some(REFRESH_AUDIO_UNITS);

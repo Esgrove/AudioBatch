@@ -2,7 +2,8 @@
 ; Each product script defines ProductName, ProductAppId, PackageName, and PluginFile before including this file.
 ; PackageName is the setup file name stem, and PluginFile the installed single-file VST3 name.
 ; cargo xtask package builds the plugin, stages it, and compiles the product script with Inno Setup 7.
-; The staging directory holds the plugin as PluginFile and licenses\THIRD-PARTY-NOTICES.txt.
+; The staging directory holds the plugin as PluginFile, licenses\THIRD-PARTY-NOTICES.txt,
+; and the page of the user guide in guide\.
 
 #ifndef PackageName
   #error The product script must define PackageName before including plugin.iss
@@ -17,7 +18,7 @@
 #include RepoRoot + "\installer\windows\common.iss"
 
 [Setup]
-; Holds the uninstaller and the notices, so hosts never find them in the VST3 folder.
+; Holds the uninstaller, the user guide, and the notices, so hosts never find them in the VST3 folder.
 DefaultDirName={autopf}\{#ProductName}
 DisableDirPage=yes
 DisableProgramGroupPage=yes
@@ -33,3 +34,4 @@ Type: dirifempty; Name: "{#PluginDir}\{#PluginFile}"
 [Files]
 Source: "{#StageDir}\{#PluginFile}"; DestDir: "{#PluginDir}"; Flags: ignoreversion{#SignFlags}
 Source: "{#StageDir}\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion
+Source: "{#StageDir}\guide\*"; DestDir: "{app}"; Flags: ignoreversion

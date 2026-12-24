@@ -291,7 +291,7 @@ On Windows, it builds `dist/windows/ImageControl-<version>-x64-setup.exe` with I
 Like the local installation, it installs the single-file `ImageControl.vst3` into `C:\Program Files\Common Files\VST3`,
 or into `%LOCALAPPDATA%\Programs\Common\VST3` for a current-user install,
 built with the AVX2 baseline and the static Visual C++ runtime, plus optional `--sign`.
-The third-party notices go into the `licenses` folder beside its uninstaller.
+The user guide goes beside its uninstaller, and the third-party notices into the `licenses` folder there.
 `cargo xtask test --scope plugins-cpp --release --validate` tests and validates the built VST3s with pluginval, without installing the plugin.
 `cargo xtask install --scope plugins-cpp --validate` validates the installed VST3s and, on macOS, the registered Audio Units with auval.
 Both use pluginval from `PATH` when available.

@@ -14,10 +14,13 @@ use crate::notices::{self, FILE_NAME};
 use crate::options::Options;
 use crate::paths::{CppProject, Generator, Platform};
 use crate::session::Session;
-use crate::{cargo, cpp, rust, version};
+use crate::{cargo, cpp, rust, user_guide, version};
 
 mod macos;
 mod windows;
+
+/// Directory of the user guide in a macOS bundle.
+const BUNDLE_RESOURCES: &str = "Contents/Resources";
 
 /// Choices of the package subcommand.
 #[derive(Clone, Copy, Debug, Default)]
@@ -176,6 +179,7 @@ pub fn cpp_application(session: &Session<'_>, options: Options) -> Result<()> {
             macos::copy_bundle(session, &gui, destination)?;
             if let Some(notices) = &notices {
                 notices.write_into_bundle(destination)?;
+                user_guide::AUDIOBATCH.copy_into(&session.project.root, &destination.join(BUNDLE_RESOURCES))?;
             }
             apple::sign(session, identities, Signed::App, destination)
         },

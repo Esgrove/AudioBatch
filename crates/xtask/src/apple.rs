@@ -9,6 +9,7 @@ use crate::local_environment::variable;
 use crate::notices::{self, Notices};
 use crate::paths::{Platform, slashed};
 use crate::session::Session;
+use crate::user_guide;
 
 /// The oldest macOS version that the applications and plugins support.
 pub const MINIMUM_VERSION: &str = "15.0";
@@ -178,6 +179,7 @@ pub fn create_app_bundle(
         // Copied after actool, which writes an icns file of its own.
         std::fs::copy(assets.join("icon_mac.icns"), resources.join("icon_mac.icns"))?;
         notices::write_rust_licenses(session.project, notices, &resources.join("licenses"))?;
+        user_guide::AUDIOBATCH.copy_into(&session.project.root, &resources)?;
         std::fs::write(contents.join("Info.plist"), info_plist(app, layered_icon))?;
         std::fs::write(contents.join("PkgInfo"), "APPL????")?;
     }

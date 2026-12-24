@@ -10,6 +10,7 @@ use crate::local_environment::variable;
 use crate::msvc;
 use crate::notices::{FILE_NAME, Notices};
 use crate::session::{Output, Session};
+use crate::user_guide;
 
 use super::{Application, PackageOptions};
 
@@ -49,7 +50,7 @@ impl Tools {
     }
 }
 
-/// Stages an application with its CLI, licenses, and completions, and compiles its installer.
+/// Stages an application with its CLI, licenses, user guide, and completions, and compiles its installer.
 ///
 /// # Errors
 ///
@@ -70,6 +71,7 @@ pub fn package_application(
         std::fs::create_dir(stage.join("cli"))?;
         std::fs::copy(&application.cli, stage.join(format!("cli/{cli}.exe")))?;
         (application.write_licenses)(&stage.join("licenses"))?;
+        user_guide::AUDIOBATCH.copy_into(&session.project.root, &stage.join("guide"))?;
     }
     for (shell, extension) in [("powershell", "ps1"), ("bash", "bash")] {
         session.run_to_file(
@@ -102,6 +104,9 @@ pub fn package_plugin(
     if session.executes() {
         std::fs::copy(&binary, stage.path().join(&file))
             .with_context(|| format!("Built VST3 not found: {}", binary.display()))?;
+        plugin
+            .guide
+            .copy_into(&session.project.root, &stage.path().join("guide"))?;
     }
     if let Some(notices) = notices {
         notices.write(&stage.path().join("licenses").join(FILE_NAME))?;

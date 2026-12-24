@@ -165,6 +165,7 @@ Develop on either macOS or Windows, and require only the checks that the current
   the shared part `stereo.md`, and the SVG diagrams.
   `cargo xtask guides` builds one self-contained HTML page of each into `docs/user-guide/html/`,
   with the formulas as MathML, and `cargo xtask format` does the same after the prose formatting.
+  The applications and the plugins embed their page, and the installers copy it.
   Commit the pages with their sources, because `cargo xtask format --check` fails for an outdated page or a broken link.
   Update the guide when a control, a setting, or a calculation that it describes changes.
 - `cargo xtask package` builds the installers of both applications and the C++ plugins in parallel,

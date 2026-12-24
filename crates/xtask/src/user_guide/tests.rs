@@ -93,3 +93,18 @@ fn the_committed_pages_match_their_sources() {
         assert!(root.join(SOURCES).join(guide.source).is_file());
     }
 }
+
+#[test]
+fn every_product_copies_its_page_and_a_missing_page_fails() {
+    let root = tempfile::tempdir().expect("temporary directory");
+    let destination = root.path().join("stage/guides");
+    for guide in GUIDES {
+        assert!(guide.copy_into(root.path(), &destination).is_err());
+        let page = root.path().join(guide.path());
+        std::fs::create_dir_all(page.parent().expect("page directory")).expect("page directory");
+        std::fs::write(&page, guide.source).expect("page");
+        guide.copy_into(root.path(), &destination).expect("copied page");
+        let copied = std::fs::read_to_string(destination.join(guide.page)).expect("copied page");
+        assert_eq!(copied, guide.source);
+    }
+}

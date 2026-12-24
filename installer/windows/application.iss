@@ -5,6 +5,7 @@
 ;   <GuiExeName>                     the GUI, installed into {app}
 ;   cli\<CliName>.exe                the CLI, installed into the CLI folder described below
 ;   licenses\                        the license notices, installed with either component
+;   guide\                           the page of the user guide, installed into {app} with either component
 ;   completions\<CliName>.ps1, .bash the shell completion scripts of the CLI
 ; The CLI lives in its own bin folder because Windows file names are case-insensitive,
 ; so AudioBatch.exe and audiobatch.exe cannot share a folder, and only the CLI belongs on PATH.
@@ -60,6 +61,7 @@ Source: "{#StageDir}\cli\{#CliName}.exe"; DestDir: "{code:CliDirectory}"; Compon
   Flags: ignoreversion{#SignFlags}
 Source: "{#StageDir}\licenses\*"; DestDir: "{app}\licenses"; Components: app or cli; \
   Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#StageDir}\guide\*"; DestDir: "{app}"; Components: app or cli; Flags: ignoreversion
 Source: "{#StageDir}\completions\*"; DestDir: "{app}\completions"; Components: cli; Flags: ignoreversion
 
 [Icons]

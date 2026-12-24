@@ -49,7 +49,8 @@ Use `--debug` for Debug application builds and each command's `--help` for its o
 On macOS, these are Apple Silicon `.pkg` installers in `dist/macos/` with customizable App/CLI
 and VST3/Audio Unit checkboxes, supporting `--sign` and `--notarize`.
 Distribution has a fixed `apple-m1` baseline. Local builds remain native.
-Each app, CLI, and plugin includes a generated `THIRD-PARTY-NOTICES.txt` in its `licenses/` directory.
+Each app, CLI, and plugin includes a generated `THIRD-PARTY-NOTICES.txt` in its `licenses/` directory,
+and the installers add the user guide.
 The Rust installers need `cargo install --locked cargo-about --features cli` to generate theirs.
 `--no-build` requires unchanged artifacts from a successful distribution build, not local build outputs.
 

@@ -11,6 +11,7 @@ use crate::cmake::Workspace;
 use crate::options::{BuildOptions, BuildType, PluginSelection, TestOptions};
 use crate::paths::{CppProject, Generator, Platform, slashed};
 use crate::session::Session;
+use crate::user_guide::{self, Guide};
 use crate::version::{self, Declaration};
 
 /// Both plugins, `ImageControl` first.
@@ -22,6 +23,7 @@ const PLUGINS: [Plugin; 2] = [
         identifier: "com.esgrove.imagecontrol",
         audio_unit: "Egic",
         version: version::IMAGE_CONTROL,
+        guide: user_guide::IMAGE_CONTROL,
     },
     Plugin {
         selection: PluginSelection::MsControl,
@@ -30,6 +32,7 @@ const PLUGINS: [Plugin; 2] = [
         identifier: "com.esgrove.mscontrol",
         audio_unit: "Egms",
         version: version::MS_CONTROL,
+        guide: user_guide::MS_CONTROL,
     },
 ];
 
@@ -48,6 +51,8 @@ pub struct Plugin {
     pub audio_unit: &'static str,
     /// Where its version is declared.
     pub version: Declaration,
+    /// User guide that the installer adds.
+    pub guide: Guide,
 }
 
 impl Plugin {
