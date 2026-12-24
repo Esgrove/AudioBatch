@@ -31,7 +31,7 @@ use crate::record::AnalysisRecord;
 use crate::signals::SignalKind;
 
 /// Environment variable that rewrites the golden files instead of comparing against them.
-const UPDATE_VARIABLE: &str = "UPDATE_GOLDEN";
+pub const UPDATE_VARIABLE: &str = "UPDATE_GOLDEN";
 
 /// Directory of the macOS native AAC overrides, the only snapshots that may hold alternates.
 const NATIVE_AAC_DIRECTORY: &str = "macos-native-aac";
