@@ -275,7 +275,7 @@ Develop on either macOS or Windows, and require only the checks that the current
   Run it through uv before measuring decoding or file analysis throughput.
 - `cpp/audiobatch/tests/fuzz/corpus/` holds the seeds of the C++ libFuzzer harnesses, run by `cargo xtask fuzz --scope cpp`.
   The Rust cargo-fuzz targets `serato_tags` and `cli_arguments` in `fuzz/` share their input layouts,
-  `serato_tags` fuzzing the `cli-tools-serato` parsers that the Rust application pins by git revision,
+  `serato_tags` fuzzing the `cli-tools-serato` parsers that the Rust application shares with cli-tools,
   and `cargo xtask fuzz --scope rust` replays that corpus in place next to its own seeds in `fuzz/corpus/`.
   Change a harness input layout in both projects together.
   [`crates/README.md`](crates/README.md#fuzzing) lists the other Rust targets and their seeds.

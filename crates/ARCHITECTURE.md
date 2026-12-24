@@ -45,7 +45,7 @@ flowchart LR
 ```
 
 - `core` decodes, analyzes, caches, and normalizes files, and sets up the log file of both binaries.
-- `serato-tags` is the `cli-tools-serato` crate from cli-tools, pinned by git revision in the root `Cargo.toml`.
+- `serato-tags` is the `cli-tools-serato` crate from the `main` branch of cli-tools.
   It parses the Serato `GEOB` tags from raw frame bytes, and computes the colours of the Overview tag.
 - `playback` is the preview engine: a decode thread, a ring buffer, and the `cpal` output callback.
 - `plugin-host-core` owns the shared UI-thread token, dispatch, UI-bound lifetimes, event pump, and native windows.
@@ -839,7 +839,7 @@ There is no generic parameter editor for plugins without a supported native GUI.
 `clack-host`, `clack-plugin`, and `clack-extensions` have coordinated exact `=0.2.0` workspace pins,
 shared with the deterministic test effect and ImageControl's Clack adapter.
 
-The workspace patches Clack 0.2.0 to the `Esgrove/clack` fork, pinned by revision.
+The workspace patches Clack 0.2.0 to the `esgrove` branch of the `Esgrove/clack` fork.
 The published `clack-host` passes output events and streams to plugins through shared references,
 and `clack-common` derives whole events from a reference to their header.
 Both are undefined behaviour under strict Stacked Borrows, which `cargo xtask rust-miri` checks with the CLAP contracts.

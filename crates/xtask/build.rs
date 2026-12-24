@@ -10,6 +10,7 @@ fn main() -> std::io::Result<()> {
     for path in digest::SOURCES {
         println!("cargo::rerun-if-changed={path}");
     }
+    println!("cargo::rerun-if-changed={}", digest::LOCKFILE);
     println!(
         "cargo::rustc-env=XTASK_SOURCE_DIGEST={}",
         digest::sources(Path::new("."))?

@@ -27,7 +27,10 @@ The dependencies live in these manifests and lockfiles:
 Keep the exact `=` pins as they are unless the user names them:
 `gpui-pre` and `gpui-pre-platform` move together with gpui-kit, and `vst3` and the Clack crates are deliberate pins.
 Use `.agents/commands/update-gpui-kit.md` instead of this command to update gpui-kit and its `gpui-pre` pins.
-The `[patch.crates-io]` git revision, the `cpp/JUCE` submodule,
+The Esgrove forks and cli-tools follow a branch, so `cargo update` moves them to its latest commit.
+Review their new commits as you would the notes of a release,
+and keep the commits in `Cargo.lock` and `fuzz/Cargo.lock` equal.
+The `baseview` git revision, which must match the one that `iced_baseview` names, the `cpp/JUCE` submodule,
 and the C++ dependencies fetched by CMake stay outside the routine refresh.
 Change them only when the user names them.
 Do not add Linux code paths or features, even where release notes describe Linux changes.

@@ -6,13 +6,22 @@ description: >-
 runs:
   using: composite
   steps:
-    # The key covers the sources that the runner compares itself with, and its manifest pins the library it uses.
+    # The runner compares itself with its sources and the locked commit of its library, so the key covers both.
+    - name: Read the locked cli-tools commit
+      id: library
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      run: |
+        source=$(grep -m 1 -F 'source = "git+https://github.com/Esgrove/cli-tools?' Cargo.lock)
+        commit="${source##*#}"
+        echo "commit=${commit%%\"*}" >> "$GITHUB_OUTPUT"
+
     - name: Restore xtask
       id: cache
       uses: actions/cache/restore@v6
       with:
         path: .deps/xtask
-        key: ${{ runner.os }}-${{ runner.arch }}-xtask-${{ hashFiles('crates/xtask/Cargo.toml', 'crates/xtask/build.rs', 'crates/xtask/src/**') }}
+        key: ${{ runner.os }}-${{ runner.arch }}-xtask-${{ steps.library.outputs.commit }}-${{ hashFiles('crates/xtask/Cargo.toml', 'crates/xtask/build.rs', 'crates/xtask/src/**') }}
 
     # The repository configuration targets the CPU of the machine, but runners with other CPUs share this binary.
     # RUSTFLAGS replaces the configured flags, and the separate target directory leaves the cached one alone.

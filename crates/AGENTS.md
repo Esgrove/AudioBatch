@@ -97,9 +97,9 @@ and the coordinated `vst3` and Clack pins described below.
     `benches/spectrogram.rs` isolates spectral setup, streaming, finalization, merging, and codec costs.
     The longer inputs come from `../fixtures/benchmark/generate.py` and are generated locally, not committed.
   - `decode.rs` wraps Symphonia: probing, the decode loop, and the read failure rules.
-    Symphonia comes from one revision of the `Esgrove/Symphonia` fork,
-    pinned in the root `Cargo.toml` and `fuzz/Cargo.toml`.
-    Keep both revisions equal, and fix decoder bugs in the fork.
+    Symphonia comes from the `main` branch of the `Esgrove/Symphonia` fork,
+    named in the root `Cargo.toml` and `fuzz/Cargo.toml`.
+    Keep the commits in both lockfiles equal, and fix decoder bugs in the fork.
     Isolated packet failures become silence with a notice, and three counted consecutive failures fail the pass.
     Early EOF can instead produce a successful measurement of available audio with a truncation notice.
     On macOS, `decode/native_aac.rs` uses Core Audio for single-track mono/stereo AAC-LC MP4,
@@ -207,11 +207,11 @@ and the coordinated `vst3` and Clack pins described below.
   The in-process entry and `clap_module` library example support tests without installed plugins.
 - The Serato GEOB tag parsers come from the `cli-tools-serato` crate of [cli-tools](https://github.com/Esgrove/cli-tools),
   which track-rename shares.
-  The root `Cargo.toml` pins it by git revision as `serato-tags`, so the code uses it as `serato_tags`,
-  and `fuzz/Cargo.toml` pins the same revision.
+  The root `Cargo.toml` follows its `main` branch as `serato-tags`, so the code uses it as `serato_tags`,
+  and `fuzz/Cargo.toml` follows the same branch.
   The parsers take raw frame bytes and do no terminal printing, so any tag library and front end can use them.
   The C++ parser follows the same bounds and frame selection rules,
-  so moving the pin to a revision that changes parsing needs the matching C++ change.
+  so updating the lockfiles to a commit that changes parsing needs the matching C++ change.
   Its tests and mutation testing run in cli-tools.
   `overview.rs` parses the Overview tag strictly and defines its cache representation,
   and `colouring.rs` decodes the palette indices and computes the column colours of the waveform.
@@ -353,7 +353,7 @@ Keep plugin code out of them too, so the preview engine knows plugins only throu
   Keep both applications on the same SDK version, and upgrade them together.
   The bindings are pre-generated, so building needs no SDK or extra toolchain.
   `clack-host`, `clack-plugin`, and `clack-extensions` use coordinated exact `=0.2.0` pins in the root workspace,
-  patched to one revision of the `Esgrove/clack` fork there and in `fuzz/Cargo.toml`.
+  patched to the `esgrove` branch of the `Esgrove/clack` fork there and in `fuzz/Cargo.toml`.
   Upgrade the host, deterministic test plugin, and ImageControl's Clack adapter together.
 - **Format and state.** `HostInstance`, `HostProcessor`, and `HostState` dispatch VST3 and CLAP in safe code.
   ABI pointers remain inside the host crates.

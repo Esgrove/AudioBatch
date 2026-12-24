@@ -72,7 +72,7 @@ Analysis and normalization support multichannel audio, while playback and plugin
 - `crates/gui`: the AudioBatchRs app, built on gpui-kit
 - `crates/build-info`: compile-time version and build metadata for the CLI and GUI
 - `crates/test-fixtures`: locates the shared test fixtures in `fixtures`
-- `serato-tags`: the Serato GEOB tag parsers of the `cli-tools-serato` crate, pinned by git revision from
+- `serato-tags`: the Serato GEOB tag parsers of the `cli-tools-serato` crate, from the `main` branch of
   [cli-tools](https://github.com/Esgrove/cli-tools)
 
 [`ARCHITECTURE.md`](ARCHITECTURE.md) explains how the crates work together,

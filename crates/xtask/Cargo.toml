@@ -12,8 +12,8 @@ publish = false
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
-# The task runner library still changes its interface, so it is pinned to a reviewed commit.
-cli-tools-xtask = { git = "https://github.com/Esgrove/cli-tools", rev = "09c8d59dd83de4da16f82d70d72d34b6c6bf0ada" }
+# The task runner library follows its main branch, and Cargo.lock holds the commit until the next cargo update.
+cli-tools-xtask = { git = "https://github.com/Esgrove/cli-tools", branch = "main" }
 math-core = "0.9.1"
 pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 serde_json.workspace = true

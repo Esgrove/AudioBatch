@@ -126,7 +126,7 @@ mod test_task_file {
     use std::ffi::OsString;
     use std::path::{Path, PathBuf};
 
-    use cli_tools_xtask::TaskFile;
+    use cli_tools_xtask::{Platform, TaskFile};
 
     use super::runner;
     use crate::options::Options;
@@ -172,16 +172,6 @@ mod test_task_file {
             .unwrap_or_else(|error| panic!("{arguments:?} resolves: {error:#}"))
     }
 
-    /// Returns whether a task limited to these `platforms` runs on the current operating system.
-    /// An empty list means every platform, and `unix` covers every platform except Windows,
-    /// matching how the runner filters tasks.
-    fn runs_on_this_platform(platforms: &[String]) -> bool {
-        platforms.is_empty()
-            || platforms.iter().any(|platform| {
-                platform == std::env::consts::OS || (platform == "unix" && std::env::consts::OS != "windows")
-            })
-    }
-
     #[test]
     fn task_file_parses() {
         TaskFile::load(&task_file_path()).expect("xtask.toml parses");
@@ -209,7 +199,7 @@ mod test_task_file {
                 task_file
                     .tasks
                     .iter()
-                    .any(|task| &task.id == id && runs_on_this_platform(&task.platforms))
+                    .any(|task| &task.id == id && task.platform_mismatch(Platform::current()).is_none())
             });
             let tasks = resolve(&[group]);
             if has_task_here {

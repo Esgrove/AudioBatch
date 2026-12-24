@@ -43,7 +43,7 @@ audiobatch-test-clap-plugin = { path = "crates/test-clap-plugin" }
 build-info = { path = "crates/build-info" }
 clap-host = { path = "crates/clap-host" }
 plugin-host-core = { path = "crates/plugin-host-core" }
-serato-tags = { package = "cli-tools-serato", git = "https://github.com/Esgrove/cli-tools", rev = "09c8d59dd83de4da16f82d70d72d34b6c6bf0ada" }
+serato-tags = { package = "cli-tools-serato", git = "https://github.com/Esgrove/cli-tools", branch = "main" }
 plugin-shared-dsp = { path = "crates/plugin-dsp" }
 plugin-shared-framework = { path = "crates/plugin-framework" }
 plugin-shared-ui = { path = "crates/plugin-ui" }
@@ -61,7 +61,7 @@ clack-extensions = "=0.2.0"
 clap = { version = "4.6.10", features = ["derive", "env"] }
 clap_complete = "4.6.12"
 colored = "3.1.1"
-cpal = { git = "https://github.com/Esgrove/cpal" }
+cpal = { git = "https://github.com/Esgrove/cpal", branch = "master" }
 criterion = { version = "0.8.2", features = ["html_reports"] }
 crossbeam-channel = "0.5.17"
 crossbeam-queue = "0.3.14"
@@ -123,18 +123,19 @@ vst3 = "=0.3.0"
 
 # Opt-in native frame scheduling and keyboard event status, keeping the upstream package and license identity.
 # Its baseview dependency is the Esgrove/baseview fork that the plugin editors also pin.
+# Both must name it with the same revision, because Cargo builds different sources as separate crates.
 # On Windows, the fork forwards ignored keys to the host window
 # and paces native draws to the desktop composition instead of a 15 ms timer.
 # It also handles input in the order and at the pointer position it arrived in.
 [patch.crates-io]
-iced_baseview = { git = "https://github.com/Esgrove/iced_baseview.git", rev = "f6ccbb64324cd5bd9c4a2d834166cce3e4b352ae" }
+iced_baseview = { git = "https://github.com/Esgrove/iced_baseview.git", branch = "esgrove" }
 lofty = { git = "https://github.com/Esgrove/lofty-rs", branch = "esgrove" }
-clack-common = { git = "https://github.com/Esgrove/clack", rev = "56835d8476511e2142dfa9c9379862e7c71460da" }
-clack-extensions = { git = "https://github.com/Esgrove/clack", rev = "56835d8476511e2142dfa9c9379862e7c71460da" }
-clack-host = { git = "https://github.com/Esgrove/clack", rev = "56835d8476511e2142dfa9c9379862e7c71460da" }
-clack-plugin = { git = "https://github.com/Esgrove/clack", rev = "56835d8476511e2142dfa9c9379862e7c71460da" }
-symphonia = { git = "https://github.com/Esgrove/Symphonia", rev = "63e88fc06017366ba5bb54c066b4964fe0056c6c" }
-symphonia-common = { git = "https://github.com/Esgrove/Symphonia", rev = "63e88fc06017366ba5bb54c066b4964fe0056c6c" }
+clack-common = { git = "https://github.com/Esgrove/clack", branch = "esgrove" }
+clack-extensions = { git = "https://github.com/Esgrove/clack", branch = "esgrove" }
+clack-host = { git = "https://github.com/Esgrove/clack", branch = "esgrove" }
+clack-plugin = { git = "https://github.com/Esgrove/clack", branch = "esgrove" }
+symphonia = { git = "https://github.com/Esgrove/Symphonia", branch = "main" }
+symphonia-common = { git = "https://github.com/Esgrove/Symphonia", branch = "main" }
 
 [profile.dev]
 incremental = true
