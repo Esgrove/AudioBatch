@@ -30,6 +30,9 @@ constexpr UINT SWAP_CHAIN_FLAGS {DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJ
 constexpr DWORD SWAP_CHAIN_WAIT_MILLISECONDS {50};
 /// How often a frame is tried with a new device before the renderer counts as unavailable.
 constexpr int MAX_DEVICE_ATTEMPTS {3};
+/// Time between two frames that are tried while drawing fails, in milliseconds.
+/// Each of them can create several devices, so it is much longer than a display refresh.
+constexpr juce::uint32 RETRY_INTERVAL_MILLISECONDS {1000};
 
 /// Returns whether Windows draws with the processor on this device, as it does without a graphics driver.
 bool isSoftwareDevice(const ComPtr<ID3D11Device>& device)
@@ -99,6 +102,8 @@ bool Direct3DParticlePresenter::showsPicture() const
 
 /// Follows the plot, the window, and a replaced swap chain. A moved or resized plot also requests a frame,
 /// because a change of the window's scale is no reason for the editor to request one.
+/// While drawing fails, it requests a frame at intervals,
+/// because the editors request none while the renderer is unavailable, and a lost device can return.
 void Direct3DParticlePresenter::place(const ParticleFrame& frame)
 {
     auto* peer = surface.getPeer();
@@ -111,11 +116,17 @@ void Direct3DParticlePresenter::place(const ParticleFrame& frame)
         placement = newest;
     }
     updateUnderlay(shown ? peer : nullptr, newest.bounds);
-    const bool unavailable = underlayRefused || drawingFailed.load();
+    const bool failed = drawingFailed.load();
+    const bool unavailable = underlayRefused || failed;
     if (std::exchange(reportedUnavailable, unavailable) != unavailable) {
         status.unavailable = unavailable;
     }
-    if (moved) {
+    const auto now = juce::Time::getMillisecondCounter();
+    const bool retries = failed && now - lastAttemptMilliseconds >= RETRY_INTERVAL_MILLISECONDS;
+    if (!failed || retries) {
+        lastAttemptMilliseconds = now;
+    }
+    if (moved || retries) {
         renderThread.requestFrame();
     }
 }
@@ -209,7 +220,7 @@ bool Direct3DParticlePresenter::createSwapChain(const juce::Point<int> size)
 /// Draws the newest work when the swap chain takes a frame. Runs on the render thread.
 /// Returns false when the swap chain takes none yet. The work then stays in the queue and adds up.
 /// A frame that loses the device is tried again with a new one.
-/// After repeated failures the renderer is unavailable until a later request succeeds.
+/// After repeated failures the renderer is unavailable until a later request succeeds, which place repeats.
 bool Direct3DParticlePresenter::drawFrame()
 {
     if (swapChain != nullptr && !swapChainReady) {

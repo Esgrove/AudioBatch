@@ -918,6 +918,8 @@ With Direct3D the layer is a swap chain behind JUCE's Direct2D surface.
 The swap chain holds at most one frame and signals when it takes the next one.
 The renderer needs a graphics card with Direct3D feature level 11.0, because the processor is too slow for the particles.
 A lost device, such as after a driver update, is replaced at the next frame, and the picture starts empty.
+While no device works, the renderer is unavailable and the editors request no frames,
+so the presenter tries again once a second as long as the plot is shown.
 A window that JUCE does not draw with Direct2D cannot hold the swap chain, so the plot says that it is unavailable.
 
 With Metal the layer is a `CAMetalLayer` behind the one that JUCE's own Metal renderer draws into,

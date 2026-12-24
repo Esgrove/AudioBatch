@@ -111,6 +111,9 @@ private:
 
     /// What the window shows. Used on the message thread.
     ParticleUnderlay underlay;
+    /// Last placement before drawing failed, or last retry since then, on the millisecond counter.
+    /// Used on the message thread.
+    juce::uint32 lastAttemptMilliseconds {0};
     /// Whether the window refused the underlay. Used on the message thread.
     bool underlayRefused {false};
     /// Whether the status says that the renderer is unavailable. Used on the message thread.

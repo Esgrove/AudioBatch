@@ -88,8 +88,9 @@ public:
         surface.setVisible(true);
     }
 
-    /// Submits a frame with a particle and requests it, as an editor does at every display refresh.
-    void refresh(const ParticleRenderMode mode = ParticleRenderMode::particles)
+    /// Submits a frame with a particle and places it without a request,
+    /// as an editor does while the renderer is unavailable or its picture stands still.
+    void follow(const ParticleRenderMode mode = ParticleRenderMode::particles)
     {
         const plugin_shared::Particle particle {.x = 0.5F, .y = 0.5F, .red = 1.0F, .green = 1.0F, .blue = 1.0F};
         queue.submitParticles(std::span(&particle, 1), false);
@@ -100,6 +101,12 @@ public:
         };
         queue.submitFrame(frame);
         presenter->place(frame);
+    }
+
+    /// Submits a frame with a particle and requests it, as an editor does at every display refresh of a moving picture.
+    void refresh(const ParticleRenderMode mode = ParticleRenderMode::particles)
+    {
+        follow(mode);
         presenter->requestFrame();
     }
 
@@ -245,6 +252,26 @@ TEST(Direct3DPresenter, MissingDeviceIsReportedUntilItReturns)
     EXPECT_TRUE(plot.drawFrames(2));
     plot.refresh();
     EXPECT_FALSE(plot.isUnavailable());
+}
+
+TEST(Direct3DPresenter, LostDeviceReturnsWithoutARequest)
+{
+    // The frame that the first placement requests uses up its three attempts.
+    std::atomic<int> creations {0};
+    PresentedPlot plot([&creations] {
+        return creations.fetch_add(1) < 3 ? ComPtr<ID3D11Device> {} : createSoftwareDevice();
+    });
+    plot.openWindow();
+    ASSERT_TRUE(waitUntil([&plot] {
+        plot.follow();
+        return plot.isUnavailable();
+    }));
+    EXPECT_EQ(plot.frameCount(), 0);
+    EXPECT_EQ(creations.load(), 3);
+    EXPECT_TRUE(waitUntil([&plot] {
+        plot.follow();
+        return plot.frameCount() > 0 && !plot.isUnavailable();
+    }));
 }
 
 TEST(Direct3DPresenter, TranslucentWindowCannotShowTheParticles)
