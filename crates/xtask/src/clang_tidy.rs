@@ -23,7 +23,9 @@ use crate::tools;
 const APP_HEADERS: [&str; 1] = ["audiobatch/juce_binarydata_Assets/JuceLibraryCode/BinaryData.h"];
 
 /// Generated headers of the plugins. The backend of the particle renderer names its shader headers itself.
-const PLUGIN_HEADERS: [&str; 2] = [
+const PLUGIN_HEADERS: [&str; 4] = [
+    "image-control/juce_binarydata_ImageControlGuide/JuceLibraryCode/ImageControlGuideData.h",
+    "image-control/juce_binarydata_MSControlGuide/JuceLibraryCode/MSControlGuideData.h",
     "image-control/juce_binarydata_PluginFonts/JuceLibraryCode/PluginFontsData.h",
     "PluginParticleShaderHeaders",
 ];
