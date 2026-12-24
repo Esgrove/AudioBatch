@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail, ensure};
@@ -294,10 +295,7 @@ fn rust_reports(session: &Session<'_>, lcov: bool, open: bool, for_workflow: boo
         .append(true)
         .create(true)
         .open(step_summary)
-        .and_then(|mut file| {
-            use std::io::Write as _;
-            writeln!(file, "## Rust code coverage\n```text\n{text}\n```")
-        })
+        .and_then(|mut file| writeln!(file, "## Rust code coverage\n```text\n{text}\n```"))
         .context("Failed to write the step summary")
 }
 

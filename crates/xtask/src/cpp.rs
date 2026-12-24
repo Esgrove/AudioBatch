@@ -184,7 +184,7 @@ mod test_plans {
     fn builds_sign_only_on_macos() {
         let options = BuildOptions::default();
         let windows = plan(Platform::Windows, |session| {
-            build(session, BuildType::Release, options).unwrap();
+            build(session, BuildType::Release, options).expect("the commands are planned");
         });
         assert!(windows[0].contains("-B build/app-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCPP_PROJECT=app"));
         assert!(windows[0].contains("-DCMAKE_CXX_COMPILER=cl -DBUILD_TESTING=OFF"));
@@ -196,7 +196,7 @@ mod test_plans {
             ]
         );
         let macos = plan(Platform::MacOs, |session| {
-            build(session, BuildType::Debug, options).unwrap();
+            build(session, BuildType::Debug, options).expect("the commands are planned");
         });
         assert!(
             macos[1].ends_with("build/app-debug --config Debug --parallel 4 --target AudioBatchCli AudioBatchSign")
@@ -212,26 +212,30 @@ mod test_plans {
             ..BuildOptions::default()
         };
         let commands = plan(Platform::MacOs, |session| {
-            build(session, BuildType::Release, options).unwrap();
+            build(session, BuildType::Release, options).expect("the commands are planned");
         });
         assert!(commands[1].ends_with("--target AudioBatchCli"));
     }
 
     #[test]
     fn each_tier_builds_and_runs_only_its_tests() {
-        let commands = plan(Platform::Windows, |session| unit(session, BuildType::Debug).unwrap());
+        let commands = plan(Platform::Windows, |session| {
+            unit(session, BuildType::Debug).expect("the commands are planned");
+        });
         assert!(commands[0].contains("-DBUILD_TESTING=ON"));
         assert!(commands[1].ends_with("--target AudioBatchTests"));
         assert!(commands[2].starts_with("ctest --test-dir build/app-debug --build-config Debug"));
         assert!(commands[2].ends_with("-L unit --output-on-failure --no-tests=error"));
-        let commands = plan(Platform::Windows, |session| cli(session, BuildType::Debug).unwrap());
+        let commands = plan(Platform::Windows, |session| {
+            cli(session, BuildType::Debug).expect("the commands are planned");
+        });
         assert!(commands[2].contains("-L integration -R"));
         let visible = TestOptions {
             visible: Some(20),
             ..TestOptions::default()
         };
         let commands = plan(Platform::Windows, |session| {
-            gui(session, BuildType::Debug, visible).unwrap();
+            gui(session, BuildType::Debug, visible).expect("the commands are planned");
         });
         assert!(commands[1].ends_with("--target AudioBatchIntegrationTests"));
         assert!(commands[2].contains("-L integration -E"));

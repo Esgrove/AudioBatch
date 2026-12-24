@@ -321,7 +321,7 @@ mod test_plans {
             ..BuildOptions::default()
         };
         let commands = plan(Platform::MacOs, |session| {
-            build(session, BuildType::Release, options).unwrap();
+            build(session, BuildType::Release, options).expect("the commands are planned");
         });
         assert_eq!(commands.len(), 2);
         assert!(commands[1].ends_with("--target MSControl_VST3Sign MSControl_AUSign"));
@@ -329,7 +329,9 @@ mod test_plans {
 
     #[test]
     fn tests_build_the_bundles_that_they_load() {
-        let commands = plan(Platform::Windows, |session| test(session, BuildType::Debug).unwrap());
+        let commands = plan(Platform::Windows, |session| {
+            test(session, BuildType::Debug).expect("the commands are planned");
+        });
         assert!(commands[0].contains("-B build/plugins-debug"));
         assert!(commands[0].contains("-DIMAGE_CONTROL_BUILD_TESTS=ON"));
         assert!(commands[1].ends_with(

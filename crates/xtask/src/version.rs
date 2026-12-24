@@ -486,7 +486,7 @@ mod test_plans {
     #[test]
     fn a_bump_resets_the_lower_parts() {
         for (part, expected) in [(Part::Major, "3.0.0"), (Part::Minor, "2.10.0"), (Part::Patch, "2.9.10")] {
-            assert_eq!(increase("2.9.9", part).unwrap(), expected);
+            assert_eq!(increase("2.9.9", part).expect("the version is valid"), expected);
         }
     }
 

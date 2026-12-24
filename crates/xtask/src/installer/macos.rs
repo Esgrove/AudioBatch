@@ -30,7 +30,9 @@ pub struct Tools {
 struct Choice {
     /// Name in the installer file.
     id: &'static str,
+    /// Name that the installer shows for the choice.
     title: String,
+    /// Explanation that the installer shows for the choice.
     description: String,
     /// Package id, which the system remembers for upgrades.
     package: String,
@@ -453,7 +455,7 @@ mod test_installers {
         };
         for package in [cpp_application, cpp_plugins] {
             let session = Session::recording(&project, 4);
-            package(&session, Options::default()).unwrap();
+            package(&session, Options::default()).expect("the commands are planned");
             let commands = session.recorded();
             let position = |text: &str| {
                 let found = commands.iter().position(|command| command.contains(text));

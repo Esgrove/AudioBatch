@@ -476,10 +476,16 @@ mod test_arguments {
 
     #[test]
     fn negative_targets_need_no_equal_sign() {
-        assert_eq!(target(&["-n", "--peak", "-1"]).unwrap(), ["--peak", "-1"]);
-        assert_eq!(target(&["-n", "--lufs", "-14.5"]).unwrap(), ["--lufs", "-14.5"]);
-        assert_eq!(target(&["-n"]).unwrap(), ["--peak", "0"]);
-        assert_eq!(target(&[]).unwrap(), [""; 0]);
+        assert_eq!(
+            target(&["-n", "--peak", "-1"]).expect("the arguments are valid"),
+            ["--peak", "-1"]
+        );
+        assert_eq!(
+            target(&["-n", "--lufs", "-14.5"]).expect("the arguments are valid"),
+            ["--lufs", "-14.5"]
+        );
+        assert_eq!(target(&["-n"]).expect("the arguments are valid"), ["--peak", "0"]);
+        assert_eq!(target(&[]).expect("the arguments are valid"), [""; 0]);
     }
 
     #[test]

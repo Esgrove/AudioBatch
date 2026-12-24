@@ -257,7 +257,7 @@ mod test_plans {
             ..BuildOptions::default()
         };
         let commands = plan(Platform::MacOs, |session| {
-            build(session, BuildType::Release, options).unwrap();
+            build(session, BuildType::Release, options).expect("the commands are planned");
         });
         assert_eq!(
             commands[0],
@@ -279,7 +279,7 @@ mod test_plans {
     fn windows_builds_both_executables_without_signing() {
         let options = BuildOptions::default();
         let commands = plan(Platform::Windows, |session| {
-            build(session, BuildType::Debug, options).unwrap();
+            build(session, BuildType::Debug, options).expect("the commands are planned");
         });
         assert!(commands[0].ends_with("--bin audiobatch-rs --bin AudioBatchRs"));
         assert!(commands[1].contains("cargo about"));
@@ -296,7 +296,7 @@ mod test_plans {
     fn plugin_tests_run_the_hosts_on_the_packages_of_the_build_type() {
         let project = Project::native(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
         let session = Session::recording(&project, 4);
-        test_plugins(&session, BuildType::Debug).unwrap();
+        test_plugins(&session, BuildType::Debug).expect("the commands are planned");
         let commands = session.recorded();
         assert!(commands[0].contains("package(=ms-control-plugin-rs)"));
         assert!(commands[1].contains("--example clap_host -- --case clap-state-interaction"));

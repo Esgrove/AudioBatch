@@ -15,6 +15,7 @@ pub struct Item {
 
 /// An item that is copied beside its destination, on the same volume, so that a rename can publish it.
 struct Staged<'a> {
+    /// The built file or bundle and its destination.
     item: &'a Item,
     /// Holds the new copy and the previous one. It is only deleted when neither is needed anymore.
     directory: Option<tempfile::TempDir>,
@@ -238,15 +239,21 @@ mod test_install {
 
     /// Writes a small bundle whose binary has the given content.
     fn bundle(path: &Path, content: &str) {
-        std::fs::create_dir_all(path.join("Contents")).unwrap();
-        std::fs::write(path.join("Contents/binary"), content).unwrap();
+        std::fs::create_dir_all(path.join("Contents")).expect("the directory is created");
+        std::fs::write(path.join("Contents/binary"), content).expect("the file is written");
     }
 
     /// Returns the names in a directory.
     fn names(directory: &Path) -> Vec<String> {
         let mut names: Vec<String> = std::fs::read_dir(directory)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .expect("the directory is readable")
+            .map(|entry| {
+                entry
+                    .expect("the entry is readable")
+                    .file_name()
+                    .to_string_lossy()
+                    .into_owned()
+            })
             .collect();
         names.sort_unstable();
         names
@@ -257,9 +264,9 @@ mod test_install {
         let source = root.join("source");
         let installed = root.join("installed");
         bundle(&source.join("a.vst3"), "new");
-        std::fs::write(source.join("b.clap"), "new").unwrap();
+        std::fs::write(source.join("b.clap"), "new").expect("the file is written");
         bundle(&installed.join("a.vst3"), "old");
-        std::fs::write(installed.join("a.vst3/Contents/only-old"), "").unwrap();
+        std::fs::write(installed.join("a.vst3/Contents/only-old"), "").expect("the file is written");
         ["a.vst3", "b.clap"].map(|name| Item {
             source: source.join(name),
             destination: installed.join(name),
@@ -268,21 +275,21 @@ mod test_install {
 
     #[test]
     fn new_items_replace_the_old_ones_completely() {
-        let root = tempfile::tempdir().unwrap();
+        let root = tempfile::tempdir().expect("a temporary directory");
         let items = items(root.path());
         install(&items, &|_| Ok(())).expect("the items are installed");
         let installed = root.path().join("installed");
         assert_eq!(names(&installed), ["a.vst3", "b.clap"]);
         assert_eq!(names(&installed.join("a.vst3/Contents")), ["binary"]);
         assert_eq!(
-            std::fs::read_to_string(installed.join("a.vst3/Contents/binary")).unwrap(),
+            std::fs::read_to_string(installed.join("a.vst3/Contents/binary")).expect("the file is readable"),
             "new"
         );
     }
 
     #[test]
     fn a_rejected_copy_leaves_the_installation_unchanged() {
-        let root = tempfile::tempdir().unwrap();
+        let root = tempfile::tempdir().expect("a temporary directory");
         let items = items(root.path());
         let result = install(&items, &|path| {
             ensure!(path.extension().is_none_or(|extension| extension != "clap"), "rejected");
@@ -298,7 +305,7 @@ mod test_install {
 
     #[test]
     fn a_failure_while_replacing_restores_every_item() {
-        let root = tempfile::tempdir().unwrap();
+        let root = tempfile::tempdir().expect("a temporary directory");
         let items = items(root.path());
         // The two staged copies pass, then the first published item, and the second one fails.
         let checks = Cell::new(0);
@@ -311,14 +318,14 @@ mod test_install {
         let installed = root.path().join("installed");
         assert_eq!(names(&installed), ["a.vst3"]);
         assert_eq!(
-            std::fs::read_to_string(installed.join("a.vst3/Contents/binary")).unwrap(),
+            std::fs::read_to_string(installed.join("a.vst3/Contents/binary")).expect("the file is readable"),
             "old"
         );
     }
 
     #[test]
     fn a_missing_package_is_an_error_before_anything_changes() {
-        let root = tempfile::tempdir().unwrap();
+        let root = tempfile::tempdir().expect("a temporary directory");
         let item = Item {
             source: PathBuf::from("missing"),
             destination: root.path().join("installed/a.vst3"),

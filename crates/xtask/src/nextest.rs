@@ -220,7 +220,9 @@ mod test_plans {
             scope: Scope::Applications,
             ..Options::default()
         };
-        let commands = plan(Platform::Windows, |session| build(session, options).unwrap());
+        let commands = plan(Platform::Windows, |session| {
+            build(session, options).expect("the commands are planned");
+        });
         assert!(commands[0].contains("cargo nextest run --no-run --workspace --exclude image-control-dsp"));
         assert!(commands[0].ends_with("--all-features"));
         assert!(commands[1].contains("cargo nextest list --list-type binaries-only"));
@@ -228,7 +230,9 @@ mod test_plans {
 
     #[test]
     fn the_unit_run_starts_no_build() {
-        let commands = plan(Platform::Windows, |session| unit(session, Options::default()).unwrap());
+        let commands = plan(Platform::Windows, |session| {
+            unit(session, Options::default()).expect("the commands are planned");
+        });
         assert_eq!(commands.len(), 1);
         assert!(commands[0].contains("cargo nextest run --binaries-metadata target/nextest-binaries.json"));
         assert!(!commands[0].contains("--workspace"));
@@ -236,7 +240,11 @@ mod test_plans {
 
     #[test]
     fn only_windows_tests_the_cli_in_release() {
-        let plan = |platform| plan(platform, |session| optimized(session, Options::default()).unwrap());
+        let plan = |platform| {
+            plan(platform, |session| {
+                optimized(session, Options::default()).expect("the commands are planned");
+            })
+        };
         assert!(!plan(Platform::MacOs)[0].contains("audiobatch-cli"));
         assert!(plan(Platform::Windows)[0].contains("-p audiobatch-cli"));
     }

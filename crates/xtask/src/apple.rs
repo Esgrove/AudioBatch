@@ -357,7 +357,7 @@ mod test_signing {
             application: identity.to_owned(),
             installer: None,
         };
-        sign(&session, &identities, kind, Path::new("/repo/out")).unwrap();
+        sign(&session, &identities, kind, Path::new("/repo/out")).expect("the commands are planned");
         session.recorded()
     }
 

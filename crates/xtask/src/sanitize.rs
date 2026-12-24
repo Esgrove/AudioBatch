@@ -140,7 +140,7 @@ mod test_plans {
     #[test]
     fn each_platform_and_sanitizer_has_its_own_preset_and_directory() {
         let commands = plan(Platform::MacOs, |session| {
-            application(session, Sanitizer::Realtime).unwrap();
+            application(session, Sanitizer::Realtime).expect("the commands are planned");
         });
         assert_eq!(
             commands,
@@ -152,7 +152,7 @@ mod test_plans {
             ]
         );
         let commands = plan(Platform::Windows, |session| {
-            application(session, Sanitizer::ClangAddress).unwrap();
+            application(session, Sanitizer::ClangAddress).expect("the commands are planned");
             assert!(application(session, Sanitizer::Thread).is_err());
             assert!(plugins(session, Sanitizer::Address).is_err());
         });
@@ -164,7 +164,7 @@ mod test_plans {
     #[test]
     fn the_plugins_select_their_tests_through_the_preset() {
         let commands = plan(Platform::MacOs, |session| {
-            plugins(session, Sanitizer::Thread).unwrap();
+            plugins(session, Sanitizer::Thread).expect("the commands are planned");
         });
         assert_eq!(
             commands,

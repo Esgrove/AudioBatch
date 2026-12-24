@@ -44,6 +44,7 @@ struct Application<'a> {
     cli_name: &'static str,
     /// Start of the bundle and package ids.
     identifier: &'static str,
+    /// Version of the application and its installer.
     version: String,
     /// The built application, an executable or a bundle.
     gui: PathBuf,
@@ -410,7 +411,7 @@ mod test_packages {
             target: PathBuf::from("/repo/target"),
         };
         let session = Session::recording(&project, 4);
-        package(&session, options).unwrap();
+        package(&session, options).expect("the commands are planned");
         session.recorded()
     }
 
@@ -457,12 +458,12 @@ mod test_packages {
 
     #[test]
     fn packaging_without_a_build_requires_the_unchanged_distribution_artifact() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = tempfile::tempdir().expect("a temporary directory");
         let project = Project::native(directory.path().to_path_buf());
         let session = Session::terminal(&project, 1);
         let bundle = directory.path().join("A.vst3");
-        std::fs::create_dir_all(bundle.join("Contents")).unwrap();
-        std::fs::write(bundle.join("Contents/binary"), "one").unwrap();
+        std::fs::create_dir_all(bundle.join("Contents")).expect("the directory is created");
+        std::fs::write(bundle.join("Contents/binary"), "one").expect("the file is written");
         let verify = |version: &str, no_build: bool| {
             verify_artifact(&session, Path::new(&bundle), directory.path(), version, no_build).is_ok()
         };
@@ -470,7 +471,7 @@ mod test_packages {
         assert!(verify("1.0.0", false));
         assert!(verify("1.0.0", true));
         assert!(!verify("1.0.1", true));
-        std::fs::write(bundle.join("Contents/binary"), "two").unwrap();
+        std::fs::write(bundle.join("Contents/binary"), "two").expect("the file is written");
         assert!(!verify("1.0.0", true));
     }
 }

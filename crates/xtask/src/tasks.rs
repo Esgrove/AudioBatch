@@ -17,60 +17,104 @@ use crate::{audits, cpp, cpp_plugins, format, installer, lint, miri, mutants, ne
 /// Every task with its name.
 pub const TASKS: [(&str, Task); 80] = [
     // Formatting
-    ("format-cpp", |s, o| format::cpp(s, o.write_format)),
-    ("format-cmake", |s, o| format::cmake(s, o.write_format)),
-    ("format-rust", |s, o| format::rust(s, o.write_format)),
-    ("format-shell", |s, o| format::shell(s, o.write_format)),
-    ("format-python", |s, o| format::python(s, o.write_format)),
-    ("format-json", |s, o| format::json(s, o.write_format)),
-    ("format-prose", |s, o| format::prose(s, o.write_format)),
+    ("format-cpp", |session, options| {
+        format::cpp(session, options.write_format)
+    }),
+    ("format-cmake", |session, options| {
+        format::cmake(session, options.write_format)
+    }),
+    ("format-rust", |session, options| {
+        format::rust(session, options.write_format)
+    }),
+    ("format-shell", |session, options| {
+        format::shell(session, options.write_format)
+    }),
+    ("format-python", |session, options| {
+        format::python(session, options.write_format)
+    }),
+    ("format-json", |session, options| {
+        format::json(session, options.write_format)
+    }),
+    ("format-prose", |session, options| {
+        format::prose(session, options.write_format)
+    }),
     // Lints
     ("lint-rust", lint::rust),
     ("lint-shell", lint::shell),
-    ("lint-cpp", |s, o| clang_tidy::run(s, o, Databases::Debug)),
-    ("lint-cpp-realtime", |s, o| clang_tidy::run(s, o, Databases::Realtime)),
-    ("lint-cpp-fuzz", |s, o| clang_tidy::run(s, o, Databases::Fuzz)),
+    ("lint-cpp", |session, options| {
+        clang_tidy::run(session, options, Databases::Debug)
+    }),
+    ("lint-cpp-realtime", |session, options| {
+        clang_tidy::run(session, options, Databases::Realtime)
+    }),
+    ("lint-cpp-fuzz", |session, options| {
+        clang_tidy::run(session, options, Databases::Fuzz)
+    }),
     // Builds
-    ("build-cpp-debug", |s, o| cpp::build(s, Debug, o.build)),
-    ("build-cpp-release", |s, o| cpp::build(s, Release, o.build)),
-    ("build-rust-debug", |s, o| rust::build(s, Debug, o.build)),
-    ("build-rust-release", |s, o| rust::build(s, Release, o.build)),
-    ("build-plugins-debug", |s, o| cpp_plugins::build(s, Debug, o.build)),
-    ("build-plugins-release", |s, o| cpp_plugins::build(s, Release, o.build)),
-    ("build-plugins-rust-debug", |s, o| {
-        rust::build_plugins(s, Debug, o.build)
+    ("build-cpp-debug", |session, options| {
+        cpp::build(session, Debug, options.build)
     }),
-    ("build-plugins-rust-release", |s, o| {
-        rust::build_plugins(s, Release, o.build)
+    ("build-cpp-release", |session, options| {
+        cpp::build(session, Release, options.build)
     }),
-    ("build-test-plugin", |s, o| cpp_plugins::build_test_plugin(s, o.build)),
+    ("build-rust-debug", |session, options| {
+        rust::build(session, Debug, options.build)
+    }),
+    ("build-rust-release", |session, options| {
+        rust::build(session, Release, options.build)
+    }),
+    ("build-plugins-debug", |session, options| {
+        cpp_plugins::build(session, Debug, options.build)
+    }),
+    ("build-plugins-release", |session, options| {
+        cpp_plugins::build(session, Release, options.build)
+    }),
+    ("build-plugins-rust-debug", |session, options| {
+        rust::build_plugins(session, Debug, options.build)
+    }),
+    ("build-plugins-rust-release", |session, options| {
+        rust::build_plugins(session, Release, options.build)
+    }),
+    ("build-test-plugin", |session, options| {
+        cpp_plugins::build_test_plugin(session, options.build)
+    }),
     ("build-rust-tests", nextest::build),
     // Tests
-    ("test-cpp-debug", |s, _| cpp::unit(s, Debug)),
-    ("test-cpp-release", |s, _| cpp::unit(s, Release)),
-    ("test-cpp-cli-debug", |s, _| cpp::cli(s, Debug)),
-    ("test-cpp-cli-release", |s, _| cpp::cli(s, Release)),
-    ("test-cpp-gui-debug", |s, o| cpp::gui(s, Debug, o.test)),
-    ("test-cpp-gui-release", |s, o| cpp::gui(s, Release, o.test)),
+    ("test-cpp-debug", |session, _| cpp::unit(session, Debug)),
+    ("test-cpp-release", |session, _| cpp::unit(session, Release)),
+    ("test-cpp-cli-debug", |session, _| cpp::cli(session, Debug)),
+    ("test-cpp-cli-release", |session, _| cpp::cli(session, Release)),
+    ("test-cpp-gui-debug", |session, options| {
+        cpp::gui(session, Debug, options.test)
+    }),
+    ("test-cpp-gui-release", |session, options| {
+        cpp::gui(session, Release, options.test)
+    }),
     ("test-rust", nextest::unit),
     ("test-rust-cli", nextest::cli),
     ("test-rust-gui", nextest::gui),
     ("test-rust-optimized", nextest::optimized),
     ("test-rust-doc", nextest::doc),
-    ("test-plugins-debug", |s, _| cpp_plugins::test(s, Debug)),
-    ("test-plugins-release", |s, _| cpp_plugins::test(s, Release)),
-    ("test-plugins-rust-debug", |s, _| rust::test_plugins(s, Debug)),
-    ("test-plugins-rust-release", |s, _| rust::test_plugins(s, Release)),
+    ("test-plugins-debug", |session, _| cpp_plugins::test(session, Debug)),
+    ("test-plugins-release", |session, _| cpp_plugins::test(session, Release)),
+    ("test-plugins-rust-debug", |session, _| {
+        rust::test_plugins(session, Debug)
+    }),
+    ("test-plugins-rust-release", |session, _| {
+        rust::test_plugins(session, Release)
+    }),
     // Validation of the plugin formats
-    ("validate-plugins-debug", |s, o| cpp_plugins::validate(s, Debug, o.test)),
-    ("validate-plugins-release", |s, o| {
-        cpp_plugins::validate(s, Release, o.test)
+    ("validate-plugins-debug", |session, options| {
+        cpp_plugins::validate(session, Debug, options.test)
     }),
-    ("validate-plugins-rust-debug", |s, o| {
-        rust::validate_plugins(s, Debug, o.test)
+    ("validate-plugins-release", |session, options| {
+        cpp_plugins::validate(session, Release, options.test)
     }),
-    ("validate-plugins-rust-release", |s, o| {
-        rust::validate_plugins(s, Release, o.test)
+    ("validate-plugins-rust-debug", |session, options| {
+        rust::validate_plugins(session, Debug, options.test)
+    }),
+    ("validate-plugins-rust-release", |session, options| {
+        rust::validate_plugins(session, Release, options.test)
     }),
     // Installers
     ("package-cpp", installer::cpp_application),
@@ -81,73 +125,93 @@ pub const TASKS: [(&str, Task); 80] = [
     ("deny-plugins-rust", audits::plugins),
     ("miri-plugins-rust", miri::plugins),
     ("rust-miri", miri::applications),
-    ("rust-rtsan", |s, _| rtsan::application(s, false)),
-    ("rust-rtsan-diagnostic", |s, _| rtsan::application(s, true)),
-    ("plugins-rust-rtsan-vst3", |s, _| {
-        rtsan::image_control(s, FormatSelection::Vst3)
+    ("rust-rtsan", |session, _| rtsan::application(session, false)),
+    ("rust-rtsan-diagnostic", |session, _| rtsan::application(session, true)),
+    ("plugins-rust-rtsan-vst3", |session, _| {
+        rtsan::image_control(session, FormatSelection::Vst3)
     }),
-    ("plugins-rust-rtsan-clap", |s, _| {
-        rtsan::image_control(s, FormatSelection::Clap)
+    ("plugins-rust-rtsan-clap", |session, _| {
+        rtsan::image_control(session, FormatSelection::Clap)
     }),
-    ("plugins-rust-rtsan-au", |s, _| {
-        rtsan::image_control(s, FormatSelection::Au)
+    ("plugins-rust-rtsan-au", |session, _| {
+        rtsan::image_control(session, FormatSelection::Au)
     }),
-    ("plugins-rust-rtsan-ms-control", |s, _| rtsan::ms_control(s)),
-    ("cpp-asan", |s, _| sanitize::application(s, Sanitizer::Address)),
-    ("cpp-clang-asan", |s, _| {
-        sanitize::application(s, Sanitizer::ClangAddress)
+    ("plugins-rust-rtsan-ms-control", |session, _| rtsan::ms_control(session)),
+    ("cpp-asan", |session, _| {
+        sanitize::application(session, Sanitizer::Address)
     }),
-    ("cpp-tsan", |s, _| sanitize::application(s, Sanitizer::Thread)),
-    ("cpp-rtsan", |s, _| sanitize::application(s, Sanitizer::Realtime)),
-    ("plugins-asan", |s, _| sanitize::plugins(s, Sanitizer::Address)),
-    ("plugins-tsan", |s, _| sanitize::plugins(s, Sanitizer::Thread)),
-    ("plugins-rtsan", |s, _| sanitize::plugins(s, Sanitizer::Realtime)),
+    ("cpp-clang-asan", |session, _| {
+        sanitize::application(session, Sanitizer::ClangAddress)
+    }),
+    ("cpp-tsan", |session, _| {
+        sanitize::application(session, Sanitizer::Thread)
+    }),
+    ("cpp-rtsan", |session, _| {
+        sanitize::application(session, Sanitizer::Realtime)
+    }),
+    ("plugins-asan", |session, _| {
+        sanitize::plugins(session, Sanitizer::Address)
+    }),
+    ("plugins-tsan", |session, _| {
+        sanitize::plugins(session, Sanitizer::Thread)
+    }),
+    ("plugins-rtsan", |session, _| {
+        sanitize::plugins(session, Sanitizer::Realtime)
+    }),
     // Fuzzing, coverage, and mutation testing
-    ("rust-fuzz-replay", |s, _| {
-        fuzz::run(s, &FuzzArguments::new(AuditScope::Rust).only_replaying())
+    ("rust-fuzz-replay", |session, _| {
+        fuzz::run(session, &FuzzArguments::new(AuditScope::Rust).only_replaying())
     }),
-    ("rust-fuzz-parsers", |s, _| fuzz_rust(s, TargetSelection::Parsers)),
-    ("rust-fuzz-decoder", |s, _| fuzz_rust(s, TargetSelection::Decoder)),
-    ("cpp-fuzz-replay", |s, _| {
-        fuzz::run(s, &FuzzArguments::new(AuditScope::Cpp).only_replaying())
+    ("rust-fuzz-parsers", |session, _| {
+        fuzz_rust(session, TargetSelection::Parsers)
     }),
-    ("cpp-fuzz", |s, _| {
-        fuzz::run(s, &FuzzArguments::new(AuditScope::Cpp).only_fuzzing())
+    ("rust-fuzz-decoder", |session, _| {
+        fuzz_rust(session, TargetSelection::Decoder)
     }),
-    ("plugins-fuzz", |s, _| {
-        fuzz::run(s, &FuzzArguments::new(AuditScope::PluginsCpp))
+    ("cpp-fuzz-replay", |session, _| {
+        fuzz::run(session, &FuzzArguments::new(AuditScope::Cpp).only_replaying())
     }),
-    ("rust-coverage", |s, _| {
-        coverage::run(s, &CoverageArguments::new(AuditScope::Rust))
+    ("cpp-fuzz", |session, _| {
+        fuzz::run(session, &FuzzArguments::new(AuditScope::Cpp).only_fuzzing())
     }),
-    ("cpp-coverage", |s, _| {
-        coverage::run(s, &CoverageArguments::new(AuditScope::Cpp))
+    ("plugins-fuzz", |session, _| {
+        fuzz::run(session, &FuzzArguments::new(AuditScope::PluginsCpp))
     }),
-    ("plugins-coverage", |s, _| {
-        coverage::run(s, &CoverageArguments::new(AuditScope::PluginsCpp))
+    ("rust-coverage", |session, _| {
+        coverage::run(session, &CoverageArguments::new(AuditScope::Rust))
     }),
-    ("rust-mutants", |s, _| mutants::task(s)),
+    ("cpp-coverage", |session, _| {
+        coverage::run(session, &CoverageArguments::new(AuditScope::Cpp))
+    }),
+    ("plugins-coverage", |session, _| {
+        coverage::run(session, &CoverageArguments::new(AuditScope::PluginsCpp))
+    }),
+    ("rust-mutants", |session, _| mutants::task(session)),
     // Parity of both applications
-    ("cross-plugins-parity", |s, _| cpp_plugins::parity(s)),
-    ("build-rust-cli-release", |s, _| parity::build_rust_cli(s, Release)),
-    ("cross-parity-fixtures", |s, _| {
-        compare(s, Input::Fixtures, Target::None)
+    ("cross-plugins-parity", |session, _| cpp_plugins::parity(session)),
+    ("build-rust-cli-release", |session, _| {
+        parity::build_rust_cli(session, Release)
     }),
-    ("cross-parity-corpus", |s, _| compare(s, Input::Corpus, Target::None)),
-    ("cross-parity-peak-0", |s, _| {
-        compare(s, Input::Corpus, Target::Peak(0.0))
+    ("cross-parity-fixtures", |session, _| {
+        compare(session, Input::Fixtures, Target::None)
     }),
-    ("cross-parity-peak-1", |s, _| {
-        compare(s, Input::Corpus, Target::Peak(-1.0))
+    ("cross-parity-corpus", |session, _| {
+        compare(session, Input::Corpus, Target::None)
     }),
-    ("cross-parity-lufs-14", |s, _| {
-        compare(s, Input::Corpus, Target::Lufs(-14.0))
+    ("cross-parity-peak-0", |session, _| {
+        compare(session, Input::Corpus, Target::Peak(0.0))
     }),
-    ("cross-parity-lufs-23", |s, _| {
-        compare(s, Input::Corpus, Target::Lufs(-23.0))
+    ("cross-parity-peak-1", |session, _| {
+        compare(session, Input::Corpus, Target::Peak(-1.0))
     }),
-    ("test-rust-no-default-features", |s, _| {
-        rust::test_plugins_without_features(s)
+    ("cross-parity-lufs-14", |session, _| {
+        compare(session, Input::Corpus, Target::Lufs(-14.0))
+    }),
+    ("cross-parity-lufs-23", |session, _| {
+        compare(session, Input::Corpus, Target::Lufs(-23.0))
+    }),
+    ("test-rust-no-default-features", |session, _| {
+        rust::test_plugins_without_features(session)
     }),
 ];
 

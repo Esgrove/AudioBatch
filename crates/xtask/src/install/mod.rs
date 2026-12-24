@@ -93,7 +93,9 @@ struct Selection {
 
 /// An installation of the selected projects.
 struct Installer<'a> {
+    /// Runs the commands of the installation.
     session: &'a Session<'a>,
+    /// Options of the command line.
     arguments: &'a InstallArguments,
     /// Developer ID of a notarized installation.
     identities: Option<Identities>,
@@ -655,7 +657,7 @@ mod test_installation {
                 rust,
                 cpp_plugins,
                 rust_plugins,
-            } = Selection::new(scope).unwrap();
+            } = Selection::new(scope).expect("the scope is valid");
             [cpp, rust, cpp_plugins, rust_plugins]
         };
         assert_eq!(projects(None), [true; 4]);
