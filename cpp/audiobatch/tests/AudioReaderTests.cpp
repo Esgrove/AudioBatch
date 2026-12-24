@@ -366,15 +366,21 @@ void AudioReaderTests::runMp3Tests()
     {
         auto bytes = fixtureBytes("sine_stereo_44100_320k.mp3");
         bytes.resize(bytes.size() / 2);
-        const auto reader = utils::createAudioReader(write("cut.mp3", bytes));
-        expect(reader != nullptr);
-        if (reader != nullptr) {
-            // A frame at 320 kbit/s takes 1044 or 1045 bytes, the first one holds the tag,
-            // and the leading 1105 samples are the encoder and decoder delay.
-            const auto frames = (static_cast<juce::int64>(bytes.size()) / 1045) - 1;
-            expectEquals(reader->lengthInSamples, (frames * 1152) - 1105);
-            expect(!readChannel(*reader).empty());
-            expectEquals(reader->damage.statedLengthInSamples, juce::int64 {FIXTURE_LENGTH});
+        // A frame at 320 kbit/s takes 1044 or 1045 bytes, the first one holds the tag,
+        // and the leading 1105 samples are the encoder and decoder delay.
+        const auto length = (((static_cast<juce::int64>(bytes.size()) / 1045) - 1) * 1152) - 1105;
+        // The audio does not always start right after the first tag, here because of a second one.
+        const Bytes emptyTag {'I', 'D', '3', 4, 0, 0, 0, 0, 0, 0};
+        auto taggedTwice = emptyTag;
+        taggedTwice.insert(taggedTwice.end(), bytes.begin(), bytes.end());
+        for (const auto& contents : {bytes, taggedTwice}) {
+            const auto reader = utils::createAudioReader(write("cut.mp3", contents));
+            expect(reader != nullptr);
+            if (reader != nullptr) {
+                expectEquals(reader->lengthInSamples, length);
+                expect(!readChannel(*reader).empty());
+                expectEquals(reader->damage.statedLengthInSamples, juce::int64 {FIXTURE_LENGTH});
+            }
         }
     }
 

@@ -1086,9 +1086,13 @@ class CliIntegration(unittest.TestCase):
         # A frame at 320 kbit/s takes up to 1045 bytes. The first one holds the tag instead of audio,
         # and the delay of the encoder and the decoder takes 1105 samples.
         frames = (len(cut) // 1045 - 1) * 1152 - 1105
-        self.check_damaged_source(
-            "cut.mp3", cut, frames, f"The audio ended at sample {frames} of the 44100 the file states"
-        )
+        notice = f"The audio ended at sample {frames} of the 44100 the file states"
+        self.check_damaged_source("cut.mp3", cut, frames, notice)
+        # The audio does not always start right after the first tag.
+        empty_tag = b"ID3\x04" + bytes(6)
+        assert cut.startswith(b"ID3")
+        self.check_damaged_source("cut_with_two_tags.mp3", empty_tag + cut, frames, notice)
+        self.check_damaged_source("cut_with_padding.mp3", empty_tag + bytes(300) + cut[20:], frames, notice)
 
     def test_truncated_aiff_is_refused_and_kept(self) -> None:
         """An AIFF that ends inside its audio must never be replaced with what a reader makes of it."""
