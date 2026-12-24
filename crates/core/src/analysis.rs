@@ -564,21 +564,27 @@ mod test_damaged_files {
     }
 
     #[test]
-    fn damaged_packets_end_the_measurement_early() {
+    fn damaged_packets_keep_the_length_of_a_flac_and_shorten_an_mp3() {
         let directory = TempDir::new().expect("temp dir");
-        for fixture in ["sine_stereo_44100_16.flac", "sine_stereo_44100_320k.mp3"] {
-            let record = analyze(&scrambled_fixture_copy(
-                &directory,
-                fixture,
-                &format!("scrambled_{fixture}"),
-            ));
-            assert!(record.is_ready(), "{fixture}: {}", record.error_message);
-            assert!(
-                record.length_in_samples > 0 && record.length_in_samples < 44_100,
-                "{fixture}: {}",
-                record.length_in_samples
-            );
-        }
+        let flac = analyze(&scrambled_fixture_copy(
+            &directory,
+            "sine_stereo_44100_16.flac",
+            "scrambled.flac",
+        ));
+        assert!(flac.is_ready(), "{}", flac.error_message);
+        assert_eq!(flac.length_in_samples, 44_100);
+
+        let mp3 = analyze(&scrambled_fixture_copy(
+            &directory,
+            "sine_stereo_44100_320k.mp3",
+            "scrambled.mp3",
+        ));
+        assert!(mp3.is_ready(), "{}", mp3.error_message);
+        assert!(
+            mp3.length_in_samples > 0 && mp3.length_in_samples < 44_100,
+            "{}",
+            mp3.length_in_samples
+        );
     }
 
     #[test]

@@ -15,6 +15,8 @@
 //! isolated failures are tolerated and replaced with silence,
 //! while several failures in a row stop decoding with an error,
 //! so no pass silently works on truncated audio.
+//! The FLAC reader skips damaged frames, so the decoder finds them from the frame numbers
+//! and replaces them with silence too.
 
 use std::fs::File;
 use std::io::ErrorKind;
@@ -32,6 +34,7 @@ use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, TrackType};
 use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions};
 use symphonia::core::meta::MetadataOptions;
+use symphonia::core::packet::Packet;
 use symphonia::core::units::{Duration, Time, TimeBase};
 use symphonia_common::apple::audio::alac::MagicCookie;
 
@@ -57,6 +60,9 @@ const TRUNCATION_TOLERANCE_DIVISOR: u64 = 10;
 /// Longest run of silence inserted for one failed packet, in seconds.
 /// Guards against a corrupt packet duration turning into a huge allocation.
 const MAXIMUM_FAILED_PACKET_SECONDS: u64 = 1;
+
+/// Most frames of silence in one chunk of a section that is missing from the stream.
+const MISSING_CHUNK_FRAMES: u64 = 65_536;
 
 /// Stream properties of an opened audio file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -122,6 +128,18 @@ pub struct AudioFileDecoder {
     /// True for an MP3 file without a LAME delay, whose stated length may be symphonia's guess from the file size.
     /// Packet trimming and the failure rules then ignore the stated length, which may cut real audio short.
     ignore_packet_trim: bool,
+    /// Timestamps of a stream whose damaged packets the container reader skips.
+    timeline: Option<PacketTimeline>,
+}
+
+/// Finds the packets that are missing from a stream by the timestamps of the remaining ones.
+#[derive(Debug, Default)]
+struct PacketTimeline {
+    /// Timestamp of the first packet, which is not zero in a file that was cut out of a longer one
+    /// without encoding it again.
+    start: Option<i64>,
+    /// The packet that follows the missing ones, held back until silence has filled their place.
+    held_packet: Option<Packet>,
 }
 
 /// A failure to open, decode, or seek an audio stream.
@@ -223,6 +241,13 @@ impl DecodeFailureTracker {
         true
     }
 
+    /// Records a section that is missing from the stream, starting at the given frame position.
+    /// The packet after it is intact, so it does not count towards the limit of consecutive failures.
+    pub(crate) fn record_missing_section(&mut self, position: u64) {
+        self.failed_packets += 1;
+        self.first_failure_position.get_or_insert(position);
+    }
+
     /// Records that the stream ended at the given frame position, well short of its stated length.
     pub(crate) const fn record_truncation(&mut self, position: u64) {
         self.truncated_at = Some(position);
@@ -256,7 +281,7 @@ impl DecodeFailureTracker {
     pub fn notice(&self) -> Option<String> {
         let failures = self.first_failure_position.map(|position| {
             format!(
-                "{} audio packet(s) failed to decode, first at sample {position}",
+                "{} audio section(s) failed to decode, first at sample {position}",
                 self.failed_packets
             )
         });
@@ -327,6 +352,7 @@ impl AudioFileDecoder {
         let bits_per_sample = source_bits_per_sample(&parameters);
         let mp3_without_delay = parameters.codec == CODEC_ID_MP3 && !has_recorded_delay;
         let container = format.format_info().short_name;
+        let timeline = (container == "flac").then(PacketTimeline::default);
         let mut leading_frames = 0;
         let mut frame_limit = None;
 
@@ -390,6 +416,7 @@ impl AudioFileDecoder {
             frame_limit,
             time_base,
             ignore_packet_trim,
+            timeline,
         };
         decoder.failures = DecodeFailureTracker::new(decoder.stated_frames());
         Ok(decoder)
@@ -457,7 +484,9 @@ impl AudioFileDecoder {
             self.failures = DecodeFailureTracker::new(self.info.expected_frames);
             return Ok(self.position);
         }
-        let stream_seconds = seconds.max(0.0) + self.leading_frames as f64 / f64::from(self.info.sample_rate);
+        let timeline_start = self.timeline_start();
+        let stream_start = self.leading_frames + self.frames_of(timeline_start);
+        let stream_seconds = seconds.max(0.0) + stream_start as f64 / f64::from(self.info.sample_rate);
         let time = Time::try_from_secs_f64(stream_seconds).ok_or(DecodeError::InvalidSeek(seconds))?;
         let seeked = self
             .format
@@ -473,7 +502,10 @@ impl AudioFileDecoder {
             decoder.reset();
         }
         self.failures = DecodeFailureTracker::new(self.stated_frames());
-        let stream_position = self.frames_of(seeked.actual_ts.get());
+        if let Some(timeline) = &mut self.timeline {
+            timeline.held_packet = None;
+        }
+        let stream_position = self.frames_of(seeked.actual_ts.get().saturating_sub(timeline_start));
         self.frames_to_skip = self.leading_frames.saturating_sub(stream_position);
         self.position = stream_position.saturating_sub(self.leading_frames);
         Ok(self.position)
@@ -485,7 +517,14 @@ impl AudioFileDecoder {
             if self.frame_limit.is_some_and(|limit| self.position >= limit) {
                 return Ok(None);
             }
-            let mut packet = match self.format.next_packet() {
+            if let Some(frames) = self.missing_frames() {
+                self.fill_silence(frames);
+                self.position += frames as u64;
+                return Ok(Some(&self.planar));
+            }
+            let held_packet = self.timeline.as_mut().and_then(|timeline| timeline.held_packet.take());
+            let next_packet = held_packet.map_or_else(|| self.format.next_packet(), |packet| Ok(Some(packet)));
+            let mut packet = match next_packet {
                 Ok(Some(packet)) => packet,
                 // A truncated final packet and a chained stream both end the track for this purpose.
                 Ok(None) | Err(SymphoniaError::ResetRequired) => {
@@ -504,13 +543,7 @@ impl AudioFileDecoder {
                     if self.stated_frames().is_some_and(|total| self.position >= total) {
                         return Ok(None);
                     }
-                    if !self.failures.record_failure(self.position, 0) {
-                        return Err(DecodeError::PacketLimit {
-                            position: self.position,
-                            total: self.failures.total_frames,
-                            source,
-                        });
-                    }
+                    self.record_failed_packet(0, source)?;
                     continue;
                 }
                 Err(source) => {
@@ -521,6 +554,13 @@ impl AudioFileDecoder {
                 }
             };
             if packet.track_id != self.track_id {
+                continue;
+            }
+            if self.follows_missing_section(&packet) {
+                if let Some(timeline) = &mut self.timeline {
+                    timeline.held_packet = Some(packet);
+                }
+                self.failures.record_missing_section(self.position);
                 continue;
             }
             if self.ignore_packet_trim {
@@ -549,27 +589,8 @@ impl AudioFileDecoder {
                 }
                 Err(source @ (SymphoniaError::DecodeError(_) | SymphoniaError::IoError(_))) => {
                     let packet_frames = self.frames_of(i64::try_from(packet.dur.get()).unwrap_or(i64::MAX));
-                    if !self.failures.record_failure(self.position, packet_frames) {
-                        return Err(DecodeError::PacketLimit {
-                            position: self.position,
-                            total: self.failures.total_frames,
-                            source,
-                        });
-                    }
-                    // Silence for a failed final packet stops at the stated length, so the file keeps its length.
-                    let remaining = self
-                        .stated_frames()
-                        .map_or(u64::MAX, |total| total.saturating_sub(self.position));
-                    let silent_frames = packet_frames
-                        .min(u64::from(self.info.sample_rate) * MAXIMUM_FAILED_PACKET_SECONDS)
-                        .min(remaining) as usize;
-                    if silent_frames == 0 {
-                        continue;
-                    }
-                    for channel in &mut self.planar {
-                        channel.clear();
-                        channel.resize(silent_frames, 0.0);
-                    }
+                    self.record_failed_packet(packet_frames, source)?;
+                    self.fill_silence(self.concealed_frames(packet_frames));
                     let frames = self.trim_chunk();
                     if frames == 0 {
                         continue;
@@ -584,6 +605,75 @@ impl AudioFileDecoder {
                     });
                 }
             }
+        }
+    }
+
+    /// Counts a failed packet of the given length, and fails the pass when too many followed each other.
+    fn record_failed_packet(&mut self, frames: u64, source: SymphoniaError) -> Result<(), DecodeError> {
+        if self.failures.record_failure(self.position, frames) {
+            Ok(())
+        } else {
+            Err(DecodeError::PacketLimit {
+                position: self.position,
+                total: self.failures.total_frames,
+                source,
+            })
+        }
+    }
+
+    /// Returns the length of the silence for a failed packet.
+    /// Silence for a failed final packet stops at the stated length, so the file keeps its length.
+    fn concealed_frames(&self, packet_frames: u64) -> usize {
+        let remaining = self
+            .stated_frames()
+            .map_or(u64::MAX, |total| total.saturating_sub(self.position));
+        packet_frames
+            .min(u64::from(self.info.sample_rate) * MAXIMUM_FAILED_PACKET_SECONDS)
+            .min(remaining) as usize
+    }
+
+    /// Returns the timestamp of the first packet, which is read for it when nothing has been decoded yet.
+    /// The packet is lost, so the caller must seek afterwards.
+    fn timeline_start(&mut self) -> i64 {
+        let Some(timeline) = &mut self.timeline else {
+            return 0;
+        };
+        if timeline.start.is_none()
+            && let Ok(Some(packet)) = self.format.next_packet()
+        {
+            timeline.start = Some(packet.pts.get());
+        }
+        timeline.start.unwrap_or_default()
+    }
+
+    /// Returns true when the packet starts after the current position, because the stream lost the packets before it.
+    /// The first packet sets the start of the timeline.
+    /// A section that would continue past the stated end of the stream is not missing audio, but a false timestamp.
+    fn follows_missing_section(&mut self, packet: &Packet) -> bool {
+        let Some(timeline) = &mut self.timeline else {
+            return false;
+        };
+        let start = *timeline.start.get_or_insert_with(|| packet.pts.get());
+        let position = self.frames_of(packet.pts.get().saturating_sub(start));
+        self.position < position && self.stated_frames().is_none_or(|total| position < total)
+    }
+
+    /// Returns the number of silent frames for the next chunk
+    /// while a packet waits for the missing section before it to be filled.
+    fn missing_frames(&self) -> Option<usize> {
+        let timeline = self.timeline.as_ref()?;
+        let packet = timeline.held_packet.as_ref()?;
+        let position = self.frames_of(packet.pts.get().saturating_sub(timeline.start?));
+        let missing = position.saturating_sub(self.position).min(MISSING_CHUNK_FRAMES);
+        usize::try_from(missing).ok().filter(|frames| *frames > 0)
+    }
+
+    /// Replaces the latest packet with the given number of silent frames.
+    fn fill_silence(&mut self, frames: usize) {
+        self.planar.resize_with(self.info.channels as usize, Vec::new);
+        for channel in &mut self.planar {
+            channel.clear();
+            channel.resize(frames, 0.0);
         }
     }
 
@@ -854,7 +944,7 @@ mod test_decode_failure_tracker {
         assert_eq!(
             tracker.notice().as_deref(),
             Some(
-                "1 audio packet(s) failed to decode, first at sample 100. \
+                "1 audio section(s) failed to decode, first at sample 100. \
                  The audio ended at sample 400 of the 1000 the file states"
             )
         );
@@ -1080,22 +1170,122 @@ mod test_audio_file_decoder {
     }
 
     #[test]
-    fn damaged_packets_end_the_stream_with_a_truncation_notice() {
+    fn damaged_packets_end_an_mp3_stream_with_a_truncation_notice() {
         let directory = tempfile::tempdir().expect("temp dir");
-        for fixture in ["sine_stereo_44100_16.flac", "sine_stereo_44100_320k.mp3"] {
-            let path = scrambled_fixture_copy(&directory, fixture, &format!("scrambled_{fixture}"));
-            let mut decoder = AudioFileDecoder::open(&path).expect(fixture);
-            while decoder.next_chunk().expect(fixture).is_some() {}
-            let position = decoder.position();
-            assert!(position > 0 && position < 44_100, "{fixture}: {position}");
-            assert_eq!(
-                decoder.failures().notice(),
-                Some(format!(
-                    "The audio ended at sample {position} of the 44100 the file states"
-                )),
-                "{fixture}"
-            );
+        let path = scrambled_fixture_copy(&directory, "sine_stereo_44100_320k.mp3", "scrambled.mp3");
+        let mut decoder = AudioFileDecoder::open(&path).expect("opens");
+        while decoder.next_chunk().expect("decodes").is_some() {}
+        let position = decoder.position();
+        assert!(position > 0 && position < 44_100, "{position}");
+        assert_eq!(
+            decoder.failures().notice(),
+            Some(format!(
+                "The audio ended at sample {position} of the 44100 the file states"
+            ))
+        );
+    }
+
+    #[test]
+    fn a_large_damaged_section_of_a_flac_keeps_the_length() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = scrambled_fixture_copy(&directory, FLAC_FIXTURE, "scrambled.flac");
+        let (samples, notice) = decode_all(&path);
+        assert_eq!(samples.len(), 44_100);
+        assert!(
+            notice
+                .as_deref()
+                .is_some_and(|notice| notice.starts_with("1 audio section(s) failed to decode, first at sample ")),
+            "{notice:?}"
+        );
+    }
+
+    /// FLAC file with 44100 frames, whose blocks hold `FLAC_FRAME_LENGTH` samples.
+    const FLAC_FIXTURE: &str = "sine_stereo_44100_16.flac";
+
+    /// Samples in each block of `FLAC_FIXTURE` except the last one.
+    const FLAC_FRAME_LENGTH: usize = 1024;
+
+    /// Returns the byte offset of a FLAC frame with a number below 128, which its header stores in one byte.
+    fn flac_frame_offset(bytes: &[u8], number: u8) -> usize {
+        let header = bytes
+            .windows(2)
+            .position(|window| window == [0xFF, 0xF8])
+            .expect("has a frame");
+        let start = &bytes[header..header + 3];
+        header
+            + bytes[header..]
+                .windows(5)
+                .position(|window| window[..3] == *start && window[4] == number)
+                .expect("has the frame")
+    }
+
+    /// Compares samples exactly, and reports only the first difference of the long arrays.
+    fn assert_samples_equal(samples: &[f32], expected: &[f32]) {
+        assert_eq!(samples.len(), expected.len());
+        let difference = samples
+            .iter()
+            .zip(expected)
+            .position(|(sample, expected)| sample.to_bits() != expected.to_bits());
+        assert_eq!(difference, None);
+    }
+
+    /// Decodes a whole file, and returns the samples of its first channel and the notice of the pass.
+    fn decode_all(path: &Path) -> (Vec<f32>, Option<String>) {
+        let mut decoder = AudioFileDecoder::open(path).expect("opens");
+        let mut samples = Vec::new();
+        while let Some(chunk) = decoder.next_chunk().expect("decodes") {
+            samples.extend_from_slice(&chunk[0]);
         }
+        (samples, decoder.failures().notice())
+    }
+
+    #[test]
+    fn a_damaged_flac_frame_becomes_silence_in_its_place() {
+        let intact = decode_all(&test_fixtures::fixture(FLAC_FIXTURE)).0;
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = test_fixtures::copy_fixture(&directory, FLAC_FIXTURE, None);
+        let mut bytes = std::fs::read(&path).expect("reads the copy");
+        let damaged_frame = flac_frame_offset(&bytes, 5);
+        bytes[damaged_frame + 100..damaged_frame + 200].fill(0);
+        std::fs::write(&path, bytes).expect("writes the damaged copy");
+
+        let (samples, notice) = decode_all(&path);
+
+        assert_eq!(samples.len(), 44_100);
+        let gap = 5 * FLAC_FRAME_LENGTH..6 * FLAC_FRAME_LENGTH;
+        assert_samples_equal(&samples[..gap.start], &intact[..gap.start]);
+        assert!(samples[gap.clone()].iter().all(|sample| *sample == 0.0));
+        assert_samples_equal(&samples[gap.end..], &intact[gap.end..]);
+        assert_eq!(
+            notice.as_deref(),
+            Some("1 audio section(s) failed to decode, first at sample 5120")
+        );
+    }
+
+    #[test]
+    fn a_flac_cut_out_of_a_longer_file_starts_at_its_first_frame() {
+        let intact = decode_all(&test_fixtures::fixture(FLAC_FIXTURE)).0;
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = test_fixtures::copy_fixture(&directory, FLAC_FIXTURE, None);
+        let mut bytes = std::fs::read(&path).expect("reads the copy");
+        bytes.drain(flac_frame_offset(&bytes, 0)..flac_frame_offset(&bytes, 10));
+        std::fs::write(&path, bytes).expect("writes the shortened copy");
+
+        let (samples, notice) = decode_all(&path);
+
+        assert_samples_equal(&samples, &intact[10 * FLAC_FRAME_LENGTH..]);
+        assert_eq!(
+            notice.as_deref(),
+            Some("The audio ended at sample 33860 of the 44100 the file states")
+        );
+        let mut decoder = AudioFileDecoder::open(&path).expect("opens");
+        let position = usize::try_from(decoder.seek(0.5).expect("seeks")).expect("fits");
+        assert!(
+            position <= 22_050 && 22_050 < position + FLAC_FRAME_LENGTH,
+            "{position}"
+        );
+        let chunk = decoder.next_chunk().expect("decodes").expect("has audio");
+        assert_samples_equal(&chunk[0], &samples[position..position + chunk[0].len()]);
     }
 
     #[test]

@@ -380,6 +380,8 @@ Its callbacks read a clone of the already open file handle, never a reopened pat
 All other streams and platforms use Symphonia.
 `DecodeFailureTracker` turns an isolated failed packet into silence and a notice,
 while three counted failures in a row fail the pass.
+FLAC packets are placed by the position in their frame headers, counted from the first frame of the file,
+so frames that are missing or damaged become silence and the audio after them keeps its place.
 Early EOF is different, the decoder can measure the available audio successfully
 and attach a truncation notice when it ends well short of the stated length.
 
