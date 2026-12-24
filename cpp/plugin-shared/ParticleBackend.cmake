@@ -71,10 +71,8 @@ if(APPLE)
     set(PLUGIN_PARTICLE_PICTURE_SOURCES "${PLUGIN_SHARED_DIR}/tests/MetalParticlePicture.mm"
         "${PLUGIN_SHARED_DIR}/tests/ParticlePictureSupport.h"
     )
-    set(PLUGIN_PARTICLE_TEST_SOURCES
-        ${PLUGIN_PARTICLE_PICTURE_SOURCES}
-        "${IMAGE_CONTROL_DIR}/tests/ParticlePictureTests.cpp"
-        "${IMAGE_CONTROL_DIR}/tests/ParticlePresenterTests.cpp"
+    set(PLUGIN_PARTICLE_TEST_SOURCES ${PLUGIN_PARTICLE_PICTURE_SOURCES}
+        "${IMAGE_CONTROL_DIR}/tests/ParticlePictureTests.cpp" "${IMAGE_CONTROL_DIR}/tests/ParticlePresenterTests.cpp"
     )
 elseif(WIN32)
     include("${PLUGIN_SHARED_DIR}/Direct3DShaders.cmake")
