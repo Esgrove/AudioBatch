@@ -32,7 +32,9 @@ struct LoadedFile {
 
 /// What the decode thread reports its progress and failures through.
 struct DecodeOutput<'thread> {
+    /// Carries load failures and other events to the player.
     events: &'thread Sender<PlayerEvent>,
+    /// State that the player and the audio callback read, such as the end of the frames of a generation.
     shared: &'thread SharedState,
     /// Sample rate of the output device in hertz.
     rate: u32,

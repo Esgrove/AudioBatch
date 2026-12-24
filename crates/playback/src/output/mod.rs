@@ -72,9 +72,13 @@ pub struct SharedState {
 
 /// Renders buffered frames into the device buffer inside the audio callback.
 pub struct OutputRenderer {
+    /// State shared with the player and the decode thread.
     shared: Arc<SharedState>,
+    /// Frames that the decode thread has prepared.
     consumer: Consumer<Frame>,
+    /// Channel count and sample rate of the device buffer.
     device: DeviceFormat,
+    /// Renders through the preview insert while there is one.
     insert: InsertRenderer,
     /// Where playback without an insert is.
     direct: DirectPlayback,
