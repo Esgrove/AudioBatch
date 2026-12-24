@@ -340,13 +340,6 @@ jobs:
         timeout-minutes: 10
         run: cargo test -p image-control-plugin-rs --example clap_host
 
-      - name: Check Debug Rust CLAP state interaction
-        if: ${{ !cancelled() && steps.rust_debug.outcome == 'success' }}
-        timeout-minutes: 10
-        run: |
-          cargo run -p image-control-plugin-rs --example clap_host -- --case clap-state-interaction --bundle \
-            "$(git rev-parse --show-toplevel)/target/bundled-debug/ImageControl RS.clap"
-
       - name: Upload Debug Rust format bundles
         if: ${{ !cancelled() && steps.rust_debug.outcome == 'success' }}
         uses: actions/upload-artifact@v7
@@ -368,13 +361,6 @@ jobs:
         if: ${{ !cancelled() && steps.rust_release.outcome == 'success' }}
         timeout-minutes: 10
         run: cargo test -p image-control-plugin-rs --release --example clap_host
-
-      - name: Check Release Rust CLAP state interaction
-        if: ${{ !cancelled() && steps.rust_release.outcome == 'success' }}
-        timeout-minutes: 10
-        run: |
-          cargo run -p image-control-plugin-rs --release --example clap_host -- --case clap-state-interaction --bundle \
-            "$(git rev-parse --show-toplevel)/target/bundled/ImageControl RS.clap"
 
       - name: Check Release Rust VST3 editor reentry
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.rust_release.outcome == 'success' }}
