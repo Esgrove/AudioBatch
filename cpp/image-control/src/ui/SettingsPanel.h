@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "plugin-shared/ui/BuildInfoButton.h"
 #include "plugin-shared/ui/ControlSlider.h"
 #include "plugin-shared/ui/RadioChoice.h"
 #include "plugin-shared/ui/SettingsControls.h"
@@ -76,7 +77,7 @@ private:
     /// Appearance section heading.
     juce::Label appearanceLabel;
     /// Footer with the plugin version, build date, and commit.
-    juce::Label buildInfoLabel;
+    plugin_shared::BuildInfoButton buildInfoButton;
     /// Colour choice caption.
     juce::Label colourLabel;
     /// Contrast slider caption.

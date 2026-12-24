@@ -260,6 +260,8 @@ set(PLUGIN_SHARED_SOURCES
     "${PLUGIN_SHARED_DIR}/state/ProcessingState.cpp"
     "${PLUGIN_SHARED_DIR}/state/ProcessingState.h"
     "${PLUGIN_SHARED_DIR}/state/SoundSchema.h"
+    "${PLUGIN_SHARED_DIR}/ui/BuildInfoButton.cpp"
+    "${PLUGIN_SHARED_DIR}/ui/BuildInfoButton.h"
     "${PLUGIN_SHARED_DIR}/ui/ContextMenu.cpp"
     "${PLUGIN_SHARED_DIR}/ui/ContextMenu.h"
     "${PLUGIN_SHARED_DIR}/ui/ContextMenuSections.cpp"

@@ -52,7 +52,8 @@ SettingsPanel::SettingsPanel(
 ) :
     state(editorState),
     processingSettings(parameters, history, crossoverChoices()),
-    interfaceSettings(editorState)
+    interfaceSettings(editorState),
+    buildInfoButton(JucePlugin_Name, build_info::VERSION, build_info::BUILD_DATE, build_info::COMMIT)
 {
     plugin_shared::identifySettingsControl(*this, "displaySettings", "Settings");
     setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
@@ -207,13 +208,10 @@ SettingsPanel::SettingsPanel(
     keyboardShortcutsButton.onClick = [this] { showKeyboardShortcuts(); };
     content.addAndMakeVisible(keyboardShortcutsButton);
 
-    plugin_shared::configureBuildInfoLabel(
-        buildInfoLabel, build_info::VERSION, build_info::BUILD_DATE, build_info::COMMIT
-    );
     content.addAndMakeVisible(processingSettings);
     content.addAndMakeVisible(interfaceSettings);
     setSlopeActive(false);
-    content.addAndMakeVisible(buildInfoLabel);
+    content.addAndMakeVisible(buildInfoButton);
 
     plugin_shared::identifySettingsControl(backButton, "keyboardShortcutsBack", "Back to Settings");
     backButton.onClick = [this] { showPreferences(); };
@@ -252,7 +250,7 @@ SettingsPanel::~SettingsPanel()
 /// so the preferred height always matches the real controls.
 int SettingsPanel::getNaturalHeight() const
 {
-    return buildInfoLabel.getBottom() + plugin_shared::SETTINGS_MARGIN;
+    return buildInfoButton.getBottom() + plugin_shared::SETTINGS_MARGIN;
 }
 
 /// Resets the display appearance settings. The bound controls follow the editor state.
@@ -435,6 +433,6 @@ void SettingsPanel::layoutPreferences(const int width)
     nextY += plugin_shared::SETTINGS_FOOTER_GAP;
     keyboardShortcutsButton.setBounds(takeRow(plugin_shared::SETTINGS_ROW_HEIGHT));
     nextY += plugin_shared::SETTINGS_FOOTER_GAP;
-    buildInfoLabel.setBounds(takeRow(plugin_shared::SETTINGS_BUILD_INFO_HEIGHT));
+    buildInfoButton.setBounds(takeRow(plugin_shared::SETTINGS_BUILD_INFO_HEIGHT));
 }
 }  // namespace esgrove::image_control

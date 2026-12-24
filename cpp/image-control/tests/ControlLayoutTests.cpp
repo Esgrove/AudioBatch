@@ -5,6 +5,7 @@
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
 #include "plugin-shared/tests/DesktopTestSupport.h"
+#include "plugin-shared/ui/BuildInfoButton.h"
 #include "plugin-shared/ui/ControlSlider.h"
 #include "plugin-shared/ui/PluginLookAndFeel.h"
 #include "plugin-shared/ui/RadioChoice.h"
@@ -491,7 +492,7 @@ TEST(SettingsPanel, ViewportBoundsNaturalContentWithoutEmbeddedHelp)
         auto* reset = settingsControl<juce::TextButton>(panel, "resetDisplayAppearance");
         ASSERT_NE(shortcuts, nullptr);
         ASSERT_NE(reset, nullptr);
-        auto* buildInfo = settingsControl<juce::Label>(panel, "buildInfo");
+        auto* buildInfo = settingsControl<plugin_shared::BuildInfoButton>(panel, "buildInfo");
         ASSERT_NE(buildInfo, nullptr);
         EXPECT_GE(shortcuts->getY() - reset->getBottom(), 8);
         EXPECT_GE(buildInfo->getY() - shortcuts->getBottom(), 8);
@@ -513,12 +514,13 @@ TEST(SettingsPanel, ViewportBoundsNaturalContentWithoutEmbeddedHelp)
     }
 }
 
-/// The footer names the configured version, build date, and commit on one line, without becoming a tab stop.
+/// The footer names the configured version, build date, and commit on one line,
+/// and a click or the keyboard copies the line with the name of the plugin.
 TEST(SettingsPanel, FooterShowsVersionBuildDateAndCommit)
 {
     ImageControlProcessor processor;
     const SettingsPanel panel(processor.getParameters(), processor.getHistory(), processor.getEditorState());
-    auto* buildInfo = settingsControl<juce::Label>(panel, "buildInfo");
+    auto* buildInfo = settingsControl<plugin_shared::BuildInfoButton>(panel, "buildInfo");
     ASSERT_NE(buildInfo, nullptr);
     const auto text = buildInfo->getText();
     EXPECT_TRUE(text.startsWith("Version " + juce::String(build_info::VERSION)));
@@ -526,9 +528,16 @@ TEST(SettingsPanel, FooterShowsVersionBuildDateAndCommit)
     EXPECT_FALSE(text.contains(":"));
     EXPECT_TRUE(text.endsWith(build_info::COMMIT));
     EXPECT_FALSE(juce::String(build_info::COMMIT).isEmpty());
-    EXPECT_FALSE(buildInfo->getWantsKeyboardFocus());
     const auto font = buildInfo->getFont();
     EXPECT_LE(juce::GlyphArrangement::getStringWidthInt(font, text), buildInfo->getWidth());
+    EXPECT_TRUE(buildInfo->getWantsKeyboardFocus());
+    EXPECT_TRUE(buildInfo->getTitle().startsWith("Copy"));
+    juce::String copied;
+    buildInfo->copyText = [&copied](const juce::String& line) { copied = line; };
+    buildInfo->triggerClick();
+    dispatchControlChanges();
+    EXPECT_EQ(copied, "ImageControl " + text);
+    EXPECT_EQ(buildInfo->getText(), "Copied");
 }
 
 /// Growing and shrinking the real viewport crosses the scroll threshold exactly at the measured natural height.

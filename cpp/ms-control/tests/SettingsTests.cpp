@@ -11,6 +11,7 @@
 #include "plugin-shared/state/ParameterHistory.h"
 #include "plugin-shared/tests/DesktopTestSupport.h"
 #include "plugin-shared/tests/ThemeTestSupport.h"
+#include "plugin-shared/ui/BuildInfoButton.h"
 #include "plugin-shared/ui/EditorScale.h"
 #include "plugin-shared/ui/RadioChoice.h"
 #include "plugin-shared/ui/SettingsChoices.h"
@@ -358,7 +359,7 @@ TEST(Settings, FooterShowsTheVersion)
 {
     MSControlProcessor processor;
     MSControlEditor editor(processor);
-    const auto* footer = settingsControl<juce::Label>(editor, "buildInfo");
+    const auto* footer = settingsControl<plugin_shared::BuildInfoButton>(editor, "buildInfo");
     ASSERT_NE(footer, nullptr);
     EXPECT_TRUE(footer->getText().startsWith("Version " + juce::String(build_info::VERSION) + " "))
         << footer->getText();

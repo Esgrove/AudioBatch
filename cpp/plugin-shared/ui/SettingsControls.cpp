@@ -37,8 +37,6 @@ constexpr int SLIDER_VALUE_WIDTH {76};
 constexpr int SLIDER_VALUE_HEIGHT {22};
 /// Step of the Persistence slider, which is the precision it is saved with, in seconds.
 constexpr double PERSISTENCE_STEP {0.01};
-/// Font height of the build information footer, in pixels.
-constexpr float BUILD_INFO_FONT_HEIGHT {12.0F};
 /// Room for the word between the two meter range choices, in pixels.
 constexpr int METER_RANGE_TO_WIDTH {28};
 /// Stroke width of the gear icon, in its own units.
@@ -100,25 +98,6 @@ double settingValueFromText(const juce::String& text, const juce::String& suffix
     return parseFiniteDouble(number, true).value_or(currentValue);
 }
 }  // namespace
-
-/// Sets up the footer of a settings panel with the version, build date, and commit in one compact line,
-/// such as "Version 1.0.2 · 2026-12-19 · 1a2b3c4d".
-void configureBuildInfoLabel(
-    juce::Label& label,
-    const juce::String& version,
-    const juce::String& buildDate,
-    const juce::String& commit
-)
-{
-    const juce::String separator {juce::CharPointer_UTF8(" \xc2\xb7 ")};
-    label.setText("Version " + version + separator + buildDate + separator + commit, juce::dontSendNotification);
-    label.setFont(textFont(BUILD_INFO_FONT_HEIGHT));
-    setThemedColour(label, juce::Label::textColourId, ColourRole::textSecondary);
-    label.setBorderSize({});
-    label.setJustificationType(juce::Justification::centredLeft);
-    identifySettingsControl(label, "buildInfo", "Version, build date, and commit");
-    label.setHasFocusOutline(false);
-}
 
 /// Sets up the slider of a Persistence setting, with the default in its middle.
 /// The caller binds its value, and clears its text conversion before the slider goes.

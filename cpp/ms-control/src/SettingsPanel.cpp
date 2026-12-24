@@ -61,7 +61,8 @@ SettingsPanel::SettingsPanel(
 ) :
     processingSettings(parameters, history, processingChoices()),
     scopeSettings(editorState),
-    interfaceSettings(editorState)
+    interfaceSettings(editorState),
+    buildInfoButton(JucePlugin_Name, build_info::VERSION, build_info::BUILD_DATE, build_info::COMMIT)
 {
     plugin_shared::identifySettingsControl(*this, "settings-panel", "Settings");
     setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
@@ -70,13 +71,10 @@ SettingsPanel::SettingsPanel(
     viewport.setScrollBarsShown(true, false);
     viewport.setScrollOnDragMode(juce::Viewport::ScrollOnDragMode::never);
     addAndMakeVisible(viewport);
-    plugin_shared::configureBuildInfoLabel(
-        buildInfoLabel, build_info::VERSION, build_info::BUILD_DATE, build_info::COMMIT
-    );
     content.addAndMakeVisible(processingSettings);
     content.addAndMakeVisible(scopeSettings);
     content.addAndMakeVisible(interfaceSettings);
-    content.addAndMakeVisible(buildInfoLabel);
+    content.addAndMakeVisible(buildInfoButton);
     juce::Desktop::getInstance().addFocusChangeListener(this);
     setSize(plugin_shared::SETTINGS_PANEL_WIDTH, getNaturalHeight());
 }
@@ -129,7 +127,7 @@ void SettingsPanel::resized()
     area.removeFromTop(plugin_shared::SETTINGS_SECTION_TOP_GAP);
     interfaceSettings.setBounds(area.removeFromTop(plugin_shared::INTERFACE_SETTINGS_HEIGHT));
     area.removeFromTop(plugin_shared::SETTINGS_FOOTER_GAP);
-    buildInfoLabel.setBounds(area.removeFromTop(plugin_shared::SETTINGS_BUILD_INFO_HEIGHT));
+    buildInfoButton.setBounds(area.removeFromTop(plugin_shared::SETTINGS_BUILD_INFO_HEIGHT));
 }
 
 /// Scrolls to the control that takes the keyboard focus.

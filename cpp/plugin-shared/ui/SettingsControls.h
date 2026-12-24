@@ -52,12 +52,6 @@ enum class SettingsLabelStyle : std::uint8_t {
     rowCaption,
 };
 
-void configureBuildInfoLabel(
-    juce::Label& label,
-    const juce::String& version,
-    const juce::String& buildDate,
-    const juce::String& commit
-);
 void configurePersistenceSlider(ControlSlider& slider);
 void configureSettingsButton(juce::DrawableButton& button);
 void configureSettingsChoice(juce::ComboBox& control, const SettingsChoice& choice, juce::ValueTree& editorState);

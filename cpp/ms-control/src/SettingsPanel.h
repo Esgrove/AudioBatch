@@ -5,6 +5,7 @@
 #pragma once
 
 #include "plugin-shared/state/ParameterHistory.h"
+#include "plugin-shared/ui/BuildInfoButton.h"
 #include "plugin-shared/ui/SettingsControls.h"
 #include "scope/ScopeSettingsSection.h"
 
@@ -63,6 +64,6 @@ private:
     /// Theme, editor scale, and meter range.
     plugin_shared::InterfaceSettings interfaceSettings;
     /// Version, build date, and commit at the bottom of the panel.
-    juce::Label buildInfoLabel;
+    plugin_shared::BuildInfoButton buildInfoButton;
 };
 }  // namespace esgrove::ms_control
