@@ -731,8 +731,8 @@ The resulting relative display is not an absolute output-level meter.
 
 The `showPositionProfile` editor setting, false by default,
 draws the profile over the left end of the plot, with the plot's vertical axis.
-The frequency axis starts at `AXIS_MIN_FREQUENCY`, 10 Hz, an octave below the lowest analyzed frequency.
-On the logarithmic axis the profile covers that octave, which holds no particles.
+The frequency axis runs from `AXIS_MIN_FREQUENCY`, 16 Hz, a little below the lowest analyzed 20 Hz, to 20 kHz.
+On the logarithmic axis the profile covers 16 to 24 Hz, so it overlaps the lowest content a little.
 The mel axis has hardly any room there, so the profile covers a fixed 56 pixels.
 The plot and its pointer geometry stay as they are.
 The frequency colours span the analyzed frequencies, whatever the axis shows below them.

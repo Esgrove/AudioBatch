@@ -201,7 +201,7 @@ so faint sub-bass or air remains distinguishable from silence.
 Pre shows the input and Post the processed output, including the difference signal when Delta is active.
 
 `Show position profile` in Settings, or `Position profile` in the spectrogram's menu,
-draws a curve over the left end of the plot, where the frequency axis runs from 10 Hz to the lowest analyzed 20 Hz.
+draws a curve over the left end of the plot, over 16 to 24 Hz of the frequency axis.
 It shows how the signal's energy spreads between left and right, at the same heights as the plot,
 as a curve in decibels below its peak over a 36 dB range.
 `Persistence` sets how long it averages.

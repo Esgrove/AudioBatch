@@ -16,7 +16,6 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
-#include <numbers>
 #include <optional>
 #include <vector>
 
@@ -555,12 +554,13 @@ TEST(SpectrogramView, PositionProfileLiesOverTheLeftEndOfThePlot)
             const auto area = view.getPositionProfileBounds();
             EXPECT_EQ(area.getTopLeft(), plot.getTopLeft());
             EXPECT_FLOAT_EQ(area.getHeight(), plot.getHeight());
-            // The logarithmic axis leaves it the octave below 20 Hz.
+            // The logarithmic axis gives it 16 to 24 Hz.
             const float expectedWidth
-                = mel ? 56.0F : plot.getWidth() * static_cast<float>(std::numbers::ln2 / std::log(2000.0));
+                = mel ? 56.0F : plot.getWidth() * static_cast<float>(std::log(1.5) / std::log(1250.0));
             EXPECT_NEAR(area.getWidth(), expectedWidth, 0.01F);
 
-            const juce::Point<float> inside {area.getCentreX(), plot.getCentreY()};
+            // The left quarter is clear of the lowest crossover on both axes.
+            const juce::Point<float> inside {area.getX() + area.getWidth() * 0.25F, plot.getCentreY()};
             view.mouseMove(mouseEvent(view, inside, inside, {}));
             EXPECT_EQ(view.getHoveredBand(), std::optional<std::size_t> {0});
             EXPECT_EQ(view.targetAt(inside).band, std::optional<std::size_t> {0});

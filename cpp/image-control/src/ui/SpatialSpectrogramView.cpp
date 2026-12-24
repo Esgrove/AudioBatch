@@ -43,6 +43,9 @@ constexpr float MAXIMIZED_PLOT_INSET {2.0F};
 constexpr float POSITION_AXIS_LABEL_WIDTH {20.0F};
 /// Width of the position profile on the mel axis, in pixels.
 constexpr float MEL_POSITION_PROFILE_WIDTH {56.0F};
+/// Highest frequency that the position profile covers on the logarithmic axis, in Hz.
+/// The profile starts at the left end of the axis, and overlaps the lowest analyzed content a little.
+constexpr double POSITION_PROFILE_MAX_FREQUENCY {24.0};
 /// Opacity of the fill under the position profile's curve.
 constexpr float POSITION_PROFILE_FILL_ALPHA {0.3F};
 /// Opacity of the position profile's curve.
@@ -304,7 +307,7 @@ juce::Rectangle<float> SpatialSpectrogramView::getPlotBounds() const
 }
 
 /// Returns the area of the position profile over the left end of the plot, or nothing while the profile is off.
-/// On the logarithmic axis it covers the frequencies below the analyzed ones, which hold no particles.
+/// On the logarithmic axis it covers the lowest frequencies, up to POSITION_PROFILE_MAX_FREQUENCY.
 /// The mel axis has hardly any room there, so it covers a fixed width.
 juce::Rectangle<float> SpatialSpectrogramView::getPositionProfileBounds() const
 {
@@ -314,7 +317,7 @@ juce::Rectangle<float> SpatialSpectrogramView::getPositionProfileBounds() const
     auto plot = getPlotBounds();
     switch (scale) {
         case FrequencyScale::logarithmic:
-            return plot.removeFromLeft(frequencyToX(static_cast<double>(MIN_FREQUENCY)) - plot.getX());
+            return plot.removeFromLeft(frequencyToX(POSITION_PROFILE_MAX_FREQUENCY) - plot.getX());
         case FrequencyScale::mel:
             return plot.removeFromLeft(MEL_POSITION_PROFILE_WIDTH);
     }
@@ -939,6 +942,14 @@ juce::Rectangle<float> SpatialSpectrogramView::positionAxisLabelBounds(const dou
     };
 }
 
+/// Returns the frequencies with a grid line.
+/// The last label stands at the end of the axis, where the edge of the plot is the line.
+std::span<const double> SpatialSpectrogramView::gridLineFrequencies() const
+{
+    const auto frequencies = gridFrequencies();
+    return frequencies.first(frequencies.size() - 1);
+}
+
 /// Paints standard gutter labels or subtle background-backed axis overlays inside the maximized plot.
 /// These are paint-only labels, so the full plot remains available for hover, wheel, and drag input.
 void SpatialSpectrogramView::paintAxisLabels(juce::Graphics& graphics) const
@@ -1027,7 +1038,7 @@ void SpatialSpectrogramView::paintGrid(juce::Graphics& graphics) const
     const auto plot = getPlotBounds();
     const auto lineColour = juce::Colour(plugin_shared::PLOT_PALETTE.text);
     graphics.setColour(lineColour.withAlpha(GRID_ALPHA));
-    for (const double frequency : gridFrequencies()) {
+    for (const double frequency : gridLineFrequencies()) {
         graphics.drawVerticalLine(juce::roundToInt(frequencyToX(frequency)), plot.getY(), plot.getBottom());
     }
     for (std::size_t index = 0; index < GRID_POSITIONS.size(); ++index) {

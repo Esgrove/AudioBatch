@@ -35,8 +35,9 @@ constexpr float MIN_REFERENCE_DB {-80.0F};
 constexpr float MIN_DISPLAY_LEVEL {1.0e-9F};
 
 /// Lowest frequency of the horizontal axis, in Hz.
-/// It lies below the lowest analyzed frequency, which leaves room for the position profile at the left of the plot.
-constexpr double AXIS_MIN_FREQUENCY {10.0};
+/// It lies a little below the lowest analyzed frequency,
+/// which leaves room for the position profile at the left of the plot.
+constexpr double AXIS_MIN_FREQUENCY {16.0};
 
 /// How the particles are coloured.
 /// Frequency colours run from red in the bass through yellow, green, cyan, and blue to violet in the highs,

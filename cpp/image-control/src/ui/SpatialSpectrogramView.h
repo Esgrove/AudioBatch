@@ -176,6 +176,7 @@ private:
     [[nodiscard]] juce::Point<float> positionCurvePoint(float difference, bool leftChannel) const;
     [[nodiscard]] std::array<bool, BAND_COUNT> mutedBands() const;
     [[nodiscard]] std::span<const double> gridFrequencies() const;
+    [[nodiscard]] std::span<const double> gridLineFrequencies() const;
 
     [[nodiscard]] std::optional<std::size_t> bandAt(float x) const;
     [[nodiscard]] std::optional<std::size_t> crossoverNear(float x) const;

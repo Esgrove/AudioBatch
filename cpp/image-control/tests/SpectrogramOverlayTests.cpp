@@ -73,6 +73,12 @@ struct SpectrogramViewTestAccess {
         return view.gridFrequencies();
     }
 
+    /// Reads the frequencies that the production grid draws a line at.
+    [[nodiscard]] std::span<const double> gridLineFrequencies() const
+    {
+        return view.gridLineFrequencies();
+    }
+
     /// Reads the production frequency-axis overlay geometry without rendering pixels.
     [[nodiscard]] juce::Rectangle<float> frequencyAxisLabel(const double frequency) const
     {
@@ -283,6 +289,8 @@ TEST(SpectrogramLayout, FrequencyGridUsesScaleSpecificTicksWithSixteenKilohertzI
             const auto& expected = scale == FrequencyScale::mel ? mel : logarithmic;
             EXPECT_EQ(std::vector<double>(frequencies.begin(), frequencies.end()), expected);
             EXPECT_TRUE(std::ranges::is_sorted(frequencies));
+            // The edge of the plot marks the end of the axis, so its label has no line.
+            EXPECT_TRUE(std::ranges::equal(access.gridLineFrequencies(), frequencies.first(frequencies.size() - 1)));
             EXPECT_EQ(std::ranges::count(frequencies, 16'000.0), 1);
             EXPECT_EQ(std::ranges::count(frequencies, 30.0), scale == FrequencyScale::mel ? 0 : 1);
             const auto highTicks

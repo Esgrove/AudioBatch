@@ -711,14 +711,14 @@ TEST(Analyzer, ResolvesNeighbouringBassTones)
 TEST(Analyzer, AxisMappingsRoundTrip)
 {
     for (const auto scale : {FrequencyScale::logarithmic, FrequencyScale::mel}) {
-        EXPECT_NEAR(frequencyToShare(10.0, scale), 0.0, 1.0e-9);
+        EXPECT_NEAR(frequencyToShare(16.0, scale), 0.0, 1.0e-9);
         EXPECT_NEAR(frequencyToShare(static_cast<double>(MAX_FREQUENCY), scale), 1.0, 1.0e-9);
         EXPECT_NEAR(shareToFrequency(frequencyToShare(1234.0, scale), scale), 1234.0, 1.0e-6);
     }
-    // One of the eleven octaves from 10 Hz to 20 kHz lies below the analyzed frequencies.
+    // The axis starts at 16 Hz, a little below the lowest analyzed 20 Hz.
     EXPECT_NEAR(
         frequencyToShare(static_cast<double>(MIN_FREQUENCY), FrequencyScale::logarithmic),
-        std::log(2.0) / std::log(2000.0),
+        std::log(1.25) / std::log(1250.0),
         1.0e-9
     );
     EXPECT_LT(frequencyToShare(static_cast<double>(MIN_FREQUENCY), FrequencyScale::mel), 0.01);
