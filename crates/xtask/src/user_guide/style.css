@@ -178,7 +178,9 @@ figcaption {
   padding: 0.3rem 0;
 }
 
+/* Brackets and roots grow with their content only in a font with a math table. */
 math {
+  font-family: "Cambria Math", "STIX Two Math", math;
   font-size: 1.1em;
 }
 

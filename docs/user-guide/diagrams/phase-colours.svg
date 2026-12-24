@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 112" role="img" aria-label="The phase colours from red for out of phase to blue for in phase" font-family="system-ui, sans-serif">
+<defs><linearGradient id="phase-colours-gradient">
+<stop offset="0.0000" stop-color="#ff4b59"/>
+<stop offset="0.0208" stop-color="#fd4f61"/>
+<stop offset="0.0417" stop-color="#fb5368"/>
+<stop offset="0.0625" stop-color="#f9566e"/>
+<stop offset="0.0833" stop-color="#f65a74"/>
+<stop offset="0.1042" stop-color="#f45d7a"/>
+<stop offset="0.1250" stop-color="#f2607f"/>
+<stop offset="0.1458" stop-color="#f06384"/>
+<stop offset="0.1667" stop-color="#ed6689"/>
+<stop offset="0.1875" stop-color="#eb698e"/>
+<stop offset="0.2083" stop-color="#e96c92"/>
+<stop offset="0.2292" stop-color="#e66e96"/>
+<stop offset="0.2500" stop-color="#e4719a"/>
+<stop offset="0.2708" stop-color="#e1739e"/>
+<stop offset="0.2917" stop-color="#df76a2"/>
+<stop offset="0.3125" stop-color="#dc78a6"/>
+<stop offset="0.3333" stop-color="#da7baa"/>
+<stop offset="0.3542" stop-color="#d77dad"/>
+<stop offset="0.3750" stop-color="#d57fb1"/>
+<stop offset="0.3958" stop-color="#d281b4"/>
+<stop offset="0.4167" stop-color="#cf83b7"/>
+<stop offset="0.4375" stop-color="#cc85ba"/>
+<stop offset="0.4583" stop-color="#ca87be"/>
+<stop offset="0.4792" stop-color="#c789c1"/>
+<stop offset="0.5000" stop-color="#c48bc4"/>
+<stop offset="0.5208" stop-color="#c18dc7"/>
+<stop offset="0.5417" stop-color="#be8fca"/>
+<stop offset="0.5625" stop-color="#ba91cc"/>
+<stop offset="0.5833" stop-color="#b793cf"/>
+<stop offset="0.6042" stop-color="#b495d2"/>
+<stop offset="0.6250" stop-color="#b197d5"/>
+<stop offset="0.6458" stop-color="#ad98d7"/>
+<stop offset="0.6667" stop-color="#aa9ada"/>
+<stop offset="0.6875" stop-color="#a69cdc"/>
+<stop offset="0.7083" stop-color="#a29ddf"/>
+<stop offset="0.7292" stop-color="#9e9fe1"/>
+<stop offset="0.7500" stop-color="#9aa1e4"/>
+<stop offset="0.7708" stop-color="#96a2e6"/>
+<stop offset="0.7917" stop-color="#92a4e9"/>
+<stop offset="0.8125" stop-color="#8ea5eb"/>
+<stop offset="0.8333" stop-color="#89a7ed"/>
+<stop offset="0.8542" stop-color="#84a9f0"/>
+<stop offset="0.8750" stop-color="#7faaf2"/>
+<stop offset="0.8958" stop-color="#7aacf4"/>
+<stop offset="0.9167" stop-color="#74adf6"/>
+<stop offset="0.9375" stop-color="#6eaff9"/>
+<stop offset="0.9583" stop-color="#68b0fb"/>
+<stop offset="0.9792" stop-color="#61b1fd"/>
+<stop offset="1.0000" stop-color="#59b3ff"/>
+</linearGradient></defs>
+<rect x="60" y="20" width="680" height="34" rx="5" fill="url(#phase-colours-gradient)"/>
+<path d="M60 54L60 61" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.6"/>
+<text x="60" y="77" fill="currentColor" fill-opacity="1" font-size="13" text-anchor="middle">−1</text>
+<path d="M230 54L230 61" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.6"/>
+<text x="230" y="77" fill="currentColor" fill-opacity="1" font-size="13" text-anchor="middle">−0.5</text>
+<path d="M400 54L400 61" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.6"/>
+<text x="400" y="77" fill="currentColor" fill-opacity="1" font-size="13" text-anchor="middle">0</text>
+<path d="M570 54L570 61" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.6"/>
+<text x="570" y="77" fill="currentColor" fill-opacity="1" font-size="13" text-anchor="middle">+0.5</text>
+<path d="M740 54L740 61" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.6"/>
+<text x="740" y="77" fill="currentColor" fill-opacity="1" font-size="13" text-anchor="middle">+1</text>
+<text x="60" y="100" fill="currentColor" fill-opacity="0.85" font-size="13" text-anchor="start">Out of phase, cancels in mono</text>
+<text x="400" y="100" fill="currentColor" fill-opacity="0.85" font-size="13" text-anchor="middle">Unrelated</text>
+<text x="740" y="100" fill="currentColor" fill-opacity="0.85" font-size="13" text-anchor="end">In phase</text>
+</svg>

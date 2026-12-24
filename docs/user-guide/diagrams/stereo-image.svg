@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 320" role="img" aria-label="The stereo image with Mid upward and Side sideways" font-family="system-ui, sans-serif">
+<circle cx="180" cy="170" r="125" fill="none" stroke="currentColor" stroke-opacity="0.3"/>
+<path d="M180 295L180 43" fill="none" stroke="#3b8fd9" stroke-width="2" stroke-opacity="0.8"/><path d="M180 37L176.3 45.2L183.7 45.2Z" fill="#3b8fd9" fill-opacity="0.8"/>
+<path d="M55 170L307 170" fill="none" stroke="#35a86b" stroke-width="2" stroke-opacity="0.8"/><path d="M313 170L304.8 166.3L304.8 173.7Z" fill="#35a86b" fill-opacity="0.8"/>
+<path d="M268.4 258.4L91.6 81.6" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.6" stroke-dasharray="5 4"/>
+<path d="M91.6 258.4L268.4 81.6" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.6" stroke-dasharray="5 4"/>
+<text x="180" y="29" fill="#3b8fd9" fill-opacity="1" font-size="14" text-anchor="middle" font-weight="600">Mid</text>
+<text x="319" y="175" fill="#35a86b" fill-opacity="1" font-size="14" text-anchor="start" font-weight="600">Side</text>
+<text x="83.6" y="75.6" fill="currentColor" fill-opacity="1" font-size="14" text-anchor="end">Left only</text>
+<text x="276.4" y="75.6" fill="currentColor" fill-opacity="1" font-size="14" text-anchor="start">Right only</text>
+<circle cx="163.1" cy="165.5" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="223.3" cy="187.1" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="137.3" cy="169.9" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="163.8" cy="173.9" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="138.2" cy="176.3" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="186.1" cy="211" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="188.2" cy="183.3" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="141.2" cy="228.6" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="130.2" cy="198.6" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="171.4" cy="147.1" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="162.9" cy="152.5" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="189.9" cy="167.1" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="218.5" cy="122.4" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="179.9" cy="146.8" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="200.2" cy="114.9" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="171.1" cy="175.5" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="141.4" cy="195.6" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="184.6" cy="196.2" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="204.9" cy="144.5" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="159.3" cy="164.7" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="199.4" cy="192.1" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="161.5" cy="154.2" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="159.3" cy="154.8" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="173.8" cy="166.6" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="233.5" cy="156.8" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="172.5" cy="181.9" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="155.2" cy="160.4" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="180.3" cy="190.1" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="145.8" cy="205.7" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="170.8" cy="174.4" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="202" cy="187.2" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="207.5" cy="174.5" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="179.5" cy="178.2" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="154.1" cy="201.6" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="159.8" cy="137.2" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="233.5" cy="166.5" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="149.3" cy="218.2" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="171.4" cy="197.6" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="158.4" cy="163.5" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="136.1" cy="120.4" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="154.6" cy="168" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="200.7" cy="233.1" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="153.2" cy="196.2" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="164.3" cy="166" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="141.5" cy="131.5" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="159.8" cy="139" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="179.9" cy="151.7" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="212.5" cy="174" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="184.3" cy="199.6" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="193.5" cy="169" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="177.6" cy="166.9" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="208" cy="190.4" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="189.5" cy="190.8" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="165.8" cy="183.3" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="143.3" cy="205" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="182.3" cy="174.8" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="195.6" cy="169.7" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="173.4" cy="200.9" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="183" cy="146.2" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="191.4" cy="125.7" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="223" cy="165.6" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="181.2" cy="228.7" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="235.9" cy="173" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="196.2" cy="198.3" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="223.7" cy="166.6" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="183.5" cy="201.8" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="187" cy="189.6" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="195.9" cy="140.5" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="157.7" cy="101.3" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="173.2" cy="204.8" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="151.2" cy="202.1" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="206" cy="168.6" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="179.8" cy="172.2" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="157.6" cy="162.7" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="178.8" cy="185.9" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="200.6" cy="150.7" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="201.5" cy="149.8" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="175.6" cy="179.6" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="179.4" cy="166.7" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="187" cy="155.6" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="163" cy="164.7" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="205" cy="167.4" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="229.5" cy="175.6" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="102.7" cy="158.6" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="223.3" cy="170.2" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="168.6" cy="147.3" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="214.4" cy="196.1" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="197.5" cy="181.1" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="217.5" cy="191.4" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="148" cy="190" r="1.8" fill="#e0803a" fill-opacity="0.8"/>
+<circle cx="400" cy="95" r="6" fill="#3b8fd9"/>
+<text x="416" y="100" fill="currentColor" fill-opacity="1" font-size="14" text-anchor="start">Vertical: both channels are equal, as in mono</text>
+<circle cx="400" cy="137" r="6" fill="currentColor"/>
+<text x="416" y="142" fill="currentColor" fill-opacity="1" font-size="14" text-anchor="start">Diagonal: only one channel plays</text>
+<circle cx="400" cy="179" r="6" fill="#35a86b"/>
+<text x="416" y="184" fill="currentColor" fill-opacity="1" font-size="14" text-anchor="start">Horizontal: the channels are opposite</text>
+<circle cx="400" cy="221" r="6" fill="#e0803a"/>
+<text x="416" y="226" fill="currentColor" fill-opacity="1" font-size="14" text-anchor="start">Round cloud: the channels are unrelated, a wide sound</text>
+</svg>

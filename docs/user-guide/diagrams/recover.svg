@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 285" role="img" aria-label="The amount of Side that stays in Side and that Recover adds to Mid, by Width" font-family="system-ui, sans-serif">
+<path d="M70 40L70 230" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.15"/>
+<text x="70" y="250" fill="currentColor" fill-opacity="1" font-size="12" text-anchor="middle">0</text>
+<path d="M70 230L750 230" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.15"/>
+<text x="60" y="234" fill="currentColor" fill-opacity="1" font-size="12" text-anchor="end">0</text>
+<path d="M240 40L240 230" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.15"/>
+<text x="240" y="250" fill="currentColor" fill-opacity="1" font-size="12" text-anchor="middle">0.5</text>
+<path d="M70 182.5L750 182.5" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.15"/>
+<text x="60" y="186.5" fill="currentColor" fill-opacity="1" font-size="12" text-anchor="end">0.5</text>
+<path d="M410 40L410 230" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.15"/>
+<text x="410" y="250" fill="currentColor" fill-opacity="1" font-size="12" text-anchor="middle">1</text>
+<path d="M70 135L750 135" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.15"/>
+<text x="60" y="139" fill="currentColor" fill-opacity="1" font-size="12" text-anchor="end">1</text>
+<path d="M580 40L580 230" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.15"/>
+<text x="580" y="250" fill="currentColor" fill-opacity="1" font-size="12" text-anchor="middle">1.5</text>
+<path d="M70 87.5L750 87.5" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.15"/>
+<text x="60" y="91.5" fill="currentColor" fill-opacity="1" font-size="12" text-anchor="end">1.5</text>
+<path d="M750 40L750 230" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.15"/>
+<text x="750" y="250" fill="currentColor" fill-opacity="1" font-size="12" text-anchor="middle">2</text>
+<path d="M70 40L750 40" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.15"/>
+<text x="60" y="44" fill="currentColor" fill-opacity="1" font-size="12" text-anchor="end">2</text>
+<path d="M70 230L750 40" fill="none" stroke="#35a86b" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="610" y="62" fill="#35a86b" fill-opacity="1" font-size="14" text-anchor="end" font-weight="600">Side that stays</text>
+<path d="M70 40L410 230" fill="none" stroke="#e0803a" stroke-width="1.8" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<text x="88.2" y="34" fill="#e0803a" fill-opacity="1" font-size="13" text-anchor="start">Recover 200%</text>
+<path d="M70 135L410 230" fill="none" stroke="#e0803a" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="88.2" y="129" fill="#e0803a" fill-opacity="1" font-size="13" text-anchor="start">Recover 100%</text>
+<path d="M70 182.5L410 230" fill="none" stroke="#e0803a" stroke-width="1.8" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<text x="88.2" y="176.5" fill="#e0803a" fill-opacity="1" font-size="13" text-anchor="start">Recover 50%</text>
+<text x="410" y="272" fill="currentColor" fill-opacity="1" font-size="13" text-anchor="middle">Width</text>
+</svg>

@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 112" role="img" aria-label="The frequency colours from red bass to violet highs" font-family="system-ui, sans-serif">
+<defs><linearGradient id="frequency-colours-gradient">
+<stop offset="0.0000" stop-color="#ff0f0a"/>
+<stop offset="0.0208" stop-color="#ff110a"/>
+<stop offset="0.0417" stop-color="#ff130a"/>
+<stop offset="0.0625" stop-color="#ff150a"/>
+<stop offset="0.0833" stop-color="#ff160a"/>
+<stop offset="0.1042" stop-color="#ff180a"/>
+<stop offset="0.1250" stop-color="#ff190a"/>
+<stop offset="0.1458" stop-color="#ff500b"/>
+<stop offset="0.1667" stop-color="#ff780c"/>
+<stop offset="0.1875" stop-color="#ff950d"/>
+<stop offset="0.2083" stop-color="#ffab0f"/>
+<stop offset="0.2292" stop-color="#ffbd12"/>
+<stop offset="0.2500" stop-color="#ffce15"/>
+<stop offset="0.2708" stop-color="#ffdd17"/>
+<stop offset="0.2917" stop-color="#ffeb19"/>
+<stop offset="0.3125" stop-color="#fcee1a"/>
+<stop offset="0.3333" stop-color="#f9f11a"/>
+<stop offset="0.3542" stop-color="#f6f41a"/>
+<stop offset="0.3750" stop-color="#f3f71a"/>
+<stop offset="0.3958" stop-color="#f0fa1a"/>
+<stop offset="0.4167" stop-color="#edfd1a"/>
+<stop offset="0.4375" stop-color="#e8ff1a"/>
+<stop offset="0.4583" stop-color="#d7ff1c"/>
+<stop offset="0.4792" stop-color="#c4ff1e"/>
+<stop offset="0.5000" stop-color="#afff20"/>
+<stop offset="0.5208" stop-color="#96ff22"/>
+<stop offset="0.5417" stop-color="#76ff24"/>
+<stop offset="0.5625" stop-color="#43ff26"/>
+<stop offset="0.5833" stop-color="#31ff4d"/>
+<stop offset="0.6042" stop-color="#2dff69"/>
+<stop offset="0.6250" stop-color="#2aff7e"/>
+<stop offset="0.6458" stop-color="#26ff8f"/>
+<stop offset="0.6667" stop-color="#22ff9e"/>
+<stop offset="0.6875" stop-color="#1dffac"/>
+<stop offset="0.7083" stop-color="#1afcbf"/>
+<stop offset="0.7292" stop-color="#1af4d9"/>
+<stop offset="0.7500" stop-color="#1aecef"/>
+<stop offset="0.7708" stop-color="#1be2ff"/>
+<stop offset="0.7917" stop-color="#22d1ff"/>
+<stop offset="0.8125" stop-color="#27bdff"/>
+<stop offset="0.8333" stop-color="#2ca6ff"/>
+<stop offset="0.8542" stop-color="#3089ff"/>
+<stop offset="0.8750" stop-color="#486fff"/>
+<stop offset="0.8958" stop-color="#6c65ff"/>
+<stop offset="0.9167" stop-color="#855aff"/>
+<stop offset="0.9375" stop-color="#994dff"/>
+<stop offset="0.9583" stop-color="#bd4cff"/>
+<stop offset="0.9792" stop-color="#da4cff"/>
+<stop offset="1.0000" stop-color="#f24cff"/>
+</linearGradient></defs>
+<rect x="60" y="20" width="680" height="34" rx="5" fill="url(#frequency-colours-gradient)"/>
+<path d="M60 54L60 61" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.6"/>
+<text x="60" y="77" fill="currentColor" fill-opacity="1" font-size="13" text-anchor="middle">20 Hz</text>
+<path d="M150.2 54L150.2 61" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.6"/>
+<text x="150.2" y="77" fill="currentColor" fill-opacity="1" font-size="13" text-anchor="middle">50</text>
+<path d="M218.4 54L218.4 61" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.6"/>
+<text x="218.4" y="77" fill="currentColor" fill-opacity="1" font-size="13" text-anchor="middle">100</text>
+<path d="M286.7 54L286.7 61" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.6"/>
+<text x="286.7" y="77" fill="currentColor" fill-opacity="1" font-size="13" text-anchor="middle">200</text>
+<path d="M376.9 54L376.9 61" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.6"/>
+<text x="376.9" y="77" fill="currentColor" fill-opacity="1" font-size="13" text-anchor="middle">500</text>
+<path d="M445.1 54L445.1 61" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.6"/>
+<text x="445.1" y="77" fill="currentColor" fill-opacity="1" font-size="13" text-anchor="middle">1 kHz</text>
+<path d="M513.3 54L513.3 61" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.6"/>
+<text x="513.3" y="77" fill="currentColor" fill-opacity="1" font-size="13" text-anchor="middle">2</text>
+<path d="M603.5 54L603.5 61" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.6"/>
+<text x="603.5" y="77" fill="currentColor" fill-opacity="1" font-size="13" text-anchor="middle">5</text>
+<path d="M671.8 54L671.8 61" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.6"/>
+<text x="671.8" y="77" fill="currentColor" fill-opacity="1" font-size="13" text-anchor="middle">10</text>
+<path d="M740 54L740 61" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.6"/>
+<text x="740" y="77" fill="currentColor" fill-opacity="1" font-size="13" text-anchor="middle">20 kHz</text>
+<text x="60" y="100" fill="currentColor" fill-opacity="0.85" font-size="13" text-anchor="start">Bass</text>
+<text x="400" y="100" fill="currentColor" fill-opacity="0.85" font-size="13" text-anchor="middle">Middle</text>
+<text x="740" y="100" fill="currentColor" fill-opacity="0.85" font-size="13" text-anchor="end">Highs</text>
+</svg>

@@ -4,6 +4,7 @@ A multiband mid/side stereo imaging effect built with JUCE.
 Available as a VST3 for macOS and Windows, and an Audio Unit for macOS, with an optional AUv3 build on macOS.
 It lives in the AudioBatch repository and is primarily used in AudioBatch's plugin chain,
 but works independently in compatible plugin hosts.
+The [user guide](../../docs/user-guide/image-control.md) explains the controls, the displays, and the calculations.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for code organization, DSP, rendering, and threading details.
 
 ## Key features

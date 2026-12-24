@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 265" role="img" aria-label="The signal flow of ImageControl from the input through the bands to the output" font-family="system-ui, sans-serif">
+<rect x="10" y="105" width="90" height="50" rx="6" fill="#808890" fill-opacity="0.16" stroke="#808890" stroke-width="1.5"/><text x="55" y="135" fill="currentColor" fill-opacity="1" font-size="14" text-anchor="middle" font-weight="600">Input</text>
+<rect x="130" y="105" width="105" height="50" rx="6" fill="#3b8fd9" fill-opacity="0.16" stroke="#3b8fd9" stroke-width="1.5"/><text x="182.5" y="127" fill="currentColor" fill-opacity="1" font-size="14" text-anchor="middle" font-weight="600">Crossovers</text><text x="182.5" y="145" fill="currentColor" fill-opacity="0.8" font-size="12" text-anchor="middle">four bands</text>
+<path d="M100 130L124 130" fill="none" stroke="currentColor" stroke-width="2" stroke-opacity="0.8"/><path d="M130 130L121.8 126.3L121.8 133.7Z" fill="currentColor" fill-opacity="0.8"/>
+<path d="M235 130L266 42.7" fill="none" stroke="currentColor" stroke-width="2" stroke-opacity="0.8"/><path d="M268 37L261.8 43.5L268.7 46Z" fill="currentColor" fill-opacity="0.8"/>
+<rect x="268" y="14" width="270" height="46" rx="6" fill="#3b8fd9" fill-opacity="0.16" stroke="#3b8fd9" stroke-width="1.5"/>
+<text x="403" y="33" fill="currentColor" fill-opacity="1" font-size="13" text-anchor="middle" font-weight="600">High</text>
+<text x="403" y="50" fill="currentColor" fill-opacity="0.85" font-size="11.5" text-anchor="middle">Mid, Side → Width, Recover → Pan → Solo</text>
+<path d="M538 37L569.9 124.4" fill="none" stroke="currentColor" stroke-width="2" stroke-opacity="0.8"/><path d="M572 130L572.6 121L565.7 123.5Z" fill="currentColor" fill-opacity="0.8"/>
+<path d="M235 130L263.6 103.1" fill="none" stroke="currentColor" stroke-width="2" stroke-opacity="0.8"/><path d="M268 99L259.5 102L264.5 107.3Z" fill="currentColor" fill-opacity="0.8"/>
+<rect x="268" y="76" width="270" height="46" rx="6" fill="#35a86b" fill-opacity="0.16" stroke="#35a86b" stroke-width="1.5"/>
+<text x="403" y="95" fill="currentColor" fill-opacity="1" font-size="13" text-anchor="middle" font-weight="600">High Mid</text>
+<text x="403" y="112" fill="currentColor" fill-opacity="0.85" font-size="11.5" text-anchor="middle">Mid, Side → Width, Recover → Pan → Solo</text>
+<path d="M538 99L567.6 126" fill="none" stroke="currentColor" stroke-width="2" stroke-opacity="0.8"/><path d="M572 130L568.4 121.8L563.5 127.2Z" fill="currentColor" fill-opacity="0.8"/>
+<path d="M235 130L263.6 156.9" fill="none" stroke="currentColor" stroke-width="2" stroke-opacity="0.8"/><path d="M268 161L264.5 152.7L259.5 158Z" fill="currentColor" fill-opacity="0.8"/>
+<rect x="268" y="138" width="270" height="46" rx="6" fill="#c79a1e" fill-opacity="0.16" stroke="#c79a1e" stroke-width="1.5"/>
+<text x="403" y="157" fill="currentColor" fill-opacity="1" font-size="13" text-anchor="middle" font-weight="600">Low Mid</text>
+<text x="403" y="174" fill="currentColor" fill-opacity="0.85" font-size="11.5" text-anchor="middle">Mid, Side → Width, Recover → Pan → Solo</text>
+<path d="M538 161L567.6 134" fill="none" stroke="currentColor" stroke-width="2" stroke-opacity="0.8"/><path d="M572 130L563.5 132.8L568.4 138.2Z" fill="currentColor" fill-opacity="0.8"/>
+<path d="M235 130L266 217.3" fill="none" stroke="currentColor" stroke-width="2" stroke-opacity="0.8"/><path d="M268 223L268.7 214L261.8 216.5Z" fill="currentColor" fill-opacity="0.8"/>
+<rect x="268" y="200" width="270" height="46" rx="6" fill="#d9534f" fill-opacity="0.16" stroke="#d9534f" stroke-width="1.5"/>
+<text x="403" y="219" fill="currentColor" fill-opacity="1" font-size="13" text-anchor="middle" font-weight="600">Low</text>
+<text x="403" y="236" fill="currentColor" fill-opacity="0.85" font-size="11.5" text-anchor="middle">Mid, Side → Width, Recover → Pan → Solo</text>
+<path d="M538 223L569.9 135.6" fill="none" stroke="currentColor" stroke-width="2" stroke-opacity="0.8"/><path d="M572 130L565.7 136.5L572.6 139Z" fill="currentColor" fill-opacity="0.8"/>
+<rect x="572" y="105" width="100" height="50" rx="6" fill="#3b8fd9" fill-opacity="0.16" stroke="#3b8fd9" stroke-width="1.5"/><text x="622" y="127" fill="currentColor" fill-opacity="1" font-size="14" text-anchor="middle" font-weight="600">Full band</text><text x="622" y="145" fill="currentColor" fill-opacity="0.8" font-size="12" text-anchor="middle">M, S, Width</text>
+<path d="M672 130L690 130" fill="none" stroke="currentColor" stroke-width="2" stroke-opacity="0.8"/><path d="M696 130L687.8 126.3L687.8 133.7Z" fill="currentColor" fill-opacity="0.8"/>
+<rect x="696" y="105" width="94" height="50" rx="6" fill="#3b8fd9" fill-opacity="0.16" stroke="#3b8fd9" stroke-width="1.5"/><text x="743" y="127" fill="currentColor" fill-opacity="1" font-size="14" text-anchor="middle" font-weight="600">Output</text><text x="743" y="145" fill="currentColor" fill-opacity="0.8" font-size="12" text-anchor="middle">gain</text>
+<path d="M743 155L743 184" fill="none" stroke="currentColor" stroke-width="2" stroke-opacity="0.8"/><path d="M743 190L746.7 181.8L739.3 181.8Z" fill="currentColor" fill-opacity="0.8"/>
+<rect x="696" y="190" width="94" height="50" rx="6" fill="#e0803a" fill-opacity="0.16" stroke="#e0803a" stroke-width="1.5"/><text x="743" y="212" fill="currentColor" fill-opacity="1" font-size="14" text-anchor="middle" font-weight="600">Delta</text><text x="743" y="230" fill="currentColor" fill-opacity="0.8" font-size="12" text-anchor="middle">Bypass, Mono</text>
+</svg>
