@@ -1339,6 +1339,15 @@ endif()
 
 audiobatch_set_source_warnings(AudioBatchCore AudioBatchCliFrontEnd AudioBatch AudioBatchCli)
 
+# CMake merges the manifest into the one that the linker embeds.
+if(WIN32)
+    foreach(executable AudioBatch AudioBatchCli AudioBatchTests AudioBatchIntegrationTests)
+        if(TARGET ${executable})
+            target_sources(${executable} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../cmake/LongPaths.manifest")
+        endif()
+    endforeach()
+endif()
+
 # Mirror the src subdirectories as folders in the Visual Studio and Xcode projects.
 foreach(
     target IN

@@ -43,11 +43,16 @@ from xml.sax.saxutils import quoteattr
 import psutil
 from mutagen.aiff import AIFF
 
+if sys.platform == "win32":
+    import winreg
+
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 TONE = "sine_stereo_44100_16.wav"
 TIMEOUT_SECONDS = 30
 ID3_COMPRESSION_FLAG = 0x08
 INTERRUPTED_EXIT_CODE = 130
+# A folder of this length holds files whose path is longer than the 260 characters of the classic Windows limit.
+LONG_PATH_FOLDER_LENGTH = 235
 PLUGIN_SCAN_COPIES = 6
 # serde_json writes a number without an exponent when its decimal point falls in this range.
 SERDE_PLAIN_MAXIMUM_EXPONENT = 16
@@ -117,6 +122,17 @@ def serde_json_text(value: object, level: int = 0) -> str:
     if isinstance(value, float):
         return serde_number(value)
     return json.dumps(value, ensure_ascii=False)
+
+
+def long_paths_enabled() -> bool:
+    """Return whether programs that support long paths can use them, which Windows leaves to a system setting."""
+    if sys.platform != "win32":
+        return True
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\FileSystem") as key:
+            return winreg.QueryValueEx(key, "LongPathsEnabled")[0] == 1
+    except OSError:
+        return False
 
 
 def aiff_chunks(data: bytes) -> list[tuple[bytes, bytes]]:
@@ -720,6 +736,28 @@ class CliIntegration(unittest.TestCase):
         # A changed target makes the cached result stale.
         target.write_bytes((FIXTURES / "sine_mono_24000_16.wav").read_bytes())
         assert self.analyze()[0]["status"] == "analyzed"
+
+    def test_paths_beyond_the_classic_windows_limit(self) -> None:
+        """A file whose path is longer than 260 characters is found, cached, and normalized like any other."""
+        if not long_paths_enabled():
+            self.skipTest("Long paths are turned off in the registry of this host")
+        folder = self.audio
+        while len(str(folder)) < LONG_PATH_FOLDER_LENGTH - 60:
+            folder /= "folder with a long name"
+        folder /= "f" * (LONG_PATH_FOLDER_LENGTH - len(str(folder)) - 1)
+        source = self.copy_fixture(destination=str((folder / f"{'n' * 57}.wav").relative_to(self.audio)))
+        assert len(str(source)) == LONG_PATH_FOLDER_LENGTH + 62
+        result = self.invoke("--recurse", "--output", "json", self.audio)
+        records = json.loads(result.stdout)
+        assert [(record["path"], record["status"]) for record in records] == [(str(source), "analyzed")]
+        assert self.database_row(source)["file_size"] == source.stat().st_size
+        assert self.analyze(source)[0]["status"] == "cached"
+        result = self.invoke("--normalize", "--delete", "--peak", "-1", "--output", "json", source)
+        records = json.loads(result.stdout)
+        output = Path(str(records[0]["path"]))
+        assert output.parent == folder
+        assert records[0]["peakDbfs"] == -1.0
+        assert [path.name for path in folder.iterdir()] == [output.name]
 
     def test_restart_cache_reuse_identity_invalidation_and_refresh(self) -> None:
         """Separate processes reuse cached measurements and replace them only when required."""
