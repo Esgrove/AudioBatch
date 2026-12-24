@@ -595,21 +595,28 @@ The first case has four captures per backend, and the others have two.
 
 | Case | OpenGL | Metal |
 | --- | ---: | ---: |
-| 1000×764, particles | 379 mW | 143 mW |
-| 1000×764, solid | 374 mW | 113 mW |
-| 1000×764, particles, `moving-noise` signal | 387 mW | 111 mW |
-| 1728×1000, particles | 829 mW | 124 mW |
+| 1000×764, particles | 355 mW | 116 mW |
+| 1000×764, solid | 367 mW | 128 mW |
+| 1000×764, particles, `moving-noise` signal | 364 mW | 108 mW |
+| 1728×1000, particles, maximized | 411 mW | 123 mW |
 
 Do not compare the backends by CPU percentage or cycles.
 Metal splits the work into short pieces that macOS runs mostly on the efficiency cores,
 while the OpenGL render thread stays on the performance cores.
-The editor therefore shows about 65 % of a core with Metal and 43 % with OpenGL,
+The editor therefore shows about 63 % of a core with Metal and 46 % with OpenGL,
 although Metal executes about a third fewer instructions and uses less energy.
 
-The p99 frame gaps are 9.2 to 9.3 ms with OpenGL and 9.4 ms with Metal, and the p95 gaps 8.5 to 8.7 and 9.3 ms.
-The settled memory footprint is the same, about 510 MB at the default size, including the host.
-Drawing the controls with JUCE's Metal renderer instead of Core Graphics makes no measurable difference in energy,
-frame gaps, or memory in this editor.
+The p99 frame gaps are 10.3 to 10.4 ms with Metal and 13.1 to 16.7 ms with OpenGL,
+and the p95 gaps 10.0 to 10.1 and 9.6 to 10.0 ms.
+These are the frames of the particles, which do not show whether the controls keep up.
+With `JUCE_METAL_RENDERER_STATS=1` in the environment, JUCE prints the frames of the controls every second,
+and with the Metal backend they also stay at about 120 frames/s.
+The settled memory footprint is about 505 MB at the default size with both backends, including the host.
+
+JUCE's Metal renderer draws the controls in these measurements.
+With the particles in Metal and the controls in Core Graphics (`JUCE_COREGRAPHICS_RENDER_WITH_MULTIPLE_PAINT_CALLS`),
+the editor takes 593 mW instead of 118 mW at the default size, in four captures of each,
+and its memory footprint is about 90 MB smaller.
 The energy of the GPU in the visible editor was not measured.
 
 ### Render Reproduction
