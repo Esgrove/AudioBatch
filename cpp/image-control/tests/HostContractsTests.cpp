@@ -235,6 +235,43 @@ TEST(HostContracts, WidthRecoveryPreparationAndResetMatchSettledImagerFromTheFir
     }
 }
 
+TEST(HostContracts, ResetStartsWithTheCrossoversOfAStoppedEdit)
+{
+    for (const bool offline : {false, true}) {
+        for (const float slope : {0.0F, 1.0F}) {
+            const auto configure = [offline, slope](ImageControlProcessor& processor) {
+                processor.setNonRealtime(offline);
+                setPlain(processor, PHASE_ID, 1.0F);
+                setPlain(processor, SLOPE_ID, slope);
+                setPlain(processor, widthParameterId(0), 0.0F);
+            };
+            const auto edit
+                = [](ImageControlProcessor& processor) { setPlain(processor, crossoverParameterId(0), 400.0F); };
+            const std::vector input {makeNoise(0.5F, 4096, 91), makeNoise(0.5F, 4096, 92)};
+            ImageControlProcessor processor;
+            configure(processor);
+            processor.prepareToPlay(TEST_SAMPLE_RATE, 64);
+            auto played = makeBuffer(input);
+            processBuffer(processor, played, 64);
+            // The host stops the callbacks, the user moves a crossover, and the host resets before it plays again.
+            edit(processor);
+            processor.reset();
+            auto actual = makeBuffer(input);
+            processBuffer(processor, actual, 64);
+
+            ImageControlProcessor fresh;
+            configure(fresh);
+            edit(fresh);
+            fresh.prepareToPlay(TEST_SAMPLE_RATE, 64);
+            auto expected = makeBuffer(input);
+            processBuffer(fresh, expected, 64);
+            expectSameAudio(actual, expected);
+            processor.releaseResources();
+            fresh.releaseResources();
+        }
+    }
+}
+
 TEST(Mono, FoldsTheFinalOutputIncludingBypassOfflineAndSavedState)
 {
     for (const bool offline : {false, true}) {

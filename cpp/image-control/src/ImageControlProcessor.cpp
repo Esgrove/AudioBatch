@@ -571,13 +571,15 @@ void ImageControlProcessor::applyMono(juce::AudioBuffer<float>& buffer)
     }
 }
 
-/// Clears pending audio and initializes the Mono blend from its parameter, preserving parameters and prepared kernels.
+/// Clears pending audio and settles every control at its parameter, preserving parameters and prepared kernels.
+/// The crossovers may have moved while no callback ran, so the imager gets them here and does not glide to them later.
 void ImageControlProcessor::reset()
 {
     correlationUpdateMilliseconds.store(0, std::memory_order_release);
     correlationGeneration.fetch_add(1, std::memory_order_acq_rel);
     const bool bypassed = bypassValue.load(std::memory_order_relaxed) >= 0.5F;
     updateProcessingTargets(bypassed);
+    imager.setCrossovers(getCrossovers(), isNonRealtime());
     imager.setPhase(
         plugin_shared::phaseModeFromValue(phaseValue.load(std::memory_order_relaxed)),
         plugin_shared::crossoverSlopeFromValue(slopeValue.load(std::memory_order_relaxed))
