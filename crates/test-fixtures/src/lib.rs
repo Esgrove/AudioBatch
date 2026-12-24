@@ -136,7 +136,7 @@ pub const PLUGIN_EXPECTATIONS: [PluginExpectation; 5] = [
 /// The tone fixtures and what analysis should report for them.
 ///
 /// MP3 and AAC files report the fixed default of 16 bits, since the formats store no source bit depth.
-pub const TONE_FIXTURES: [ToneFixture; 16] = [
+pub const TONE_FIXTURES: [ToneFixture; 19] = [
     tone("sine_stereo_44100_16.wav", 2, 44_100, 16, false),
     tone("sine_stereo_48000_24.wav", 2, 48_000, 24, false),
     tone("sine_mono_44100_16.wav", 1, 44_100, 16, false),
@@ -151,7 +151,11 @@ pub const TONE_FIXTURES: [ToneFixture; 16] = [
     tone("sine_stereo_44100_320k.mp3", 2, 44_100, 16, true),
     tone("sine_joint_stereo_44100_192k.mp3", 2, 44_100, 16, true),
     tone("sine_mono_44100_128k.mp3", 1, 44_100, 16, true),
-    tone(NO_XING_MP3_FIXTURE, 2, 44_100, 16, true),
+    tone(NO_XING_MP3_FIXTURE, 2, 44_100, 16, true).with_length(NO_XING_MP3_LENGTH),
+    // Below 32 kHz, a frame holds 576 samples.
+    tone("sine_stereo_22050_64k.mp3", 2, 22_050, 16, true).with_length(41 * 576 - 47 - 990),
+    tone("sine_stereo_22050_64k_no_xing.mp3", 2, 22_050, 16, true).with_length(41 * 576 - 529),
+    tone("sine_mono_11025_32k.mp3", 1, 11_025, 16, true).with_length(22 * 576 - 47 - 1071),
     tone(AAC_FIXTURE, 2, 44_100, 16, true),
 ];
 
@@ -186,6 +190,10 @@ pub struct ToneFixture {
     pub bits_per_sample: u32,
     /// True for lossy formats, which get a wider level tolerance.
     pub lossy: bool,
+    /// Decoded length in frames, which is one second at the sample rate for most files.
+    ///
+    /// The LAME tags of the tones below 32 kHz state more, and an MP3 file without a tag keeps its padding.
+    pub length: u64,
 }
 
 impl PluginExpectation {
@@ -203,6 +211,12 @@ impl PluginExpectation {
 }
 
 impl ToneFixture {
+    /// Replaces the decoded length of one second.
+    const fn with_length(mut self, length: u64) -> Self {
+        self.length = length;
+        self
+    }
+
     /// Returns the allowed level difference for this fixture.
     #[must_use]
     pub const fn tolerance(&self) -> f64 {
@@ -380,6 +394,7 @@ const fn tone(
         sample_rate,
         bits_per_sample,
         lossy,
+        length: sample_rate as u64,
     }
 }
 

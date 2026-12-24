@@ -162,7 +162,7 @@ and mono tones are analyzed as dual mono, so they measure the same loudness.
 The names give the channels, the sample rate, and the bit depth or the bitrate,
 such as `sine_stereo_48000_24.wav` or `sine_mono_44100_128k.mp3`.
 The tones cover WAV, AIFF, FLAC, MP3, and AAC in M4A,
-at 24, 44.1, 48, and 96 kHz, with 8, 16, and 24 bit integer and 32 bit float samples.
+at 11.025, 22.05, 24, 44.1, 48, and 96 kHz, with 8, 16, and 24 bit integer and 32 bit float samples.
 
 ## Special Cases
 
@@ -170,6 +170,8 @@ at 24, 44.1, 48, and 96 kHz, with 8, 16, and 24 bit integer and 32 bit float sam
 | ---------------------------------------- | ------------------------------------------------------------------------- |
 | `sine_stereo_44100_aac.m4a`              | AAC priming and padding that only the MP4 edit list records               |
 | `sine_stereo_44100_192k_no_xing.mp3`     | An MP3 without the Xing frame, so no header states its delay or length    |
+| `sine_stereo_22050_64k.mp3` and `sine_mono_11025_32k.mp3` | MPEG-2 and MPEG-2.5, whose frames hold 576 samples instead of 1152        |
+| `sine_stereo_22050_64k_no_xing.mp3`      | The same without the Xing frame                                           |
 | `sine_joint_stereo_44100_192k.mp3`       | Joint stereo MP3 decoding                                                 |
 | `tagged_stereo_44100_16.flac`            | Tag reading and the metadata round trip                                   |
 | `sine_3ch_44100_16.aif`                  | Three channels, which processing and the preview refuse                   |

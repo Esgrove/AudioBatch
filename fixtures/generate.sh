@@ -59,6 +59,11 @@ generate_tone_fixtures() {
     tone 44100 2 -c:a aac -b:a 128k sine_stereo_44100_aac.m4a
     tone 44100 2 -write_xing 0 -c:a libmp3lame -b:a 192k sine_stereo_44100_192k_no_xing.mp3
 
+    # MP3 tones below 32 kHz, whose MPEG-2 and MPEG-2.5 frames hold 576 samples instead of 1152.
+    tone 22050 2 -c:a libmp3lame -b:a 64k sine_stereo_22050_64k.mp3
+    tone 22050 2 -write_xing 0 -c:a libmp3lame -b:a 64k sine_stereo_22050_64k_no_xing.mp3
+    tone 11025 1 -c:a libmp3lame -b:a 32k sine_mono_11025_32k.mp3
+
     # Tagged copy for metadata round-trip tests.
     tone 44100 2 -c:a flac -sample_fmt s16 \
         -metadata title="Test Tone" -metadata artist="AudioBatch" -metadata album="Fixtures" \

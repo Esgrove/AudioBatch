@@ -340,11 +340,7 @@ mod test_fixture_levels {
                 "{name}: loudness {}",
                 record.integrated_lufs
             );
-            assert!(
-                (record.duration_seconds - 1.0).abs() < 0.1,
-                "{name}: {}",
-                record.duration_seconds
-            );
+            assert_eq!(record.length_in_samples, tone.length, "{name}");
         }
     }
 
