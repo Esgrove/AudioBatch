@@ -1,13 +1,22 @@
 //! Tests that the view builds in every state and keeps the focus of its controls while its parts change.
 
+use iced::advanced::clipboard;
+use iced::advanced::renderer::Headless;
+use iced::advanced::widget::operation::{black_box, focusable};
 use iced::advanced::widget::{Tree, tree};
+use iced::futures::executor::block_on;
+use iced::keyboard::key::{Code, Named, Physical};
+use iced::keyboard::{self, Key, Location, Modifiers};
+use iced::runtime::user_interface::{Cache, UserInterface};
+use iced::{Event, Point, Rectangle, mouse};
 use iced_baseview as iced;
 use ms_control_dsp::StripLayout;
+use plugin_shared_ui::{gpu_test_device, theme};
 
 use super::scope::options::ScopeChange;
 use super::tests::Fixture;
 use super::*;
-use crate::params::{BAND_COUNT_PARAMETER, MID_PARAMETER, Parameters};
+use crate::params::{BAND_COUNT_PARAMETER, BAND_PARAMETERS, MID_PARAMETER, Parameters};
 
 /// State of Iced's own text input, found by its tag.
 type InputState = iced::widget::text_input::State<<iced::Renderer as iced::advanced::text::Renderer>::Paragraph>;
@@ -66,6 +75,75 @@ fn changes_of_the_view_keep_the_focus() {
         editor.change(ScopeChange::Shown(shown));
         tree.diff(editor.state.view());
         assert_eq!(focused(&tree), 1);
+    }
+}
+
+/// Arrow keys edit the band slider with the focus while the pointer is over another one,
+/// whether the sliders of a band stand on one line, on two, or on a line each.
+#[test]
+fn arrow_keys_edit_only_the_focused_band_slider() {
+    let _exclusive = gpu_test_device::exclusive();
+    let mut renderer = block_on(<iced::Renderer as Headless>::new(
+        theme::TEXT,
+        theme::LABEL_SIZE.into(),
+        None,
+    ))
+    .expect("native GPU adapter");
+    let key = Key::Named(Named::ArrowUp);
+    let press = Event::Keyboard(keyboard::Event::KeyPressed {
+        modified_key: key.clone(),
+        key,
+        physical_key: Physical::Code(Code::ArrowUp),
+        location: Location::Standard,
+        modifiers: Modifiers::empty(),
+        text: None,
+        repeat: false,
+    });
+    let mut editor = Fixture::new(Parameters::new());
+    editor.automate(BAND_COUNT_PARAMETER, 1.0);
+    for (height, lines) in [(512.0, 1), (640.0, 2), (1000.0, 3)] {
+        editor.resize(1080.0, height);
+        let rows = editor
+            .state
+            .content_layout()
+            .controls
+            .expect("shown controls")
+            .bands
+            .rows;
+        let sliders: Vec<(u32, Rectangle)> = rows
+            .iter()
+            .zip(BAND_PARAMETERS)
+            .flat_map(|(row, band)| [(band.mid, row.mid), (band.side, row.side), (band.width, row.width)])
+            .collect();
+        let mut tops: Vec<f32> = sliders.iter().take(3).map(|(_, bounds)| bounds.y).collect();
+        tops.dedup();
+        assert_eq!(tops.len(), lines, "lines of a band in a window of height {height}");
+
+        let mut interface = UserInterface::build(
+            editor.state.view(),
+            editor.host.window.get(),
+            Cache::new(),
+            &mut renderer,
+        );
+        for &(focused, _) in &sliders {
+            let name = format!("parameter-slider-{focused}");
+            interface.operate(&renderer, &mut black_box(&mut focusable::focus::<()>(name.into())));
+            for &(hovered, bounds) in &sliders {
+                let pointer = Point::new(bounds.width.mul_add(0.25, bounds.x), bounds.center_y());
+                let mut messages = Vec::new();
+                let _ = interface.update(
+                    std::slice::from_ref(&press),
+                    mouse::Cursor::Available(pointer),
+                    &mut renderer,
+                    &mut clipboard::Null,
+                    &mut messages,
+                );
+                assert!(
+                    matches!(messages.as_slice(), [Message::Control(ControlMessage::Change(id, _))] if *id == focused),
+                    "{messages:?} with the focus on {focused} and the pointer over {hovered} at height {height}"
+                );
+            }
+        }
     }
 }
 

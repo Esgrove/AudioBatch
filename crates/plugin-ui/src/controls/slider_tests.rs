@@ -7,7 +7,7 @@ use iced::{Point, touch};
 use super::*;
 use crate::controls::{Chrome, Direction, Symbol, parameter_slider};
 use crate::sound_editor::ControlMessage;
-use crate::test_schema::{GAIN, SCHEMA};
+use crate::test_schema::{GAIN, MID, SCHEMA, SIDE};
 use crate::test_support::{Driver, EventRenderer};
 
 /// Messages of an editor whose controls sit behind and in front of a modal dialog.
@@ -27,6 +27,11 @@ enum Message {
 /// Builds the production slider of the output gain.
 fn gain_slider(value: f64) -> FocusSafeSlider<'static, f64, ControlMessage> {
     parameter_slider(SCHEMA.parameter(GAIN).expect("gain"), value, 26.0)
+}
+
+/// Returns the name that focuses the production slider of the output gain.
+fn gain_slider_name() -> String {
+    format!("parameter-slider-{GAIN}")
 }
 
 /// Builds the same stack layering as the production callout with native controls in front and behind its barrier.
@@ -88,7 +93,7 @@ fn key(key: keyboard::Key, code: keyboard::key::Code, text: Option<&str>) -> Eve
     })
 }
 
-/// Creates a hovered arrow edit with the same native event shape as embedded keyboard input.
+/// Creates an arrow edit with the same native event shape as embedded keyboard input.
 fn arrow_up() -> Event {
     key(
         keyboard::Key::Named(keyboard::key::Named::ArrowUp),
@@ -403,6 +408,7 @@ fn production_slider_deactivation_releases_mouse_and_touch_drags_before_any_foll
 #[test]
 fn production_slider_preserves_native_keyboard_wheel_and_modifier_reset_after_deactivation() {
     let mut driver = Driver::new(gain_slider(0.5).height(26.0).into());
+    driver.operate(Box::new(operation::focusable::focus(gain_slider_name().into())));
     let cursor = mouse::Cursor::Available(Point::new(100.0, 13.0));
     assert!(matches!(
         driver.send(arrow_up(), cursor).as_slice(),
@@ -438,6 +444,7 @@ fn production_slider_preserves_native_keyboard_wheel_and_modifier_reset_after_de
 #[test]
 fn assembled_modal_blocks_background_keyboard_wheel_touch_and_pointer_but_keeps_callout_and_opener() {
     let mut driver = Driver::new(modal_view(false));
+    driver.operate(Box::new(operation::focusable::focus(gain_slider_name().into())));
     let cursor = mouse::Cursor::Available(Point::new(100.0, 13.0));
     assert!(matches!(
         driver.send(arrow_up(), cursor).as_slice(),
@@ -583,6 +590,30 @@ fn horizontal_and_empty_wheel_events_change_nothing() {
         ] {
             let messages = driver.send(Event::Mouse(mouse::Event::WheelScrolled { delta }), cursor);
             assert!(messages.is_empty(), "{delta:?} gives {messages:?}");
+        }
+    }
+}
+
+/// Arrow keys edit the slider with the focus wherever the pointer is, and no slider while none has it.
+#[test]
+fn arrow_keys_edit_only_the_focused_slider() {
+    let sliders = [MID, SIDE].map(|id| parameter_slider(SCHEMA.parameter(id).expect("trim"), 0.5, 26.0).into());
+    let mut driver = Driver::new(Column::with_children(sliders).into());
+    let over = |row: f32| mouse::Cursor::Available(Point::new(100.0, 26.0f32.mul_add(row, 13.0)));
+    for cursor in [over(0.0), over(1.0)] {
+        assert!(driver.send(arrow_up(), cursor).is_empty());
+    }
+    for (focused, name) in [
+        (MID, format!("parameter-slider-{MID}")),
+        (SIDE, format!("parameter-slider-{SIDE}")),
+    ] {
+        driver.operate(Box::new(operation::focusable::focus(name.into())));
+        for cursor in [over(0.0), over(1.0), mouse::Cursor::Unavailable] {
+            let messages = driver.send(arrow_up(), cursor);
+            assert!(
+                matches!(messages.as_slice(), [ControlMessage::Change(id, _)] if *id == focused),
+                "{messages:?} with the focus on {focused} and the pointer at {cursor:?}"
+            );
         }
     }
 }

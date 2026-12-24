@@ -62,6 +62,7 @@ impl<'a, Value: Copy + From<u8> + PartialOrd, Message: Clone> FocusSafeSlider<'a
     }
 
     /// Exposes an ordinary native-operation focus target without replacing the slider's input state.
+    /// The slider then takes the arrow keys only while it has the focus.
     #[must_use]
     pub fn id(mut self, id: impl Into<Id>) -> Self {
         self.id = Some(id.into());
@@ -160,7 +161,8 @@ where
     }
 
     /// Adapts ordinary wheel and double-click reset into native modifier-driven paths, restoring modifiers afterwards.
-    /// Keyboard focus routes native arrow increments without requiring the pointer to remain over the rail.
+    /// Keyboard focus routes native arrow increments without requiring the pointer to remain over the rail,
+    /// and a slider that could have the focus leaves the keys alone while another control has it.
     /// Deactivation releases native dragging and clears missed modifier releases.
     fn update(
         &mut self,
@@ -470,6 +472,9 @@ impl SliderInteraction {
             {
                 dispatch.numeric = !repeat;
             }
+            // The native slider takes the arrow keys while the pointer is over it, wherever the focus is.
+            // Only a slider without an id, which cannot have the focus, keeps that behavior.
+            Event::Keyboard(keyboard::Event::KeyPressed { .. }) => dispatch.ignored = focusable && !self.focused,
             Event::Window(iced::window::Event::Unfocused) => {
                 dispatch.interrupt = true;
                 dispatch.finish_reset = std::mem::take(&mut self.reset_pending);
