@@ -16,6 +16,7 @@
 #include "gui/components/PreviewWorkspace.h"
 #include "gui/components/StatusBar.h"
 #include "gui/FileActivityTracker.h"
+#include "gui/FileListRoots.h"
 #include "gui/GuiLayout.h"
 #include "gui/LiveChain.h"
 #include "gui/PreviewController.h"
@@ -210,7 +211,7 @@ private:
     [[nodiscard]] int getExpandedPreviewHeight() const;
     int getSelectionDisplayRow(const juce::SparseSet<int>& selectedRows, int lastRowSelected) const;
 
-    void addRoots(const juce::Array<juce::File>& folders);
+    void addRoots(const juce::Array<juce::File>& paths);
     void adoptArtwork(const utils::FileIdentity& identity, std::uint64_t generation, juce::Image image);
     void adoptPreviewEnrichment(PreviewEnrichmentResult result);
     void adoptSeratoPreview(
@@ -246,7 +247,6 @@ private:
 
     // Result reconciliation and selection preservation.
     void reconcilePendingAnalysisResults();
-    void refreshAnalysis(AnalysisRows rows);
     void refreshSortIndicators() const;
     void refreshTablePreservingSelection(const juce::StringArray& selectedPaths);
     void releasePreviewPlayback();
@@ -265,7 +265,7 @@ private:
     );
     void setExpandedLayout(int previewHeight);
     void setPreviewPreferences(const AudioPreviewPreferences& preferences);
-    void setRoots(const juce::Array<juce::File>& folders);
+    void setRoots(const juce::Array<juce::File>& paths);
     void showAudioFile(const juce::File& file);
     void showFileContextMenu(int row, juce::Point<int> screenPosition);
     void showPluginProcessingWarning(const juce::String& message);
@@ -370,8 +370,8 @@ private:
     SafePointer<juce::DialogWindow> settingsWindow;
     /// Every dialog window the component opened, deleted when it is destroyed.
     juce::Array<SafePointer<juce::DialogWindow>> childWindows;
-    /// The root folders that the list was scanned from.
-    juce::Array<juce::File> currentRoots;
+    /// The folders and individually added files that the list is scanned from.
+    FileListRoots listRoots;
     /// The content of the audio settings dialog.
     std::unique_ptr<AudioSettingsComponent> audioSettingsComponent;
     /// The preview preferences, kept in the settings and shown in the audio settings dialog.

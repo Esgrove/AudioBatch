@@ -136,6 +136,7 @@ void AudioBatchComponent::replaceRecordsAfterOperation(const std::vector<Committ
             }
         }
         const auto merged = analysisResults.replaceAfterOperation(originalPath, newRecord);
+        listRoots.moveFile(originalFile, newRecord.file);
 
         // The cache logs its own failures, and a row it could not store or remove is only read again later.
         enrichment.persistOperation(analysisResults[merged.row], std::move(convertedSource));

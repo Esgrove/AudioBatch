@@ -195,7 +195,8 @@ MainWindow::MainWindow(const juce::String& name) :
 }
 
 /// Loads the folders and files given on the command line, or forwarded from another launch, into the results table.
-/// Folders replace the root folders, and files are added to the table, as when they are dropped onto the window.
+/// Files are added to the list, and paths with folders among them replace it,
+/// as when they are dropped onto the window.
 void MainWindow::openPaths(const juce::StringArray& paths) const
 {
     getAudioBatch().openPaths(paths, false);

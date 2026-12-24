@@ -95,6 +95,7 @@ flowchart TD
     AudioBatchComponent --> ResultsModel
     AudioBatchComponent --> AudioFileTableModel
     AudioFileTableModel -.-> ResultsModel
+    AudioBatchComponent --> FileListRoots
     AudioBatchComponent --> FileActivityTracker
     AudioBatchComponent --> BackgroundWorkController
     BackgroundWorkController --> AnalysisCoordinator
@@ -121,6 +122,11 @@ Solid lines own, and dashed lines only refer to the other object.
 - `ResultsModel` holds the rows of the results table with an index from path to row.
   `AudioFileTableModel` is the `TableListBoxModel` that paints and sorts those rows,
   and `FileActivityTracker` holds the per-row activity labels, progress, and messages.
+- `FileListRoots` holds the folders and the individually added files that the list is built from.
+  Every scan reads its inputs from it, so a rescan finds the same files as the scans that built the list.
+  Dropped files are added to it, and dropped folders replace it together with the files dropped beside them,
+  or are added while Shift is held.
+  Removing or converting an individually added file updates it, and Clear All Files empties it with the rows.
 - `BackgroundWorkController` owns the three coordinators and runs one pass at a time.
   Its state is the `BackgroundWork` variant of `IdleWork`, `AnalyzingWork`, `NormalizingWork`, and `ProcessingWork`.
 - `PreviewController` holds the `PreviewState` variant of `NoPreview`, `ReleasedPreview`, and `LoadedPreview`.
@@ -147,7 +153,7 @@ Solid lines own, and dashed lines only refer to the other object.
 `AudioBatchComponentLayout.cpp` for the layout and the collapse animation,
 `AudioBatchComponentOperations.cpp` for starting passes and applying their results,
 `AudioBatchComponentPreview.cpp` for the preview, the waveform, and the custom gain,
-and `AudioBatchComponentRoots.cpp` for root folders, drops, and rescans.
+and `AudioBatchComponentRoots.cpp` for the listed folders and files, drops, and rescans.
 
 Events reach the main component through a few channels, all of which end on the message thread:
 

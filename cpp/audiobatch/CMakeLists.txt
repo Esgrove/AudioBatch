@@ -715,6 +715,8 @@ set(AUDIOBATCH_GUI_SOURCES
     "src/gui/FileActivity.h"
     "src/gui/FileActivityTracker.cpp"
     "src/gui/FileActivityTracker.h"
+    "src/gui/FileListRoots.cpp"
+    "src/gui/FileListRoots.h"
     "src/gui/GuiLayout.h"
     "src/gui/LiveChain.cpp"
     "src/gui/LiveChain.h"

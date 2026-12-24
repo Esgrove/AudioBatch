@@ -20,7 +20,7 @@ namespace audiobatch
 enum class AnalysisRows : std::uint8_t {
     /// Adds the files of the run to the rows and updates the rows of files it analyzes again.
     add,
-    /// Clears the table first, for a run over new root folders.
+    /// Clears the table first, for a run over a new list of folders and files.
     replace,
     /// Keeps the rows of the files the run finds and drops the others, for a rescan.
     sync,

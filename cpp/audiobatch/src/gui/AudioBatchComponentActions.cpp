@@ -188,12 +188,12 @@ void AudioBatchComponent::handleOutputDeviceMenuItem(const int itemId, const int
     }
 }
 
-/// Removes every analyzed file from the table without touching the files on disk.
+/// Removes every file and folder from the list without touching the files on disk, so a rescan finds nothing.
 /// Stops any running analysis, normalization, or processing first,
 /// since their results would add rows back. Files a run already committed stay on disk.
 void AudioBatchComponent::clearAllRecords()
 {
-    if (analysisResults.empty() && backgroundWork.isIdle()) {
+    if (analysisResults.empty() && listRoots.empty() && backgroundWork.isIdle()) {
         return;
     }
 
@@ -201,6 +201,8 @@ void AudioBatchComponent::clearAllRecords()
     backgroundWork.stopAllWork();
     enrichment.clear();
 
+    listRoots.clear();
+    updateCurrentRootLabel();
     analysisResults.clear();
     fileActivity.clearAllActive();
     fileActivity.clearAllMessages();
@@ -268,6 +270,7 @@ void AudioBatchComponent::removeSelectedRecords()
     const auto selectedRows = resultsTable.getSelectedRows();
     const int fallbackRow = selectedRows.isEmpty() ? 0 : selectedRows[0];
 
+    listRoots.removeFiles(selectedPaths);
     removeRecordsByPath(selectedPaths, fallbackRow);
 }
 
@@ -535,6 +538,7 @@ void AudioBatchComponent::runMoveToTrash(
         }
     }
 
+    listRoots.removeFiles(successfullyRemovedPaths);
     removeRecordsByPath(successfullyRemovedPaths, fallbackRow);
 
     if (!failedPaths.isEmpty()) {

@@ -5,6 +5,7 @@
 
 #include "analysis/AudioAnalysisTypes.h"
 #include "gui/AudioBatchComponent.h"
+#include "gui/FileListRoots.h"
 #include "gui/ResultsModel.h"
 #include "MessagePump.h"
 #include "TestHelpers.h"
@@ -20,6 +21,9 @@ namespace audiobatch::tests
 {
 namespace
 {
+/// A short tone that every case copies under the names it needs.
+constexpr auto FIXTURE {"sine_mono_44100_16.wav"};
+
 /// Writes a mono square wave at half of full scale, long enough that its analysis can be interrupted.
 bool writeTone(const juce::File& file, const double seconds)
 {
@@ -41,12 +45,30 @@ public:
     void runTest() override;
 
 private:
+    [[nodiscard]] static juce::String describeRows(const AudioBatchComponent& view);
+
     [[nodiscard]] static int countReadyRows(const AudioBatchComponent& view);
 
+    [[nodiscard]] static bool selectFile(AudioBatchComponent& view, const juce::String& fileName);
     [[nodiscard]] static bool waitUntilSettled(const AudioBatchComponent& view);
 
     void testCancelledReanalysis();
+    void testClearedFolders();
+    void testFoldersDroppedWithFiles();
+    void testIndividualFiles();
+    void testNestedRoots();
 };
+
+/// Returns the file names of the rows in alphabetical order, separated by spaces.
+juce::String FileListTests::describeRows(const AudioBatchComponent& view)
+{
+    juce::StringArray names;
+    for (const auto& record : view.analysisResults) {
+        names.add(record.fileName);
+    }
+    names.sort(false);
+    return names.joinIntoString(" ");
+}
 
 /// Returns how many rows show a successful analysis.
 int FileListTests::countReadyRows(const AudioBatchComponent& view)
@@ -54,6 +76,18 @@ int FileListTests::countReadyRows(const AudioBatchComponent& view)
     return static_cast<int>(std::ranges::count_if(view.analysisResults, [](const auto& record) {
         return record.isReady();
     }));
+}
+
+/// Selects only the row of the file with the given name, and returns false when it has none.
+bool FileListTests::selectFile(AudioBatchComponent& view, const juce::String& fileName)
+{
+    for (int row = 0; row < view.analysisResults.size(); ++row) {
+        if (view.analysisResults[row].fileName == fileName) {
+            view.resultsTable.selectRow(row);
+            return true;
+        }
+    }
+    return false;
 }
 
 /// Dispatches messages until no pass is running.
@@ -66,6 +100,10 @@ bool FileListTests::waitUntilSettled(const AudioBatchComponent& view)
 void FileListTests::runTest()
 {
     testCancelledReanalysis();
+    testClearedFolders();
+    testIndividualFiles();
+    testFoldersDroppedWithFiles();
+    testNestedRoots();
 }
 
 /// Cancels a re-analysis while its files are waiting or being decoded.
@@ -115,6 +153,142 @@ void FileListTests::testCancelledReanalysis()
         expect(view.analysisResults[*row].errorMessage.contains("Re-analyze the file"));
     }
     expectEquals(countReadyRows(view), fileCount);
+}
+
+/// Clears a list that was scanned from a folder, and rescans with and without a file in the list.
+void FileListTests::testClearedFolders()
+{
+    beginTest("Clear All forgets the folders of the list");
+    const TemporaryDirectory directory;
+    const auto folder = directory.getChildFile("music");
+    expect(folder.createDirectory());
+    expect(directory.copyFixture(FIXTURE, "music/one.wav").existsAsFile());
+    const auto single = directory.copyFixture(FIXTURE, "single.wav");
+
+    AudioBatchComponent view;
+    view.openPaths({folder.getFullPathName()}, false);
+    expect(waitUntilSettled(view));
+    expectEquals(describeRows(view), juce::String("one.wav"));
+
+    view.clearAllRecords();
+    view.rescanCurrentRoot();
+    expect(waitUntilSettled(view));
+    expectEquals(describeRows(view), juce::String());
+
+    view.openPaths({single.getFullPathName()}, false);
+    expect(waitUntilSettled(view));
+    view.rescanCurrentRoot();
+    expect(waitUntilSettled(view));
+    expectEquals(describeRows(view), juce::String("single.wav"));
+
+    // The folder is new to the cleared list, so adding it scans it again instead of finding it already included.
+    view.openPaths({folder.getFullPathName()}, true);
+    expect(waitUntilSettled(view));
+    expectEquals(describeRows(view), juce::String("one.wav single.wav"));
+}
+
+/// Rescans a list of a folder and a file from another folder.
+void FileListTests::testIndividualFiles()
+{
+    beginTest("Rescan keeps files that were added one by one");
+    const TemporaryDirectory directory;
+    const auto folder = directory.getChildFile("music");
+    expect(folder.createDirectory());
+    expect(directory.copyFixture(FIXTURE, "music/one.wav").existsAsFile());
+    const auto single = directory.copyFixture(FIXTURE, "single.wav");
+
+    AudioBatchComponent view;
+    view.openPaths({folder.getFullPathName()}, false);
+    expect(waitUntilSettled(view));
+    view.openPaths({single.getFullPathName()}, false);
+    expect(waitUntilSettled(view));
+    expectEquals(describeRows(view), juce::String("one.wav single.wav"));
+
+    expect(directory.copyFixture(FIXTURE, "music/two.wav").existsAsFile());
+    view.rescanCurrentRoot();
+    expect(waitUntilSettled(view));
+    expectEquals(describeRows(view), juce::String("one.wav single.wav two.wav"));
+    expectEquals(countReadyRows(view), 3);
+
+    beginTest("Rescan follows a file that was added on its own and then converted");
+    const auto converted = directory.copyFixture("sine_stereo_44100_16.flac", "converted.flac");
+    AudioBatchComponent conversionView;
+    conversionView.openPaths({converted.getFullPathName()}, false);
+    expect(waitUntilSettled(conversionView));
+    conversionView.selectAllRecords();
+    conversionView.normalizeSelectedRecords();
+    expect(waitUntilSettled(conversionView));
+    expectEquals(describeRows(conversionView), juce::String("converted.aif"));
+    conversionView.rescanCurrentRoot();
+    expect(waitUntilSettled(conversionView));
+    expectEquals(describeRows(conversionView), juce::String("converted.aif"));
+
+    beginTest("Rescan leaves out a file that was added on its own and then removed");
+    conversionView.openPaths({single.getFullPathName()}, false);
+    expect(waitUntilSettled(conversionView));
+    expect(selectFile(conversionView, "converted.aif"));
+    conversionView.removeSelectedRecords();
+    conversionView.rescanCurrentRoot();
+    expect(waitUntilSettled(conversionView));
+    expectEquals(describeRows(conversionView), juce::String("single.wav"));
+}
+
+/// Adds nested folders and files in an order where later folders contain earlier roots.
+void FileListTests::testNestedRoots()
+{
+    beginTest("A folder absorbs the listed folders and files inside it");
+    const TemporaryDirectory directory;
+    const auto parent = directory.getChildFile("music");
+    const auto inner = parent.getChildFile("inner");
+    expect(inner.createDirectory());
+    const auto innerFile = directory.copyFixture(FIXTURE, "music/inner/one.wav");
+    const auto parentFile = directory.copyFixture(FIXTURE, "music/two.wav");
+    const auto single = directory.copyFixture(FIXTURE, "single.wav");
+
+    FileListRoots roots;
+    expect(roots.add({inner, parentFile, single}) == juce::Array<juce::File> {inner, parentFile, single});
+    expect(roots.add({inner}).isEmpty(), "a listed folder needs no scan");
+    expect(roots.add({innerFile}) == juce::Array<juce::File> {innerFile}, "a file is scanned when asked for");
+    expect(roots.getExisting() == juce::Array<juce::File> {inner, parentFile, single});
+
+    expect(roots.add({parent}) == juce::Array<juce::File> {parent, single});
+    expect(roots.getFolders() == juce::Array<juce::File> {parent});
+    expect(roots.add({inner}).isEmpty());
+
+    roots.replace({innerFile, inner, parent});
+    expect(roots.getExisting() == juce::Array<juce::File> {parent});
+    roots.clear();
+    expect(roots.empty());
+    expect(roots.getExisting().isEmpty());
+}
+
+/// Drops a folder and files at once, replacing the list and adding to it.
+void FileListTests::testFoldersDroppedWithFiles()
+{
+    beginTest("Folders dropped together with files are listed");
+    const TemporaryDirectory directory;
+    const auto folder = directory.getChildFile("music/inner");
+    expect(folder.createDirectory());
+    expect(directory.copyFixture(FIXTURE, "music/inner/one.wav").existsAsFile());
+    const auto other = directory.getChildFile("other");
+    expect(other.createDirectory());
+    expect(directory.copyFixture(FIXTURE, "other/two.wav").existsAsFile());
+    const auto single = directory.copyFixture(FIXTURE, "single.wav");
+    const auto unsupported = directory.getChildFile("notes.txt");
+    expect(unsupported.replaceWithText("not audio"));
+
+    AudioBatchComponent view;
+    view.openPaths({single.getFullPathName(), folder.getParentDirectory().getFullPathName()}, false);
+    expect(waitUntilSettled(view));
+    expectEquals(describeRows(view), juce::String("one.wav single.wav"));
+
+    view.openPaths({other.getFullPathName(), unsupported.getFullPathName()}, true);
+    expect(waitUntilSettled(view));
+    expectEquals(describeRows(view), juce::String("one.wav single.wav two.wav"));
+
+    view.openPaths({other.getFullPathName(), unsupported.getFullPathName()}, false);
+    expect(waitUntilSettled(view));
+    expectEquals(describeRows(view), juce::String("two.wav"));
 }
 
 /// Creates the suite for the test main.
