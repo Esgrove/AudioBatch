@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import csv
 import io
 import json
@@ -22,6 +23,7 @@ import os
 import shutil
 import signal
 import sqlite3
+import stat
 import string
 import struct
 import subprocess
@@ -786,6 +788,32 @@ class CliIntegration(unittest.TestCase):
                     names = [path.suffix for path in upper.parent.iterdir()]
                     assert len(names) == 2, "Neither recording may be lost"
                     assert names.count(".aif") == 1, "The accepted source must be written"
+
+    @unittest.skipUnless(os.name == "nt", "Only Windows refuses to delete read-only and open files")
+    def test_an_output_that_cannot_be_replaced_leaves_no_backup(self) -> None:
+        """A read-only or locked output stays in place with its source, without links or temporary files beside it."""
+        for state in ("read-only", "locked"):
+            with self.subTest(state=state):
+                source = self.copy_fixture(destination=f"{state}/song.wav")
+                output = self.copy_fixture("sine_stereo_44100_16.aif", f"{state}/song.aif")
+                contents = {path: path.read_bytes() for path in (source, output)}
+                if state == "read-only":
+                    output.chmod(stat.S_IREAD)
+                # Python opens files without sharing them for deletion, as many players do.
+                with output.open("rb") if state == "locked" else contextlib.nullcontext():
+                    result = self.invoke("--normalize", "--delete", "--force", "--output", "json", source, expected=2)
+                record = json.loads(result.stdout)[0]
+                assert "Could not move the existing output file aside" in str(record["error"]), result.stdout
+                assert {path: path.read_bytes() for path in source.parent.iterdir()} == contents
+                output.chmod(stat.S_IREAD | stat.S_IWRITE)
+
+    @unittest.skipUnless(os.name == "nt", "File attributes exist only on Windows")
+    def test_converted_files_are_not_marked_as_temporary(self) -> None:
+        """Backup tools skip files with the temporary attribute."""
+        source = self.copy_fixture(destination="song.wav")
+        self.invoke("--normalize", "--delete", source)
+        attributes = source.with_suffix(".aif").stat().st_file_attributes
+        assert not attributes & stat.FILE_ATTRIBUTE_TEMPORARY, hex(attributes)
 
     def test_in_place_aif_keeps_path_and_cleans_temporary_outputs(self) -> None:
         """AIFF normalization publishes at the original path and retains no transaction files."""

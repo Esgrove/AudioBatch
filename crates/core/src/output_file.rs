@@ -8,7 +8,9 @@
 
 use std::fs;
 #[cfg(unix)]
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::fs::MetadataExt;
+#[cfg(windows)]
+use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -27,6 +29,10 @@ mod windows_recycle_bin;
 
 /// Highest number tried for a backup name when earlier backups are still around.
 const MAXIMUM_BACKUP_INDEX: u32 = 1000;
+
+/// Right to delete an open file, `DELETE` in the Windows API.
+#[cfg(windows)]
+const DELETE_ACCESS: u32 = 0x0001_0000;
 
 /// Identity captured before analysis and rendering, including the platform file identifier.
 /// Validation narrows external-edit races but is not an atomic compare-and-swap of a directory entry.
@@ -300,6 +306,8 @@ pub fn check_output_path(source: &Path, output: &Path, overwrite_existing: bool)
 /// Creates a hidden temporary file in the folder of the output path, removed when dropped.
 ///
 /// The hidden name keeps a half-written output out of folder scans, also after a crash.
+/// The file is created like any other file, because its link becomes the output.
+/// tempfile creates files that only the user can read, and that have the temporary attribute on Windows.
 ///
 /// # Errors
 ///
@@ -312,13 +320,12 @@ pub fn create_temporary_output(output: &Path) -> Result<NamedTempFile, OutputErr
         .and_then(|extension| extension.to_str())
         .map_or_else(String::new, |extension| format!(".{extension}"));
     let prefix = format!(".{stem}_temp");
-    let mut builder = tempfile::Builder::new();
-    builder.prefix(&prefix).suffix(&extension);
-    // Temporary files are private by default, but the output should get the usual permissions.
-    #[cfg(unix)]
-    builder.permissions(fs::Permissions::from_mode(0o666));
-    builder
-        .tempfile_in(directory.unwrap_or_else(|| Path::new(".")))
+    tempfile::Builder::new()
+        .prefix(&prefix)
+        .suffix(&extension)
+        .make_in(directory.unwrap_or_else(|| Path::new(".")), |path| {
+            fs::File::options().read(true).write(true).create_new(true).open(path)
+        })
         .map_err(OutputError::Temporary)
 }
 
@@ -584,7 +591,11 @@ fn keep_new_audio_after_lost_original(temporary: NamedTempFile, output: &Path, s
 
 /// Atomically reserves a backup entry with a hard link before removing the approved output.
 /// No existing backup can be overwritten, including a dangling symbolic link.
+/// A failure leaves no backup behind, because the output is still in place.
 fn claim_backup(output: &Path, identity: &SourceIdentity, hook: &dyn Fn(&str)) -> Result<PathBuf, OutputError> {
+    // Held until the output is removed, because a backup of an output that cannot be removed cannot be removed either.
+    #[cfg(windows)]
+    let _deletion_handle = open_for_deletion(output).map_err(OutputError::Backup)?;
     let name = file_name(output);
     for path in std::iter::once(output.with_file_name(format!(".{name}.backup")))
         .chain((1..=MAXIMUM_BACKUP_INDEX).map(|index| output.with_file_name(format!(".{name}.backup.{index}"))))
@@ -593,9 +604,17 @@ fn claim_backup(output: &Path, identity: &SourceIdentity, hook: &dyn Fn(&str)) -
         match fs::hard_link(output, &path) {
             Ok(()) => {
                 if !identity.owns(output) || !identity.owns(&path) {
+                    // The link holds the file that another program put at the output path, or the one that it replaced.
+                    if identity.owns(&path) || SourceIdentity::capture(output).is_ok_and(|current| current.owns(&path))
+                    {
+                        let _ = fs::remove_file(&path);
+                    }
                     return Err(OutputError::SourceChanged);
                 }
-                fs::remove_file(output).map_err(OutputError::Backup)?;
+                if let Err(error) = fs::remove_file(output) {
+                    let _ = fs::remove_file(&path);
+                    return Err(OutputError::Backup(error));
+                }
                 return Ok(path);
             }
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
@@ -603,6 +622,18 @@ fn claim_backup(output: &Path, identity: &SourceIdentity, hook: &dyn Fn(&str)) -
         }
     }
     Err(OutputError::BackupNamesExhausted)
+}
+
+/// Opens a file with the right to delete it.
+/// No other program can open the file without sharing it for deletion while the handle is open.
+/// Fails for a file that another program has open without sharing it for deletion, and for a read-only file,
+/// which the standard library would delete.
+#[cfg(windows)]
+fn open_for_deletion(path: &Path) -> std::io::Result<fs::File> {
+    if fs::metadata(path)?.permissions().readonly() {
+        return Err(std::io::ErrorKind::PermissionDenied.into());
+    }
+    fs::File::options().access_mode(DELETE_ACCESS).open(path)
 }
 
 /// Restores only an owned backup into an empty destination, retaining it on every failure.

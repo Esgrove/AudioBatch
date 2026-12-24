@@ -613,6 +613,7 @@ including its native file identifier, and syncs the rendered data before touchin
 For a converted source, an existing approved output is hard-linked to an exclusively claimed hidden backup,
 then removed, and the rendered file is published with a hard link that cannot replace a concurrent occupant.
 The converted source is disposed of only while its identity still matches.
+An output that cannot be removed, such as a read-only or locked file on Windows, stays in place without a backup.
 Rollback removes only the transaction's owned output and restores a backup only into an empty entry.
 When external changes or rollback failures prevent restoration, backups and completed audio are retained for recovery.
 The backup is disposed of last after a successful commit.
