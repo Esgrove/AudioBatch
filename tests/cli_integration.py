@@ -1101,6 +1101,16 @@ class CliIntegration(unittest.TestCase):
                 assert source.read_bytes() == contents
                 assert list(self.audio.iterdir()) == [source]
 
+    def test_aiff_header_limits_the_audio(self) -> None:
+        """The frame count of an AIFF header decides where its audio ends, not the size of the sample data."""
+        source = self.copy_fixture("sine_stereo_44100_16.aif")
+        chunks = [
+            (name, with_number(data, 2, ">I", 22_050) if name == b"COMM" else data)
+            for name, data in aiff_chunks(source.read_bytes())
+        ]
+        write_aiff(source, chunks)
+        assert self.analyze(source)[0]["durationSeconds"] == 0.5
+
     def test_extensible_wav_reports_its_valid_bits(self) -> None:
         """Samples can use fewer bits than their container, and the output then needs only those bits."""
         subformat = bytes.fromhex("0100000000001000800000aa00389b71")

@@ -1447,7 +1447,7 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 [[package]]
 name = "symphonia"
 version = "0.6.1"
-source = "git+https://github.com/Esgrove/Symphonia?rev=88d4a0e6febf29503ed85531b04aeec5af964cda#88d4a0e6febf29503ed85531b04aeec5af964cda"
+source = "git+https://github.com/Esgrove/Symphonia?rev=8d1ba893fbf60b6457755da60038e7204b8e8c5c#8d1ba893fbf60b6457755da60038e7204b8e8c5c"
 dependencies = [
  "lazy_static",
  "symphonia-bundle-flac",
@@ -1468,7 +1468,7 @@ dependencies = [
 [[package]]
 name = "symphonia-bundle-flac"
 version = "0.6.1"
-source = "git+https://github.com/Esgrove/Symphonia?rev=88d4a0e6febf29503ed85531b04aeec5af964cda#88d4a0e6febf29503ed85531b04aeec5af964cda"
+source = "git+https://github.com/Esgrove/Symphonia?rev=8d1ba893fbf60b6457755da60038e7204b8e8c5c#8d1ba893fbf60b6457755da60038e7204b8e8c5c"
 dependencies = [
  "log",
  "symphonia-common",
@@ -1479,7 +1479,7 @@ dependencies = [
 [[package]]
 name = "symphonia-bundle-mp3"
 version = "0.6.1"
-source = "git+https://github.com/Esgrove/Symphonia?rev=88d4a0e6febf29503ed85531b04aeec5af964cda#88d4a0e6febf29503ed85531b04aeec5af964cda"
+source = "git+https://github.com/Esgrove/Symphonia?rev=8d1ba893fbf60b6457755da60038e7204b8e8c5c#8d1ba893fbf60b6457755da60038e7204b8e8c5c"
 dependencies = [
  "lazy_static",
  "log",
@@ -1489,7 +1489,7 @@ dependencies = [
 [[package]]
 name = "symphonia-codec-aac"
 version = "0.6.1"
-source = "git+https://github.com/Esgrove/Symphonia?rev=88d4a0e6febf29503ed85531b04aeec5af964cda#88d4a0e6febf29503ed85531b04aeec5af964cda"
+source = "git+https://github.com/Esgrove/Symphonia?rev=8d1ba893fbf60b6457755da60038e7204b8e8c5c#8d1ba893fbf60b6457755da60038e7204b8e8c5c"
 dependencies = [
  "lazy_static",
  "log",
@@ -1500,7 +1500,7 @@ dependencies = [
 [[package]]
 name = "symphonia-codec-adpcm"
 version = "0.6.1"
-source = "git+https://github.com/Esgrove/Symphonia?rev=88d4a0e6febf29503ed85531b04aeec5af964cda#88d4a0e6febf29503ed85531b04aeec5af964cda"
+source = "git+https://github.com/Esgrove/Symphonia?rev=8d1ba893fbf60b6457755da60038e7204b8e8c5c#8d1ba893fbf60b6457755da60038e7204b8e8c5c"
 dependencies = [
  "log",
  "symphonia-core",
@@ -1509,7 +1509,7 @@ dependencies = [
 [[package]]
 name = "symphonia-codec-alac"
 version = "0.6.1"
-source = "git+https://github.com/Esgrove/Symphonia?rev=88d4a0e6febf29503ed85531b04aeec5af964cda#88d4a0e6febf29503ed85531b04aeec5af964cda"
+source = "git+https://github.com/Esgrove/Symphonia?rev=8d1ba893fbf60b6457755da60038e7204b8e8c5c#8d1ba893fbf60b6457755da60038e7204b8e8c5c"
 dependencies = [
  "log",
  "symphonia-common",
@@ -1519,7 +1519,7 @@ dependencies = [
 [[package]]
 name = "symphonia-codec-pcm"
 version = "0.6.1"
-source = "git+https://github.com/Esgrove/Symphonia?rev=88d4a0e6febf29503ed85531b04aeec5af964cda#88d4a0e6febf29503ed85531b04aeec5af964cda"
+source = "git+https://github.com/Esgrove/Symphonia?rev=8d1ba893fbf60b6457755da60038e7204b8e8c5c#8d1ba893fbf60b6457755da60038e7204b8e8c5c"
 dependencies = [
  "log",
  "symphonia-core",
@@ -1528,7 +1528,7 @@ dependencies = [
 [[package]]
 name = "symphonia-codec-vorbis"
 version = "0.6.1"
-source = "git+https://github.com/Esgrove/Symphonia?rev=88d4a0e6febf29503ed85531b04aeec5af964cda#88d4a0e6febf29503ed85531b04aeec5af964cda"
+source = "git+https://github.com/Esgrove/Symphonia?rev=8d1ba893fbf60b6457755da60038e7204b8e8c5c#8d1ba893fbf60b6457755da60038e7204b8e8c5c"
 dependencies = [
  "log",
  "symphonia-common",
@@ -1538,7 +1538,7 @@ dependencies = [
 [[package]]
 name = "symphonia-common"
 version = "0.6.1"
-source = "git+https://github.com/Esgrove/Symphonia?rev=88d4a0e6febf29503ed85531b04aeec5af964cda#88d4a0e6febf29503ed85531b04aeec5af964cda"
+source = "git+https://github.com/Esgrove/Symphonia?rev=8d1ba893fbf60b6457755da60038e7204b8e8c5c#8d1ba893fbf60b6457755da60038e7204b8e8c5c"
 dependencies = [
  "log",
  "symphonia-core",
@@ -1547,7 +1547,7 @@ dependencies = [
 [[package]]
 name = "symphonia-core"
 version = "0.6.1"
-source = "git+https://github.com/Esgrove/Symphonia?rev=88d4a0e6febf29503ed85531b04aeec5af964cda#88d4a0e6febf29503ed85531b04aeec5af964cda"
+source = "git+https://github.com/Esgrove/Symphonia?rev=8d1ba893fbf60b6457755da60038e7204b8e8c5c#8d1ba893fbf60b6457755da60038e7204b8e8c5c"
 dependencies = [
  "bitflags",
  "bytemuck",
@@ -1561,7 +1561,7 @@ dependencies = [
 [[package]]
 name = "symphonia-format-isomp4"
 version = "0.6.1"
-source = "git+https://github.com/Esgrove/Symphonia?rev=88d4a0e6febf29503ed85531b04aeec5af964cda#88d4a0e6febf29503ed85531b04aeec5af964cda"
+source = "git+https://github.com/Esgrove/Symphonia?rev=8d1ba893fbf60b6457755da60038e7204b8e8c5c#8d1ba893fbf60b6457755da60038e7204b8e8c5c"
 dependencies = [
  "log",
  "symphonia-common",
@@ -1572,7 +1572,7 @@ dependencies = [
 [[package]]
 name = "symphonia-format-mkv"
 version = "0.6.1"
-source = "git+https://github.com/Esgrove/Symphonia?rev=88d4a0e6febf29503ed85531b04aeec5af964cda#88d4a0e6febf29503ed85531b04aeec5af964cda"
+source = "git+https://github.com/Esgrove/Symphonia?rev=8d1ba893fbf60b6457755da60038e7204b8e8c5c#8d1ba893fbf60b6457755da60038e7204b8e8c5c"
 dependencies = [
  "lazy_static",
  "log",
@@ -1583,7 +1583,7 @@ dependencies = [
 [[package]]
 name = "symphonia-format-ogg"
 version = "0.6.1"
-source = "git+https://github.com/Esgrove/Symphonia?rev=88d4a0e6febf29503ed85531b04aeec5af964cda#88d4a0e6febf29503ed85531b04aeec5af964cda"
+source = "git+https://github.com/Esgrove/Symphonia?rev=8d1ba893fbf60b6457755da60038e7204b8e8c5c#8d1ba893fbf60b6457755da60038e7204b8e8c5c"
 dependencies = [
  "log",
  "symphonia-common",
@@ -1594,7 +1594,7 @@ dependencies = [
 [[package]]
 name = "symphonia-format-riff"
 version = "0.6.1"
-source = "git+https://github.com/Esgrove/Symphonia?rev=88d4a0e6febf29503ed85531b04aeec5af964cda#88d4a0e6febf29503ed85531b04aeec5af964cda"
+source = "git+https://github.com/Esgrove/Symphonia?rev=8d1ba893fbf60b6457755da60038e7204b8e8c5c#8d1ba893fbf60b6457755da60038e7204b8e8c5c"
 dependencies = [
  "extended",
  "log",
@@ -1605,7 +1605,7 @@ dependencies = [
 [[package]]
 name = "symphonia-metadata"
 version = "0.6.1"
-source = "git+https://github.com/Esgrove/Symphonia?rev=88d4a0e6febf29503ed85531b04aeec5af964cda#88d4a0e6febf29503ed85531b04aeec5af964cda"
+source = "git+https://github.com/Esgrove/Symphonia?rev=8d1ba893fbf60b6457755da60038e7204b8e8c5c#8d1ba893fbf60b6457755da60038e7204b8e8c5c"
 dependencies = [
  "lazy_static",
  "log",
