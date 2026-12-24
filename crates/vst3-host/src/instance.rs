@@ -504,6 +504,10 @@ impl PluginInstance {
         }
         // SAFETY: the processor is valid and its component is active.
         unsafe { parts.processor.setProcessing(1) };
+        // A plugin reports the latency of its new setup while it is activated,
+        // and the owner reads the latency once that has succeeded.
+        // Keeping the report would activate the plugin a second time for the same latency.
+        parts.handler.clear_latency_change();
         self.core.active.store(true, Ordering::Release);
         Ok(())
     }
@@ -1114,7 +1118,7 @@ fn connect(component: &ComPtr<IComponent>, controller: &ComPtr<IEditController>)
 
 #[cfg(test)]
 mod test_lifecycle {
-    use audiobatch_test_plugin::{Kind, take_recorded_calls};
+    use audiobatch_test_plugin::{Kind, RELOAD_TRIGGER_PARAMETER, take_recorded_calls};
 
     use super::*;
     use crate::test_helpers::{
@@ -1174,6 +1178,44 @@ mod test_lifecycle {
             };
             assert_eq!(call.thread, expected, "{} ran on the wrong thread", call.name);
         }
+    }
+
+    /// The latency that a plugin reports while it is activated belongs to that activation.
+    #[test]
+    fn a_latency_reported_during_activation_needs_no_other_activation() {
+        /// Most activations that the test follows, since a kept report would lead to another one every time.
+        const LIMIT: usize = 4;
+        let latencies = on_ui(|ui| {
+            let mut instance = active_instance(ui, Kind::LatencyReport, 2)?;
+            let mut latencies = vec![instance.latency_samples(ui)];
+            // The owner prepares a plugin again whenever it asks for that.
+            while latencies.len() < LIMIT && instance.take_restart_flags().action().is_some() {
+                instance.deactivate(ui)?;
+                instance.activate(ui)?;
+                latencies.push(instance.latency_samples(ui));
+            }
+            anyhow::Ok(latencies)
+        })
+        .expect("latency reporting instance");
+        // The latency of this plugin is the number of its activations.
+        assert_eq!(latencies, [1]);
+    }
+
+    #[test]
+    fn an_activation_keeps_the_requests_that_it_does_not_answer() {
+        let (before, after) = on_ui(|ui| {
+            let mut instance = active_instance(ui, Kind::LatencyReport, 2)?;
+            instance.deactivate(ui)?;
+            let _ = instance.take_restart_flags();
+            instance.set_parameter(ui, RELOAD_TRIGGER_PARAMETER, 1.0)?;
+            let before = instance.take_restart_flags();
+            instance.set_parameter(ui, RELOAD_TRIGGER_PARAMETER, 1.0)?;
+            instance.activate(ui)?;
+            anyhow::Ok((before, instance.take_restart_flags()))
+        })
+        .expect("latency reporting instance");
+        assert!(before.reload_component() && before.io_changed() && before.latency_changed());
+        assert!(after.reload_component() && after.io_changed() && !after.latency_changed());
     }
 
     #[test]

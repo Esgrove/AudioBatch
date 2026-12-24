@@ -11,8 +11,8 @@
 
 use std::array;
 use std::collections::VecDeque;
-use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::ffi::{CStr, c_void};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use vst3::Steinberg::Vst::{
@@ -35,7 +35,10 @@ use crate::{
 };
 
 /// Id of the message the processor sends to its controller when they are connected.
-pub const CONNECTED_MESSAGE: &std::ffi::CStr = c"TestProcessorConnected";
+pub const CONNECTED_MESSAGE: &CStr = c"TestProcessorConnected";
+
+/// Id of the message that asks the controller to report a changed latency to the host.
+pub const LATENCY_MESSAGE: &CStr = c"TestProcessorLatency";
 
 /// The component and audio processor of a fake plugin.
 pub struct TestProcessor {
@@ -51,6 +54,8 @@ pub struct TestProcessor {
     flush_failure: AtomicBool,
     /// Whether the activation retry fixture has rejected its first attempt.
     activation_rejected: AtomicBool,
+    /// Number of accepted activations.
+    activations: AtomicU32,
     /// Arrangement of the main input bus.
     input_arrangement: AtomicU64,
     /// Arrangement of the main output bus.
@@ -59,6 +64,8 @@ pub struct TestProcessor {
     delay_lines: Mutex<Vec<VecDeque<f32>>>,
     /// The host context from `initialize`.
     host: Mutex<Option<ComPtr<IHostApplication>>>,
+    /// The connected controller.
+    controller: Mutex<Option<ComPtr<IConnectionPoint>>>,
 }
 
 impl Class for TestProcessor {
@@ -80,10 +87,12 @@ impl TestProcessor {
             reload_required: AtomicBool::new(false),
             flush_failure: AtomicBool::new(false),
             activation_rejected: AtomicBool::new(false),
+            activations: AtomicU32::new(0),
             input_arrangement: AtomicU64::new(arrangement),
             output_arrangement: AtomicU64::new(arrangement),
             delay_lines: Mutex::new(Vec::new()),
             host: Mutex::new(None),
+            controller: Mutex::new(None),
         }
     }
 
@@ -111,7 +120,8 @@ impl TestProcessor {
             | Kind::ManyParameters
             | Kind::FlushFailing
             | Kind::ReloadRequired
-            | Kind::ActivationRetry => input == output && (input == SpeakerArr::kMono || input == SpeakerArr::kStereo),
+            | Kind::ActivationRetry
+            | Kind::LatencyReport => input == output && (input == SpeakerArr::kMono || input == SpeakerArr::kStereo),
         }
     }
 
@@ -185,17 +195,19 @@ impl TestProcessor {
             | Kind::ManyParameters
             | Kind::FlushFailing
             | Kind::ReloadRequired
-            | Kind::ActivationRetry => input * gain,
+            | Kind::ActivationRetry
+            | Kind::LatencyReport => input * gain,
             Kind::Delay => delayed(delay_lines) * gain,
             Kind::Echo => ECHO_LEVEL.mul_add(delayed(delay_lines), input) * gain,
             Kind::NotFinite => f32::NAN,
         }
     }
 
-    /// Sends the connected message to the controller.
-    fn send_connected_message(&self, other: &ComRef<'_, IConnectionPoint>) {
+    /// Sends a message with the latency to the connected controller.
+    fn send_message(&self, id: &CStr, latency: u32) {
         let host = self.host.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        let Some(host) = host else {
+        let controller = self.controller.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let (Some(host), Some(controller)) = (host, controller) else {
             return;
         };
         let mut class_id: TUID = IMessage::IID.map(u8::cast_signed);
@@ -212,11 +224,11 @@ impl TestProcessor {
         };
         // SAFETY: the message, its attribute list, and the controller are valid for the calls.
         unsafe {
-            message.setMessageID(CONNECTED_MESSAGE.as_ptr());
+            message.setMessageID(id.as_ptr());
             if let Some(attributes) = ComRef::from_raw(message.getAttributes()) {
-                attributes.setInt(c"latency".as_ptr(), i64::from(DELAY_LATENCY));
+                attributes.setInt(c"latency".as_ptr(), i64::from(latency));
             }
-            other.notify(message.as_ptr());
+            controller.notify(message.as_ptr());
         }
     }
 }
@@ -319,6 +331,10 @@ impl IComponentTrait for TestProcessor {
                 return kResultFalse;
             }
             self.reset_delay_lines();
+            let activations = self.activations.fetch_add(1, Ordering::Relaxed) + 1;
+            if self.kind == Kind::LatencyReport {
+                self.send_message(LATENCY_MESSAGE, activations);
+            }
         }
         kResultOk
     }
@@ -431,7 +447,11 @@ impl IAudioProcessorTrait for TestProcessor {
     }
 
     unsafe fn getLatencySamples(&self) -> u32 {
-        if self.kind == Kind::Delay { DELAY_LATENCY } else { 0 }
+        match self.kind {
+            Kind::Delay => DELAY_LATENCY,
+            Kind::LatencyReport => self.activations.load(Ordering::Relaxed),
+            _ => 0,
+        }
     }
 
     unsafe fn setupProcessing(&self, setup: *mut ProcessSetup) -> tresult {
@@ -532,12 +552,14 @@ impl IConnectionPointTrait for TestProcessor {
         let Some(other) = (unsafe { ComRef::from_raw(other) }) else {
             return kInvalidArgument;
         };
-        self.send_connected_message(&other);
+        *self.controller.lock().unwrap_or_else(PoisonError::into_inner) = Some(other.to_com_ptr());
+        self.send_message(CONNECTED_MESSAGE, DELAY_LATENCY);
         kResultOk
     }
 
     unsafe fn disconnect(&self, _other: *mut IConnectionPoint) -> tresult {
         self.record("component.disconnect");
+        *self.controller.lock().unwrap_or_else(PoisonError::into_inner) = None;
         kResultOk
     }
 

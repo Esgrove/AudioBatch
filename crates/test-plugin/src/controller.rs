@@ -25,7 +25,7 @@ use vst3::Steinberg::{
 use vst3::{Class, ComPtr, ComRef};
 use vst3_host::strings::to_utf16;
 
-use crate::processor::CONNECTED_MESSAGE;
+use crate::processor::{CONNECTED_MESSAGE, LATENCY_MESSAGE};
 use crate::{
     BULK_PARAMETER_COUNT, BULK_PARAMETER_START, EDIT_TRIGGER_PARAMETER, FLUSH_FAILURE_PARAMETER, GAIN_PARAMETER,
     INITIAL_CONTROLLER_STATE, RELOAD_TRIGGER_PARAMETER, record,
@@ -61,6 +61,15 @@ impl TestController {
     /// Logs a call when this controller records.
     fn record(&self, name: &'static str) {
         record(self.recording, name);
+    }
+
+    /// Asks the component handler for a restart with a combination of flags.
+    fn request_restart(&self, flags: i64) {
+        let handler = self.handler.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        if let Some(handler) = handler {
+            // SAFETY: the host handler remains alive through the call.
+            unsafe { handler.restartComponent(i32::try_from(flags).expect("restart bits fit")) };
+        }
     }
 
     /// Reports a gain edit to the component handler.
@@ -201,14 +210,11 @@ impl IEditControllerTrait for TestController {
             }
             FLUSH_FAILURE_PARAMETER => kResultOk,
             RELOAD_TRIGGER_PARAMETER => {
-                let handler = self.handler.lock().unwrap_or_else(PoisonError::into_inner).clone();
-                if let Some(handler) = handler {
-                    let flags = i64::from(RestartFlags_::kReloadComponent)
+                self.request_restart(
+                    i64::from(RestartFlags_::kReloadComponent)
                         | i64::from(RestartFlags_::kIoChanged)
-                        | i64::from(RestartFlags_::kLatencyChanged);
-                    // SAFETY: the host handler remains alive through the call.
-                    unsafe { handler.restartComponent(i32::try_from(flags).expect("restart bits fit")) };
-                }
+                        | i64::from(RestartFlags_::kLatencyChanged),
+                );
                 kResultOk
             }
             _ if id >= BULK_PARAMETER_START && (id - BULK_PARAMETER_START) < BULK_PARAMETER_COUNT as u32 => kResultOk,
@@ -247,9 +253,15 @@ impl IConnectionPointTrait for TestController {
         };
         // SAFETY: the message is valid, and its id is a null-terminated string or null.
         let id = unsafe { message.getMessageID() };
+        if id.is_null() {
+            return kResultOk;
+        }
         // SAFETY: a non-null id is a null-terminated string that lives as long as the message.
-        if !id.is_null() && unsafe { CStr::from_ptr(id) } == CONNECTED_MESSAGE {
+        let id = unsafe { CStr::from_ptr(id) };
+        if id == CONNECTED_MESSAGE {
             self.record("controller.notify");
+        } else if id == LATENCY_MESSAGE {
+            self.request_restart(i64::from(RestartFlags_::kLatencyChanged));
         }
         kResultOk
     }

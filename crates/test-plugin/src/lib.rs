@@ -4,7 +4,8 @@
 //! The kinds differ in what they do to the audio and which bus arrangements they accept:
 //! a plain gain, a delay that reports its latency, an echo with a tail and a sidechain input,
 //! a plugin that outputs NaN, mono-only and stereo-only plugins, a recorder that logs every call it gets,
-//! and a plugin whose processing and component state calls fail.
+//! a plugin whose processing and component state calls fail,
+//! and a plugin that reports a changed latency while it is activated.
 //!
 //! `factory()` returns the plugin factory for use inside the test process.
 //! The `module` example builds the same factory into a library with the VST3 entry points,
@@ -108,11 +109,14 @@ pub enum Kind {
     ReloadRequired,
     /// Rejects its first activation, then accepts subsequent attempts.
     ActivationRetry,
+    /// Reports a changed latency from inside every activation.
+    /// Its latency is the number of its activations, so a test can count them.
+    LatencyReport,
 }
 
 impl Kind {
     /// Every kind, in the order the factory lists them.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Gain,
         Self::Delay,
         Self::Echo,
@@ -125,6 +129,7 @@ impl Kind {
         Self::FlushFailing,
         Self::ReloadRequired,
         Self::ActivationRetry,
+        Self::LatencyReport,
     ];
 
     /// Returns the kind whose component has a class id.
@@ -148,6 +153,7 @@ impl Kind {
             Self::FlushFailing => 10,
             Self::ReloadRequired => 11,
             Self::ActivationRetry => 12,
+            Self::LatencyReport => 13,
         };
         uid(0x5A1C_0000, 0x0000_4000, 0x8000_0000, index)
     }
@@ -168,6 +174,7 @@ impl Kind {
             Self::FlushFailing => "Test Flush Failing",
             Self::ReloadRequired => "Test Reload Required",
             Self::ActivationRetry => "Test Activation Retry",
+            Self::LatencyReport => "Test Latency Report",
         }
     }
 
@@ -185,7 +192,8 @@ impl Kind {
             | Self::ManyParameters
             | Self::FlushFailing
             | Self::ReloadRequired
-            | Self::ActivationRetry => "Fx|Dynamics",
+            | Self::ActivationRetry
+            | Self::LatencyReport => "Fx|Dynamics",
         }
     }
 

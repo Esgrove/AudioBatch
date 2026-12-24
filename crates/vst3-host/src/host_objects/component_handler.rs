@@ -129,6 +129,13 @@ impl ComponentHandler {
         RestartFlags(self.restart_flags.swap(0, Ordering::AcqRel))
     }
 
+    /// Clears a requested restart for a changed latency and keeps the other requests.
+    pub fn clear_latency_change(&self) {
+        // The bindings give the flag another integer type on each platform.
+        let flag = i64::from(RestartFlags_::kLatencyChanged) as i32;
+        self.restart_flags.fetch_and(!flag, Ordering::AcqRel);
+    }
+
     /// Returns and clears whether the plugin reported a change.
     pub fn take_dirty(&self) -> bool {
         self.dirty.swap(false, Ordering::AcqRel)

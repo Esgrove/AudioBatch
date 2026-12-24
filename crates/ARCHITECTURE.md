@@ -790,7 +790,8 @@ Dropping the last reference tears the plugin down on the UI thread, posting the 
 **Host objects.**
 `host_objects/` implements the COM objects the host gives to plugins.
 `HostApplication` is the context plugins are initialized with, and creates messages and attribute lists.
-`MemoryStream` carries state, `ComponentHandler` queues the controller's edits and collects restart requests,
+`MemoryStream` carries state, `ComponentHandler` queues the controller's edits and collects restart requests
+except for a latency reported during activation, which is read right after it,
 and `ParameterChanges` delivers values to `process`.
 None of them lock or allocate in the calls a plugin makes from its processing thread.
 
