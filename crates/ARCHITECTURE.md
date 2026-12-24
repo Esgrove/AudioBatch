@@ -210,6 +210,7 @@ and `render.rs` the layout.
 `enrichment.rs` admits post-load artifact work, and `gain_writer.rs` coalesces explicit gain persistence.
 `gain_loudness.rs` owns the debounced, cancellable selected-file prediction worker,
 sharing decoder admission with enrichment and rejecting stale source, selection, or gain results.
+A due prediction goes before the next file that enrichment has queued.
 `panel_widths.rs` owns responsive panel widths and their persisted scales.
 
 ```mermaid

@@ -563,6 +563,8 @@ impl AppView {
             worker.await;
             let _ = this.update(cx, |view, cx| {
                 view.enrichment.complete(&request);
+                // A due estimate takes the reader slot before the next queued source, which waits for it to finish.
+                view.update_gain_prediction(cx);
                 view.request_selected_enrichment(cx);
                 view.start_enrichment(cx);
                 cx.notify();

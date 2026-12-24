@@ -4030,6 +4030,54 @@ fn integration_playback_and_folder_menu_preferences(cx: &mut TestAppContext) {
     );
 }
 
+/// Changes the gain of the selected file while many files wait for background repair.
+/// The estimate is made after the job in progress, not after the whole queue.
+#[gpui_kit::test]
+async fn integration_gained_loudness_goes_before_background_repair(cx: &mut TestAppContext) {
+    const FILES: usize = 12;
+    let workflow = Workflow::new(cx);
+    let sources: Vec<_> = (0..FILES)
+        .map(|index| workflow.copy("sine_stereo_44100_16.wav", &format!("repair-{index}.wav")))
+        .collect();
+    let selected = &sources[0];
+    workflow.add(sources.clone(), cx);
+    workflow.idle(cx).await;
+    workflow.select(selected, cx);
+    workflow.preview(selected, cx).await;
+    cx.run_until_parked();
+    let repaired_before_estimate = Rc::new(Cell::new(None));
+    let observed = Rc::clone(&repaired_before_estimate);
+    let subscription = cx.update(|cx| {
+        cx.observe(&workflow.view, move |view, cx| {
+            let view = view.read(cx);
+            if observed.get().is_none() && view.gained_loudness(cx).is_some() {
+                let progress = view.enrichment.progress();
+                observed.set(Some(progress.map_or(FILES, |progress| progress.completed)));
+            }
+        })
+    });
+    workflow.view.update(cx, |view, cx| {
+        view.enrichment.invalidate();
+        view.resume_enrichment(cx);
+        assert!(view.enrichment.has_active_reader());
+        view.change_selected_gain(6.0, cx);
+        view.update_gain_prediction(cx);
+    });
+    // The debounce of the gain runs in real time, while the readers wait for the test to run them.
+    std::thread::sleep(Duration::from_millis(400));
+    cx.run_until_parked();
+    drop(subscription);
+    assert_eq!(
+        repaired_before_estimate.get(),
+        Some(1),
+        "files repaired before the estimate of the selected one"
+    );
+    cx.read(|cx| {
+        let progress = workflow.view.read(cx).enrichment.progress();
+        assert_eq!(progress, None, "the repair goes on after the estimate");
+    });
+}
+
 /// Exercises transient prediction publication through the production view without any plugin or output file.
 #[gpui_kit::test]
 async fn integration_gained_loudness_rejects_stale_gain_selection_and_toggle(cx: &mut TestAppContext) {
