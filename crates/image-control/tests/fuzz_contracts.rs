@@ -8,7 +8,7 @@ use proptest::collection::vec;
 use proptest::prelude::*;
 
 /// Committed host states of every version.
-const STATES: [&[u8]; 3] = [
+const STATES: [&[u8]; 4] = [
     include_bytes!("documents/state-v1.json"),
     include_bytes!("documents/state-v2.json"),
     include_bytes!("documents/state-v3.json"),
@@ -82,7 +82,7 @@ proptest! {
     /// Mutated documents are restored completely or change nothing.
     #[test]
     fn mutated_documents_keep_the_fuzzed_contracts(
-        document in prop::sample::select([STATES, PRESETS].concat()),
+        document in prop::sample::select([STATES.as_slice(), PRESETS.as_slice()].concat()),
         mutations in vec(mutation(), 1..4),
     ) {
         let mut document = document.to_vec();
