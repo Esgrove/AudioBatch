@@ -9,6 +9,7 @@
 #include <juce_graphics/juce_graphics.h>
 
 #include <array>
+#include <cstdint>
 #include <optional>
 
 namespace juce

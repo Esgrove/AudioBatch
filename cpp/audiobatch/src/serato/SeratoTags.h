@@ -12,6 +12,10 @@
 #include <string_view>
 
 #include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
 
 namespace TagLib
 {

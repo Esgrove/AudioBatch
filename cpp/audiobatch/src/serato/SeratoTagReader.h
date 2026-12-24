@@ -6,6 +6,9 @@
 #include "serato/SeratoTags.h"
 #include "utils/ThreadUtils.h"
 
+#include <span>
+#include <vector>
+
 namespace audiobatch::serato
 {
 [[nodiscard]] TagReadResult readTag(

@@ -8,6 +8,7 @@
 #include "analysis/AudioAnalysisTypes.h"
 #include "utils/FileUtils.h"
 
+#include <cstdint>
 #include <expected>
 #include <memory>
 #include <optional>

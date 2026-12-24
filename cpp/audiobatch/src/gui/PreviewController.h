@@ -12,6 +12,7 @@
 #include <JuceHeader.h>
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <variant>

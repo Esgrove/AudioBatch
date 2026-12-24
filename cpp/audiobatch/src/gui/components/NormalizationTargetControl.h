@@ -8,6 +8,8 @@
 
 #include <JuceHeader.h>
 
+#include <functional>
+
 namespace audiobatch
 {
 /// Peak and Loudness mode buttons on one row,

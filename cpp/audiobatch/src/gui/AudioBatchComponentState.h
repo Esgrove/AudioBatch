@@ -10,6 +10,7 @@
 
 #include <JuceHeader.h>
 
+#include <cstdint>
 #include <optional>
 #include <set>
 #include <variant>

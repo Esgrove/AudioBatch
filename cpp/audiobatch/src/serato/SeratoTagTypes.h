@@ -9,9 +9,13 @@
 #include <juce_graphics/juce_graphics.h>
 
 #include <algorithm>
+#include <array>
+#include <cstdint>
 #include <expected>
+#include <optional>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace audiobatch::serato
 {

@@ -10,6 +10,7 @@
 #include "utils/StringFormat.h"
 #include "utils/ThreadUtils.h"
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <utility>
