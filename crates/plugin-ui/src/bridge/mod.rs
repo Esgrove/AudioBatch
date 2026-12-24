@@ -227,10 +227,7 @@ impl<P: EditorProgram> Editor<P> {
             .with_resizable(true)
             .with_fallback_scale_factor(fallback_scale)
             .with_min_size(Some(window_limit(P::EDITOR_SIZES.minimum, 1.0)))
-            .with_max_size(Some(window_limit(
-                P::EDITOR_SIZES.maximum,
-                EditorScale::MAXIMUM_FACTOR,
-            )))
+            .with_max_size(Some(window_limit(P::EDITOR_SIZES.maximum, EditorScale::MAXIMUM_FACTOR)))
             .with_poll_interval(DISPLAY_INTERVAL)
             .with_key_claim(move |key, modifiers| P::claims_key(key, modifiers, claim_shortcuts.load()))
             // Baseview paces native draws with the NSView display link on macOS

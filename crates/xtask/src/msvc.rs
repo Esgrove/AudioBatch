@@ -132,7 +132,11 @@ fn changed_variables(dump: &str, current: impl Fn(&str) -> Option<String>) -> BT
         .filter(|(name, _)| !name.is_empty() && !name.eq_ignore_ascii_case("PROMPT"))
         .filter(|(name, value)| current(name).as_deref() != Some(value))
         .map(|(name, value)| {
-            let name = if name.eq_ignore_ascii_case("PATH") { "PATH" } else { name };
+            let name = if name.eq_ignore_ascii_case("PATH") {
+                "PATH"
+            } else {
+                name
+            };
             (name.to_owned(), value.to_owned())
         })
         .collect()

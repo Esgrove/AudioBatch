@@ -414,7 +414,10 @@ impl<'a> Toolchain<'a> {
             let command = self
                 .runner(executable, &format!("own-{name}-{case}"), "45")
                 .args(["--argument=--case".to_owned(), format!("--argument={case}")])
-                .args(["--argument=--bundle".to_owned(), format!("--argument={}", slashed(bundle))])
+                .args([
+                    "--argument=--bundle".to_owned(),
+                    format!("--argument={}", slashed(bundle)),
+                ])
                 .args(options.iter().copied())
                 // The host accepts only packages in the artifact directory that it is told about.
                 .env("CARGO_TARGET_DIR", slashed(&self.target));

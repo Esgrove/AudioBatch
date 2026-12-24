@@ -24,7 +24,7 @@ use iced_baseview::futures::task::{ArcWake, waker_ref};
 
 thread_local! {
     /// Supplies only the current UI window. The scope guard always restores the slot before returning.
-    /// ManuallyDrop prevents registering a plugin TLS destructor on a host UI thread that may outlive module unload.
+    /// `ManuallyDrop` prevents registering a plugin TLS destructor on a host UI thread that may outlive module unload.
     static CONSTRUCTION: ManuallyDrop<RefCell<Option<Arc<Shared>>>> =
         const { ManuallyDrop::new(RefCell::new(None)) };
 }

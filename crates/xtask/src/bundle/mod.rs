@@ -143,7 +143,10 @@ impl BuildContext {
             .arg(format!("-DCMAKE_OSX_ARCHITECTURES={}", self.architecture.cmake_name()))
             .arg(format!("-DCMAKE_OSX_DEPLOYMENT_TARGET={MINIMUM_MACOS_VERSION}"))
             .arg(format!("-DIMAGE_CONTROL_AU_PRODUCT={}", self.product.audio_unit))
-            .arg(format!("-DIMAGE_CONTROL_RUST_LIBRARY={}", self.static_library().display()))
+            .arg(format!(
+                "-DIMAGE_CONTROL_RUST_LIBRARY={}",
+                self.static_library().display()
+            ))
             .arg(format!("-DIMAGE_CONTROL_VERSION={}", self.version))
             // Configure the isolated host without building or running it during packaging.
             .arg("-DIMAGE_CONTROL_AU_BUILD_TESTS=ON")
