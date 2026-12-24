@@ -84,7 +84,10 @@ struct ParameterChoice final {
     std::unique_ptr<plugin_shared::HistoryChoiceAttachment> attachment;
 };
 
-/// The Solo button and the trims of one band, in a row of the Bands card.
+/// Number of sliders of a band: the Mid, Side, and Width trims, and the crossover above the band.
+inline constexpr std::size_t BAND_SLIDER_COUNT {4};
+
+/// The Solo button and the trims of one band in the Bands card.
 struct BandTrimRow final {
     /// Name of the band, such as "Low", which depends on the band count.
     juce::Label name;
@@ -92,6 +95,8 @@ struct BandTrimRow final {
     juce::DrawableButton solo {"Solo", juce::DrawableButton::ImageFitted};
     /// Binds the Solo button to the band's solo parameter. Declared after the button, so it detaches first.
     std::unique_ptr<plugin_shared::HistoryButtonAttachment> soloAttachment;
+    /// Captions beside the sliders, shown while the sliders of a band are on several lines.
+    std::array<juce::Label, BAND_SLIDER_COUNT> captions;
     /// Mid trim of the band.
     ParameterSlider mid;
     /// Side trim of the band.
@@ -289,8 +294,8 @@ private:
     juce::Label bandsTitle;
     /// Number of bands.
     ParameterChoice bandCount {{"2", "3", "4"}, plugin_shared::RadioStyle::segments};
-    /// Column captions of the band rows: Mid, Side, Width, and Crossover.
-    std::array<juce::Label, 4> bandColumnCaptions;
+    /// Captions above the sliders of the bands, shown while each band has all of them on one line.
+    std::array<juce::Label, BAND_SLIDER_COUNT> bandColumnCaptions;
     /// The trims of each band.
     std::array<BandTrimRow, MAX_BANDS> bandRows;
     /// The crossover at the top of each band but the highest.

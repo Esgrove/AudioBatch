@@ -145,6 +145,65 @@ TEST(EditorWindow, ScopePlacementFollowsTheWindow)
     EXPECT_TRUE(control<juce::Component>(editor, "crossover3")->isVisible());
 }
 
+/// The sliders of the bands stand on one line in a low window, on two in a higher one,
+/// and each on a line of its own in a high one, in the order that the keyboard follows.
+/// More height never gives fewer lines, every band has the same, and no slider is narrower than on one line.
+TEST(EditorWindow, BandSlidersTakeMoreLinesInAHigherWindow)
+{
+    MSControlProcessor processor;
+    MSControlEditor editor(processor);
+    for (const auto& [bands, lowest] : {std::pair {2, 2}, std::pair {3, 1}, std::pair {4, 1}}) {
+        setPlainValue(processor, BAND_COUNT_ID, static_cast<float>(bands - 2));
+        editor.refresh();
+        for (const int width : {EDITOR_MIN_WIDTH, EDITOR_DEFAULT_WIDTH, EDITOR_MAX_WIDTH}) {
+            int previous = lowest;
+            for (int height = EDITOR_MIN_HEIGHT; height <= EDITOR_MAX_HEIGHT; height += 16) {
+                SCOPED_TRACE(juce::String(bands) + " bands, " + juce::String(width) + "x" + juce::String(height));
+                editor.setSize(width, height);
+                expectTidyLayout(editor);
+                std::vector<int> lines;
+                for (int band = 1; band <= bands; ++band) {
+                    std::vector<juce::Rectangle<int>> sliders;
+                    for (const auto* name : {"_mid", "_side", "_width"}) {
+                        sliders.push_back(
+                            control<juce::Component>(editor, "band" + juce::String(band) + name)->getBounds()
+                        );
+                    }
+                    if (band < bands) {
+                        const auto* crossover = control<juce::Component>(editor, "crossover" + juce::String(band));
+                        EXPECT_TRUE(crossover->isVisible());
+                        sliders.push_back(crossover->getBounds());
+                    }
+                    const int oneLineWidth = (editor.getCards()[MAIN_CARD_COUNT].getWidth() - 24 - 92 - 36) / 4;
+                    for (std::size_t slider = 0; slider < sliders.size(); ++slider) {
+                        EXPECT_GE(sliders.at(slider).getWidth(), oneLineWidth);
+                        if (slider > 0) {
+                            const auto& before = sliders.at(slider - 1);
+                            const auto& after = sliders.at(slider);
+                            EXPECT_TRUE(
+                                after.getY() > before.getY()
+                                || (after.getY() == before.getY() && after.getX() > before.getX())
+                            );
+                        }
+                    }
+                    if (sliders.at(0).getY() == sliders.at(2).getY()) {
+                        lines.push_back(1);
+                    } else {
+                        lines.push_back(sliders.at(0).getY() == sliders.at(1).getY() ? 2 : 4);
+                    }
+                }
+                EXPECT_EQ(std::ranges::count(lines, lines.front()), bands);
+                EXPECT_GE(lines.front(), previous);
+                if (height == EDITOR_MIN_HEIGHT) {
+                    EXPECT_EQ(lines.front(), lowest);
+                }
+                previous = lines.front();
+            }
+            EXPECT_EQ(previous, 4);
+        }
+    }
+}
+
 /// A chosen side holds at every window size: the scope is there or in the place of the control cards, never elsewhere.
 /// It takes the side as soon as there is room, grows without a jump, and nothing overlaps or leaves the area.
 TEST(EditorWindow, AChosenSideHoldsAtEverySize)

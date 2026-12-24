@@ -100,7 +100,8 @@ Bands with the band count and one row per band with its Solo button and trims, a
 Soloing every band plays the same as soloing none.
 The window resizes freely from 740 by 512 to 2040 by 1200 pixels at a scale of 100%,
 and neither the band count nor the stereo scope changes its size.
-Extra width goes to the sliders and the peak meters, and extra height mostly to the band rows.
+Extra width goes to the sliders and the peak meters, and extra height mostly to the bands,
+whose sliders move from one line to two lines and then to a line each.
 The peak meters take most of the Meters card, and all the width beyond the largest size of the correlation meter.
 The controls share ImageControl's slider gestures:
 double-click to reset, Shift for fine steps, the arrow keys, and numeric entry.

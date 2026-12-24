@@ -78,8 +78,16 @@ constexpr int SOLO_BUTTON_SIZE {22};
 constexpr int BAND_ROW_MIN_HEIGHT {28};
 /// Largest height of a band row, which keeps the rows of a high editor together below their captions.
 constexpr int BAND_ROW_MAX_HEIGHT {56};
-/// Number of slider columns in a band row: Mid, Side, Width, and the crossover above the band.
-constexpr int BAND_COLUMNS {4};
+/// Number of sliders of a band as a length of a layout.
+constexpr int BAND_SLIDERS {static_cast<int>(BAND_SLIDER_COUNT)};
+/// Smallest and largest height of one of several lines of sliders in a band.
+constexpr int BAND_LINE_MIN_HEIGHT {28};
+constexpr int BAND_LINE_MAX_HEIGHT {34};
+/// Smallest and largest gap between bands with several lines, which keeps the lines of a band together.
+constexpr int BAND_MIN_GAP {8};
+constexpr int BAND_MAX_GAP {32};
+/// Width of the caption beside a slider in a band with several lines, which fits "Crossover".
+constexpr int BAND_CAPTION_WIDTH {66};
 /// Smallest height of one horizontal peak meter.
 constexpr int METER_ROW_HEIGHT {14};
 /// Gap between the Mid and Side peak meters.
@@ -205,6 +213,19 @@ int cardGrowth(const int extraHeight, const float share, const int largest)
     return std::min(largest, juce::roundToInt(static_cast<float>(extraHeight) * share));
 }
 
+/// Returns the number of lines that the sliders of every band stand on: 1, 2, or as many as there are sliders.
+/// Lines need room for all shown bands, so the number depends only on the height of the bands and their count.
+int bandLineCount(const int height, const int bandCount)
+{
+    const auto fits = [share = height / bandCount](const int lines) {
+        return share >= lines * BAND_LINE_MIN_HEIGHT + BAND_MIN_GAP;
+    };
+    if (fits(BAND_SLIDERS)) {
+        return BAND_SLIDERS;
+    }
+    return fits(2) ? 2 : 1;
+}
+
 /// Places a caption above a slider in one column.
 void placeCaptioned(CaptionedSlider& control, juce::Rectangle<int> column)
 {
@@ -318,9 +339,12 @@ void MSControlEditor::applyEditorState()
     resized();
 }
 
-/// Lays out the Bands card: its title and the band count, the column captions,
-/// and one row per band, with the crossover at the top of each band but the highest.
-/// The rows share the height below the captions up to their largest height.
+/// Lays out the Bands card: its title and the band count,
+/// and the sliders of each band, with the crossover at the top of each band but the highest.
+/// A low card has the sliders of a band on one line below shared captions.
+/// A higher one has them on two lines, Mid and Side above Width and the crossover, or each on a line of its own,
+/// with a caption beside each slider.
+/// The bands share the height up to their largest height.
 void MSControlEditor::layoutBands(const juce::Rectangle<int> card)
 {
     bandsBackdrop.setBounds(card);
@@ -331,38 +355,68 @@ void MSControlEditor::layoutBands(const juce::Rectangle<int> card)
     area.removeFromTop(BAND_HEADER_GAP);
 
     const int shown = std::clamp(bandRowsShown, static_cast<int>(MIN_BANDS), static_cast<int>(MAX_BANDS));
-    auto captions = area.removeFromTop(CAPTION_HEIGHT);
-    captions.removeFromLeft(BAND_NAME_WIDTH + TIGHT_GAP + SOLO_BUTTON_SIZE + CONTROL_GAP);
-    const int columnWidth = (captions.getWidth() - CONTROL_GAP * (BAND_COLUMNS - 1)) / BAND_COLUMNS;
+    const int lines = bandLineCount(area.getHeight(), shown);
+    const int columns = BAND_SLIDERS / lines;
+    const bool inOneLine = lines == 1;
+    constexpr int slidersX {BAND_NAME_WIDTH + TIGHT_GAP + SOLO_BUTTON_SIZE + CONTROL_GAP};
+    const int columnWidth = (area.getWidth() - slidersX - CONTROL_GAP * (columns - 1)) / columns;
+    const auto columnOf = [columns, columnWidth](const juce::Rectangle<int> line, const int slider) {
+        const int offset = slidersX + (columnWidth + CONTROL_GAP) * (slider % columns);
+        return line.withTrimmedLeft(offset).withWidth(columnWidth);
+    };
+    if (inOneLine) {
+        const auto captions = area.removeFromTop(CAPTION_HEIGHT);
+        for (int slider = 0; slider < BAND_SLIDERS; ++slider) {
+            bandColumnCaptions.at(static_cast<std::size_t>(slider)).setBounds(columnOf(captions, slider));
+        }
+    }
     for (auto& caption : bandColumnCaptions) {
-        caption.setBounds(captions.removeFromLeft(columnWidth));
-        captions.removeFromLeft(CONTROL_GAP);
+        caption.setVisible(inOneLine);
     }
 
     const auto& names = BAND_NAMES.at(static_cast<std::size_t>(shown) - MIN_BANDS);
-    const int rowHeight = std::min(area.getHeight() / shown, BAND_ROW_MAX_HEIGHT);
+    const int share = area.getHeight() / shown;
+    const int lineHeight = inOneLine ? std::min(share, BAND_ROW_MAX_HEIGHT)
+                                     : std::min((share - BAND_MIN_GAP) / lines, BAND_LINE_MAX_HEIGHT);
+    const int bandHeight = inOneLine ? lineHeight : std::min(share, lineHeight * lines + BAND_MAX_GAP);
     for (std::size_t band = 0; band < MAX_BANDS; ++band) {
         auto& row = bandRows.at(band);
         const bool visible = std::cmp_less(band, shown);
-        auto line = area.removeFromTop(rowHeight).withSizeKeepingCentre(area.getWidth(), SLIDER_HEIGHT);
+        const auto block = area.removeFromTop(bandHeight).withSizeKeepingCentre(area.getWidth(), lineHeight * lines);
+        const auto lineOf = [lineHeight, &block](const int line) {
+            return block.withTrimmedTop(lineHeight * line)
+                .withHeight(lineHeight)
+                .withSizeKeepingCentre(block.getWidth(), SLIDER_HEIGHT);
+        };
+        auto firstLine = lineOf(0);
         row.name.setText(names.at(band), juce::dontSendNotification);
-        row.name.setBounds(line.removeFromLeft(BAND_NAME_WIDTH));
+        row.name.setBounds(firstLine.removeFromLeft(BAND_NAME_WIDTH));
         row.name.setVisible(visible);
-        line.removeFromLeft(TIGHT_GAP);
+        firstLine.removeFromLeft(TIGHT_GAP);
         row.solo.setBounds(
-            line.removeFromLeft(SOLO_BUTTON_SIZE).withSizeKeepingCentre(SOLO_BUTTON_SIZE, SOLO_BUTTON_SIZE)
+            firstLine.removeFromLeft(SOLO_BUTTON_SIZE).withSizeKeepingCentre(SOLO_BUTTON_SIZE, SOLO_BUTTON_SIZE)
         );
         row.solo.setVisible(visible);
-        line.removeFromLeft(CONTROL_GAP);
-        for (auto* trim : {&row.mid.slider, &row.side.slider, &row.width.slider}) {
-            trim->setBounds(line.removeFromLeft(columnWidth));
-            line.removeFromLeft(CONTROL_GAP);
-            trim->setVisible(visible);
-        }
-        if (band < CROSSOVER_COUNT) {
-            auto& crossover = crossovers.at(band).slider;
-            crossover.setBounds(line.removeFromLeft(columnWidth));
-            crossover.setVisible(std::cmp_less(band, shown - 1));
+        const std::array<juce::Slider*, BAND_SLIDER_COUNT> sliders {
+            &row.mid.slider,
+            &row.side.slider,
+            &row.width.slider,
+            band < CROSSOVER_COUNT ? &crossovers.at(band).slider : nullptr,
+        };
+        for (int index = 0; index < BAND_SLIDERS; ++index) {
+            auto* slider = sliders.at(static_cast<std::size_t>(index));
+            auto& caption = row.captions.at(static_cast<std::size_t>(index));
+            // The highest band has no crossover above it.
+            const bool sliderVisible = visible && (index < BAND_SLIDERS - 1 || std::cmp_less(band, shown - 1));
+            auto place = columnOf(lineOf(index / columns), index);
+            caption.setVisible(sliderVisible && !inOneLine);
+            if (!inOneLine) {
+                caption.setBounds(place.removeFromLeft(BAND_CAPTION_WIDTH));
+            }
+            if (slider != nullptr) {
+                slider->setBounds(place);
+                slider->setVisible(sliderVisible);
+            }
         }
     }
 }
@@ -542,6 +596,9 @@ void MSControlEditor::showControlCards(const bool shown)
     for (auto& row : bandRows) {
         row.name.setVisible(false);
         row.solo.setVisible(false);
+        for (auto& caption : row.captions) {
+            caption.setVisible(false);
+        }
         for (auto* trim : {&row.mid, &row.side, &row.width}) {
             trim->slider.setVisible(false);
         }

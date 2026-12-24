@@ -417,7 +417,8 @@ Presets live in the `esgrove/MSControl/Presets` library folder, separate from Im
 The editor scale multiplies one content component that holds every control in logical pixels,
 independently of the host's display scaling, and the window size limits follow it.
 The content takes any size from 740 by 512 to 2040 by 1200 logical pixels, and starts at 1080 by 512.
-The smallest height fits four bands, so a band count change only shares the height of the Bands card among other rows.
+The smallest height fits four bands, so a band count change only shares the height of the Bands card differently.
+The height per band alone decides whether its sliders stand on one line, on two, or each on its own.
 The main cards and the Meters card take a small, limited part of the extra height,
 and the correlation meter keeps its height, so its axis labels stay at its line.
 The scale and the scope settings are editor settings, outside sound snapshots, A/B, presets, and undo.

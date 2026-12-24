@@ -484,14 +484,18 @@ void MSControlEditor::configureBands()
         "Number of bands that split Mid and Side for their own trims, "
         "using the crossover Phase and Slope of Settings. Bands at neutral leave the signal untouched"
     );
-    constexpr std::array<const char*, 4> columnCaptions {"Mid", "Side", "Width", "Crossover"};
-    for (std::size_t column = 0; column < bandColumnCaptions.size(); ++column) {
-        configureCaption(bandColumnCaptions.at(column), columnCaptions.at(column), content);
-    }
+    constexpr std::array<const char*, BAND_SLIDER_COUNT> sliderCaptions {"Mid", "Side", "Width", "Crossover"};
+    const auto configureCaptions = [this, &sliderCaptions](std::array<juce::Label, BAND_SLIDER_COUNT>& captions) {
+        for (std::size_t slider = 0; slider < captions.size(); ++slider) {
+            configureCaption(captions.at(slider), sliderCaptions.at(slider), content);
+        }
+    };
+    configureCaptions(bandColumnCaptions);
     for (std::size_t band = 0; band < MAX_BANDS; ++band) {
         auto& row = bandRows.at(band);
         const auto prefix = "Band " + juce::String(band + 1) + " ";
         configureCaption(row.name, prefix.trimEnd(), content);
+        configureCaptions(row.captions);
         plugin_shared::configureSoloButton(row.solo);
         identifyIconButton(row.solo, bandSoloParameterId(band), prefix + "Solo");
         row.solo.setTooltip(
@@ -854,7 +858,14 @@ void MSControlEditor::updateDimming()
     setDimmed(mid.control.slider, noMid);
     setDimmed(recover.control.slider, noSide || !recoveryPossible);
     setDimmed(recover.caption, noSide || !recoveryPossible);
+    const auto dimBandCaptions = [noMid, noSide](std::array<juce::Label, BAND_SLIDER_COUNT>& captions) {
+        setDimmed(captions.at(0), noMid);
+        setDimmed(captions.at(1), noSide);
+        setDimmed(captions.at(2), noSide);
+    };
+    dimBandCaptions(bandColumnCaptions);
     for (auto& row : bandRows) {
+        dimBandCaptions(row.captions);
         setDimmed(row.mid.slider, noMid);
         setDimmed(row.side.slider, noSide);
         setDimmed(row.width.slider, noSide);
