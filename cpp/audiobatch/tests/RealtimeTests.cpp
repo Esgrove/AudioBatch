@@ -48,8 +48,11 @@ constexpr int CALLBACK_LIMIT {16};
 
 /// Keeps the controls observable without allocating in the clean callback.
 struct ControlState {
+    /// Locked by the mutex control.
     std::mutex mutex;
+    /// Storage of the allocation and free controls, owned by `runControl`, which frees it. Null while there is none.
     void* allocation {nullptr};
+    /// Set by the controls that only compute, so the run can check that they executed.
     int result {0};
 };
 

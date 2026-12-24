@@ -30,15 +30,25 @@ constexpr int MAXIMUM_VISIBLE_STEP_DELAY_MILLISECONDS {1500};
 
 /// Owned facts about one control, read from its component and accessibility handler at query time.
 struct ControlSnapshot {
+    /// The control itself, owned by the view. Never null in a returned snapshot, and valid while the view keeps it.
     juce::Component* component {nullptr};
+    /// Bounds relative to the driven component, or on the screen for a control in another window.
     juce::Rectangle<int> boundsInPeer;
+    /// Component id shared with the Rust application.
     juce::String componentId;
+    /// Accessible title.
     juce::String title;
+    /// Accessible value as text, empty for a control without one.
     juce::String value;
+    /// Accessible role, absent for a component without an accessibility handler.
     std::optional<juce::AccessibilityRole> role;
+    /// Whether the control reports a checked state.
     bool checked {false};
+    /// Whether the control and its parents accept input.
     bool enabled {false};
+    /// Whether the control or one of its children has the keyboard focus.
     bool focused {false};
+    /// Whether the control and its parents are visible on screen.
     bool showing {false};
 };
 
