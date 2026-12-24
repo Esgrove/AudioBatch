@@ -10,6 +10,7 @@ use image_control_dsp::{
     AnalysisTap, ColorMode, DisplayConfiguration, DisplayPreferences, DisplaySettings, FrequencyScale, Imager,
     ParticleBuilder, SpatialParticle, SpectralFrameInfo, SpectralPoint,
 };
+use plugin_shared_ui::gpu_test_device::{exclusive, native_device};
 use plugin_shared_ui::particles::{ParticlePipeline, ParticleProgram, ParticleSource, ParticleUpload};
 
 use super::{Spectrogram, SpectrogramSource};
@@ -117,8 +118,8 @@ fn another_analysis_tap_discards_waiting_particles() {
 /// Executes the production widget with real worker observations, without pixel readback.
 #[test]
 fn native_gpu_draws_worker_observations_and_counts_encoded_frames() {
-    let (device, queue) = native_device();
-    device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let _exclusive = exclusive();
+    let (device, queue) = native_device(wgpu::Limits::default());
     let mut imager = Imager::new();
     assert!(imager.prepare(48_000.0));
     let spectrogram = Spectrogram::new(imager.shared()).expect("analysis worker");
@@ -192,21 +193,6 @@ fn independent_particles() -> Vec<SpatialParticle> {
     );
     assert_eq!(builder.particles().len(), 3);
     builder.particles().to_vec()
-}
-
-/// Requests the backend that the embedded renderer uses, without a presentation surface.
-fn native_device() -> (wgpu::Device, wgpu::Queue) {
-    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
-        backends: if cfg!(target_os = "macos") {
-            wgpu::Backends::METAL
-        } else {
-            wgpu::Backends::DX12
-        },
-        ..wgpu::InstanceDescriptor::default()
-    });
-    let adapter =
-        block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("native GPU adapter");
-    block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("native GPU device")
 }
 
 /// Creates a presentation attachment without a host window or an installed plugin.

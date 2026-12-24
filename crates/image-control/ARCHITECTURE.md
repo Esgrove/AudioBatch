@@ -415,9 +415,9 @@ Neither submission timing nor completed offscreen work establishes physical pres
 
 Native GPU tests execute real particle, fade, bloom, generation-clear, and resize passes with independent histories.
 They establish resource and pass contracts, not screenshot or pixel-golden equivalence.
-Each test opens its own device, so they rely on nextest, which runs every test in its own process.
+Each test opens its own device while it holds the process-wide lock of `../plugin-ui/src/gpu_test_device.rs`.
 On Windows without a GPU, such as the CI runners, WARP can crash when several threads of one process use their own devices,
-so a direct `cargo test` needs `-- --test-threads=1` there.
+and a direct `cargo test` runs the tests as threads.
 
 `cargo xtask` builds, checks, and installs both Rust plugins,
 and `--plugin` limits the build and the installation to one.

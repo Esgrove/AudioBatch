@@ -7,6 +7,8 @@ use iced_baseview::futures::executor::block_on;
 use iced_baseview::{Event, Rectangle, Size, mouse, wgpu, window};
 use iced_widget::shader::{Pipeline as _, Primitive as _, Program, Viewport};
 
+use crate::gpu_test_device::{exclusive, native_device};
+
 use super::history::{ParticleHistory, StreamState};
 use super::particle::Particle;
 use super::passes::energy_target;
@@ -65,6 +67,7 @@ struct RenderCase {
 
 impl TestRenderer {
     /// Creates the pipelines for an output format, and collects validation errors from here on.
+    /// The test must hold the [`exclusive`] guard while it owns a renderer.
     fn new(format: wgpu::TextureFormat) -> Self {
         Self::with_limits(format, wgpu::Limits::default())
     }
@@ -72,7 +75,6 @@ impl TestRenderer {
     /// Creates the pipelines on a device with the given limits, which wgpu enforces for every resource.
     fn with_limits(format: wgpu::TextureFormat, limits: wgpu::Limits) -> Self {
         let (device, queue) = native_device(limits);
-        device.push_error_scope(wgpu::ErrorFilter::Validation);
         let pipeline = ParticlePipeline::new(&device, &queue, format);
         let output = output_target(&device, format);
         Self {
@@ -126,6 +128,7 @@ impl TestRenderer {
 
 #[test]
 fn particles_draw_once_survive_a_resize_and_leave_with_their_source() {
+    let _exclusive = exclusive();
     let mut renderer = TestRenderer::new(wgpu::TextureFormat::Rgba16Float);
     let source = TestSource::new();
     source.queue(&PARTICLES);
@@ -189,6 +192,7 @@ fn particles_draw_once_survive_a_resize_and_leave_with_their_source() {
 
 #[test]
 fn another_generation_discards_waiting_and_prepared_particles_and_clears_the_picture() {
+    let _exclusive = exclusive();
     let mut renderer = TestRenderer::new(wgpu::TextureFormat::Rgba16Float);
     let source = TestSource::new();
     source.queue(&PARTICLES);
@@ -223,6 +227,7 @@ fn another_generation_discards_waiting_and_prepared_particles_and_clears_the_pic
 
 #[test]
 fn an_incompatible_configuration_clears_prepared_work_before_the_generation_changes() {
+    let _exclusive = exclusive();
     let mut renderer = TestRenderer::new(wgpu::TextureFormat::Rgba16Float);
     let source = TestSource::new();
     let original = StreamState::sample(&source);
@@ -265,6 +270,7 @@ fn an_incompatible_configuration_clears_prepared_work_before_the_generation_chan
 
 #[test]
 fn compatible_edits_preserve_the_picture_and_the_prepared_particles() {
+    let _exclusive = exclusive();
     let mut renderer = TestRenderer::new(wgpu::TextureFormat::Rgba16Float);
     let source = TestSource::new();
     source.queue(&PARTICLES);
@@ -318,6 +324,7 @@ fn compatible_edits_preserve_the_picture_and_the_prepared_particles() {
 
 #[test]
 fn passes_run_at_dpi_odd_and_tiny_sizes_in_both_encodings_and_renderings() {
+    let _exclusive = exclusive();
     let cases = [
         RenderCase {
             bounds: Rectangle {
@@ -402,6 +409,7 @@ fn passes_run_at_dpi_odd_and_tiny_sizes_in_both_encodings_and_renderings() {
 
 #[test]
 fn a_refused_size_leaves_the_editor_running_and_another_size_retries() {
+    let _exclusive = exclusive();
     let bounds = Rectangle {
         x: 0.0,
         y: 0.0,
@@ -529,25 +537,6 @@ const fn continuity_clip() -> Rectangle<u32> {
         width: 200,
         height: 100,
     }
-}
-
-/// Requests the backend that the embedded renderer uses, without a presentation surface.
-fn native_device(required_limits: wgpu::Limits) -> (wgpu::Device, wgpu::Queue) {
-    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
-        backends: if cfg!(target_os = "macos") {
-            wgpu::Backends::METAL
-        } else {
-            wgpu::Backends::DX12
-        },
-        ..wgpu::InstanceDescriptor::default()
-    });
-    let adapter =
-        block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("native GPU adapter");
-    block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-        required_limits,
-        ..wgpu::DeviceDescriptor::default()
-    }))
-    .expect("native GPU device")
 }
 
 /// Creates a presentation attachment without a window.

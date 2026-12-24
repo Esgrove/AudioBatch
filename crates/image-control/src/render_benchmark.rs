@@ -1012,6 +1012,7 @@ mod tests {
 
     #[test]
     fn prepared_renderer_executes_both_timing_boundaries_with_bounded_completion() {
+        let _exclusive = plugin_shared_ui::gpu_test_device::exclusive();
         for solid in [false, true] {
             let mut prepared = PreparedRenderer::new(
                 &fixture(),
