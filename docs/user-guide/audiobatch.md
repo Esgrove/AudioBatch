@@ -226,7 +226,7 @@ On Windows, playback needs an ASIO device.
 
 | Setting | What it does |
 | --- | --- |
-| **Preview view** | Shows the waveform, the spectrogram, or both |
+| **Preview view** | Shows **Waveform**, **Spectrogram**, or both, **Both: side by side** or **Both: stacked** |
 | **Preview plugin chain** | Plays files through the plugin chain |
 | **Compensate plugin latency** | Keeps the sound of the chain in step with the waveform |
 | **Continue playback when changing files** | Starts the next file that you select, if a file is playing |
@@ -235,7 +235,15 @@ On Windows, playback needs an ASIO device.
 | **Show loudness graph** | Draws the short-term loudness, within the limits that you set |
 | **Show custom gain estimates** | Shows the expected levels with the gain of a file |
 
-The **Options** menu has these too, together with **Overload indicators**, **Show Album Artwork**, and **Columns**.
+The **Options** menu has these too, and some more:
+
+| Option | What it does |
+| --- | --- |
+| **Collapse Bottom Section** | Leaves one row of the preview, so the list gets more room |
+| **Overload indicators** | Marks **Peak overloads** and **True-peak overloads** on the waveform. **Overload vertical lines** extends the marks over its height |
+| **Show Album Artwork** | Shows the cover beside the file name |
+| **Columns** | Chooses the columns of the list |
+| **Output Device** | Chooses the audio device |
 
 ## Keyboard shortcuts
 
