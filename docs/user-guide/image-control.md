@@ -182,36 +182,64 @@ They are part of the sound and of presets, but hosts cannot automate them.
 
 ## Settings
 
+### Processing settings
+
 | Setting | Choices | What it does |
 | --- | --- | --- |
 | **Phase** | Linear, Minimum | The kind of the crossovers. See [Filter phase](#filter-phase) |
 | **Slope** | 24 dB/oct, 48 dB/oct | How steep the minimum-phase crossovers are |
-| **Theme** | Dark, Light | The colours of every ImageControl and MS Control editor |
-| **Editor scale** | 100 to 200% | The size of every control and of the window |
-| **Meter range** | −60 to −24, −24 to +12 dBFS | The bottom and the top of the peak meters |
+
+### Appearance settings
+
+| Setting | Choices | What it does |
+| --- | --- | --- |
 | **Colour** | Frequency, Phase coherence | What the colours of the spectrogram tell |
 | **Frequency scale** | Logarithmic, Mel | Logarithmic gives each octave the same room. Mel gives less to the bass |
 | **Rendering** | Particles, Solid layers | How the spectrogram is drawn |
 | **Contrast** | 0 to 100% | How much loud sound stands out against quiet sound |
+
+### Stereo position settings
+
+| Setting | Choices | What it does |
+| --- | --- | --- |
 | **Midpoint (50%)** | 3 to 24 dB | The level difference that is drawn half way to the edge |
 | **Edge (99%)** | 12 to 60 dB | The level difference that is drawn at the edge |
-| **Persistence** | 0.05 to 3 s | How long the picture, the trends, and the profile take to fade |
+
+### Correlation settings
+
+| Setting | Choices | What it does |
+| --- | --- | --- |
 | **Show band correlation** | On or off | The correlation meter of each band |
+| **Smooth correlation numbers** | On or off | Numbers that follow the trend, or the live reading |
 | **Show correlation and width history** | On or off | The history graphs of the bands |
 | **History span** | 5 to 60 s | How much time the history graphs show |
 | **History shows** | Both, Correlation, Width | What the history graphs show |
-| **Smooth correlation numbers** | On or off | Numbers that follow the trend, or the live reading |
 | **Show full band controls** | On or off | The panel at the right edge |
 | **Show full band history** | On or off | The history graph in that panel |
+
+### Display behavior settings
+
+| Setting | Choices | What it does |
+| --- | --- | --- |
+| **Persistence** | 0.05 to 3 s | How long the picture, the trends, and the profile take to fade |
+| **Maximize spectrogram** | On or off | A larger plot with its labels inside |
 | **Show position profile** | On or off | The curve of the energy at each position |
 | **Profile range** | 24 to 60 dB | How far down the profile reaches |
 | **Hide spectrogram** | On or off | Leaves only the controls |
-| **Maximize spectrogram** | On or off | A larger plot with its labels inside |
 | **Stop spectrogram analysis** | On or off | Saves processor and graphics work. The sound is still processed |
 | **Show frame rate** | On or off | The refresh rate of the spectrogram |
 
+### Interface settings
+
+| Setting | Choices | What it does |
+| --- | --- | --- |
+| **Theme** | Dark, Light | The colours of every ImageControl and MS Control editor |
+| **Editor scale** | 100 to 200% | The size of every control and of the window |
+| **Meter range** | −60 to −24, −24 to +12 dBFS | The bottom and the top of the peak meters |
+
 Only Phase and Slope change the sound.
-Click the version at the bottom of Settings to copy it, such as for a bug report.
+**User guide** at the bottom of Settings opens this page.
+Click the version below it to copy it, such as for a bug report.
 
 ## Keyboard and mouse
 

@@ -254,6 +254,12 @@ math {
 <li class="section"><a href="#what-the-two-modes-do">What the two modes do</a></li>
 <li class="section"><a href="#recommendations">Recommendations</a></li>
 <li class="chapter"><a href="#settings">Settings</a></li>
+<li class="section"><a href="#processing-settings">Processing settings</a></li>
+<li class="section"><a href="#appearance-settings">Appearance settings</a></li>
+<li class="section"><a href="#stereo-position-settings">Stereo position settings</a></li>
+<li class="section"><a href="#correlation-settings">Correlation settings</a></li>
+<li class="section"><a href="#display-behavior-settings">Display behavior settings</a></li>
+<li class="section"><a href="#interface-settings">Interface settings</a></li>
 <li class="chapter"><a href="#keyboard-and-mouse">Keyboard and mouse</a></li>
 <li class="chapter"><a href="#presets-and-projects">Presets and projects</a></li>
 <li class="chapter"><a href="#troubleshooting">Troubleshooting</a></li>
@@ -734,36 +740,58 @@ When you cannot hear a difference, use Linear for mixing and mastering, and Mini
 If tracks sound out of time, check that delay compensation is on in the host.</p>
 </blockquote>
 <h2 id="settings">Settings</h2>
+<h3 id="processing-settings">Processing settings</h3>
 <div class="table"><table><thead><tr><th>Setting</th><th>Choices</th><th>What it does</th></tr></thead><tbody>
 <tr><td><strong>Phase</strong></td><td>Linear, Minimum</td><td>The kind of the crossovers. See <a href="#filter-phase">Filter phase</a></td></tr>
 <tr><td><strong>Slope</strong></td><td>24 dB/oct, 48 dB/oct</td><td>How steep the minimum-phase crossovers are</td></tr>
-<tr><td><strong>Theme</strong></td><td>Dark, Light</td><td>The colours of every ImageControl and MS Control editor</td></tr>
-<tr><td><strong>Editor scale</strong></td><td>100 to 200%</td><td>The size of every control and of the window</td></tr>
-<tr><td><strong>Meter range</strong></td><td>−60 to −24, −24 to +12 dBFS</td><td>The bottom and the top of the peak meters</td></tr>
+</tbody></table>
+</div>
+<h3 id="appearance-settings">Appearance settings</h3>
+<div class="table"><table><thead><tr><th>Setting</th><th>Choices</th><th>What it does</th></tr></thead><tbody>
 <tr><td><strong>Colour</strong></td><td>Frequency, Phase coherence</td><td>What the colours of the spectrogram tell</td></tr>
 <tr><td><strong>Frequency scale</strong></td><td>Logarithmic, Mel</td><td>Logarithmic gives each octave the same room. Mel gives less to the bass</td></tr>
 <tr><td><strong>Rendering</strong></td><td>Particles, Solid layers</td><td>How the spectrogram is drawn</td></tr>
 <tr><td><strong>Contrast</strong></td><td>0 to 100%</td><td>How much loud sound stands out against quiet sound</td></tr>
+</tbody></table>
+</div>
+<h3 id="stereo-position-settings">Stereo position settings</h3>
+<div class="table"><table><thead><tr><th>Setting</th><th>Choices</th><th>What it does</th></tr></thead><tbody>
 <tr><td><strong>Midpoint (50%)</strong></td><td>3 to 24 dB</td><td>The level difference that is drawn half way to the edge</td></tr>
 <tr><td><strong>Edge (99%)</strong></td><td>12 to 60 dB</td><td>The level difference that is drawn at the edge</td></tr>
-<tr><td><strong>Persistence</strong></td><td>0.05 to 3 s</td><td>How long the picture, the trends, and the profile take to fade</td></tr>
+</tbody></table>
+</div>
+<h3 id="correlation-settings">Correlation settings</h3>
+<div class="table"><table><thead><tr><th>Setting</th><th>Choices</th><th>What it does</th></tr></thead><tbody>
 <tr><td><strong>Show band correlation</strong></td><td>On or off</td><td>The correlation meter of each band</td></tr>
+<tr><td><strong>Smooth correlation numbers</strong></td><td>On or off</td><td>Numbers that follow the trend, or the live reading</td></tr>
 <tr><td><strong>Show correlation and width history</strong></td><td>On or off</td><td>The history graphs of the bands</td></tr>
 <tr><td><strong>History span</strong></td><td>5 to 60 s</td><td>How much time the history graphs show</td></tr>
 <tr><td><strong>History shows</strong></td><td>Both, Correlation, Width</td><td>What the history graphs show</td></tr>
-<tr><td><strong>Smooth correlation numbers</strong></td><td>On or off</td><td>Numbers that follow the trend, or the live reading</td></tr>
 <tr><td><strong>Show full band controls</strong></td><td>On or off</td><td>The panel at the right edge</td></tr>
 <tr><td><strong>Show full band history</strong></td><td>On or off</td><td>The history graph in that panel</td></tr>
+</tbody></table>
+</div>
+<h3 id="display-behavior-settings">Display behavior settings</h3>
+<div class="table"><table><thead><tr><th>Setting</th><th>Choices</th><th>What it does</th></tr></thead><tbody>
+<tr><td><strong>Persistence</strong></td><td>0.05 to 3 s</td><td>How long the picture, the trends, and the profile take to fade</td></tr>
+<tr><td><strong>Maximize spectrogram</strong></td><td>On or off</td><td>A larger plot with its labels inside</td></tr>
 <tr><td><strong>Show position profile</strong></td><td>On or off</td><td>The curve of the energy at each position</td></tr>
 <tr><td><strong>Profile range</strong></td><td>24 to 60 dB</td><td>How far down the profile reaches</td></tr>
 <tr><td><strong>Hide spectrogram</strong></td><td>On or off</td><td>Leaves only the controls</td></tr>
-<tr><td><strong>Maximize spectrogram</strong></td><td>On or off</td><td>A larger plot with its labels inside</td></tr>
 <tr><td><strong>Stop spectrogram analysis</strong></td><td>On or off</td><td>Saves processor and graphics work. The sound is still processed</td></tr>
 <tr><td><strong>Show frame rate</strong></td><td>On or off</td><td>The refresh rate of the spectrogram</td></tr>
 </tbody></table>
 </div>
+<h3 id="interface-settings">Interface settings</h3>
+<div class="table"><table><thead><tr><th>Setting</th><th>Choices</th><th>What it does</th></tr></thead><tbody>
+<tr><td><strong>Theme</strong></td><td>Dark, Light</td><td>The colours of every ImageControl and MS Control editor</td></tr>
+<tr><td><strong>Editor scale</strong></td><td>100 to 200%</td><td>The size of every control and of the window</td></tr>
+<tr><td><strong>Meter range</strong></td><td>−60 to −24, −24 to +12 dBFS</td><td>The bottom and the top of the peak meters</td></tr>
+</tbody></table>
+</div>
 <p>Only Phase and Slope change the sound.
-Click the version at the bottom of Settings to copy it, such as for a bug report.</p>
+<strong>User guide</strong> at the bottom of Settings opens this page.
+Click the version below it to copy it, such as for a bug report.</p>
 <h2 id="keyboard-and-mouse">Keyboard and mouse</h2>
 <p>The shortcuts work while the plugin window has the focus and the host passes the keys on.</p>
 <div class="table"><table><thead><tr><th>Action</th><th>macOS</th><th>Windows</th></tr></thead><tbody>

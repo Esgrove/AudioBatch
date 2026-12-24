@@ -177,11 +177,18 @@ They matter only while a band differs from its default, or while Recover is on.
 
 ## Settings
 
+### Processing settings
+
 | Setting | Choices | What it does |
 | --- | --- | --- |
 | **Pan law** | Transfer, Balance | How Pan moves the sound |
 | **Phase** | Linear, Minimum | The kind of the crossovers. See [Filter phase](#filter-phase) |
 | **Slope** | 24 dB/oct, 48 dB/oct | How steep the minimum-phase crossovers are |
+
+### Stereo scope settings
+
+| Setting | Choices | What it does |
+| --- | --- | --- |
 | **Show stereo scope** | On or off | Opens the scope |
 | **Layout** | Single, Grid | One display, or four |
 | **Placement** | Auto, Right, Left, Below, Above | The side of the controls that the scope stands on |
@@ -194,12 +201,18 @@ They matter only while a band differs from its default, or while Recover is on.
 | **History span** | 5 to 60 s | How much time the Mid/Side history shows |
 | **Pause scope** | On or off | Stops the picture |
 | **Show frame rate** | On or off | The refresh rate of the scope |
+
+### Interface settings
+
+| Setting | Choices | What it does |
+| --- | --- | --- |
 | **Theme** | Dark, Light | The colours of every ImageControl and MS Control editor |
 | **Editor scale** | 100 to 200% | The size of every control and of the window |
 | **Meter range** | −60 to −24, −24 to +12 dBFS | The bottom and the top of the peak meters |
 
 Only Pan law, Phase, and Slope change the sound.
-Click the version at the bottom of Settings to copy it, such as for a bug report.
+**User guide** at the bottom of Settings opens this page.
+Click the version below it to copy it, such as for a bug report.
 
 ## Keyboard and mouse
 
