@@ -21,6 +21,10 @@ cargo clippy -p plugin-shared-dsp -p plugin-shared-framework -p plugin-shared-ui
 
 The tests need no audio device, installed plugin, or host.
 Some tests of the particle renderer need a GPU that wgpu supports through Metal or Direct3D 12.
+On Windows without a GPU, they run on WARP, the software Direct3D 12 adapter,
+which can crash with an access violation when several threads of one process use their own devices.
+Add `-- --test-threads=1` to `cargo test` there.
+`cargo xtask test` is not affected, because nextest runs each test in its own process.
 A change here affects both plugins, so run the tests of [`image-control`](../image-control/README.md)
 and [`ms-control`](../ms-control/README.md) too.
 `cargo xtask test --scope plugins-rust` runs all of them.
