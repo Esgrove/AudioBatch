@@ -181,23 +181,67 @@ blockquote {
 
 .table {
   overflow-x: auto;
+  margin: 1.25rem 0;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
 }
 
 table {
   width: 100%;
   border-collapse: collapse;
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
 }
 
 th,
 td {
-  padding: 0.45rem 0.7rem;
-  border-bottom: 1px solid var(--line);
+  padding: 0.65rem 0.8rem;
   text-align: left;
   vertical-align: top;
+  text-wrap: pretty;
 }
 
 th {
   background: var(--panel);
+  vertical-align: bottom;
+  text-wrap: balance;
+}
+
+tbody tr {
+  border-top: 1px solid var(--line);
+}
+
+tbody tr:hover {
+  background: var(--panel);
+}
+
+/* Markdown centres the four signal columns. Keep their widths equal, including negative values. */
+th[style*="center"] {
+  width: 15%;
+}
+
+td[style*="center"] {
+  vertical-align: middle;
+}
+
+@media screen and (max-width: 42rem) {
+  main {
+    padding: 1rem;
+  }
+
+  table {
+    font-size: 0.875rem;
+  }
+
+  th,
+  td {
+    padding: 0.5rem 0.35rem;
+  }
+
+  td code {
+    overflow-wrap: anywhere;
+  }
 }
 
 figure {
@@ -259,6 +303,15 @@ math {
 
   nav {
     display: none;
+  }
+
+  .table {
+    overflow: visible;
+  }
+
+  th,
+  td {
+    padding: 0.35rem;
   }
 
   h2,

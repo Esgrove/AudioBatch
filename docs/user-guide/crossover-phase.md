@@ -1,99 +1,39 @@
-### Choosing a phase mode
+A good way to choose **Phase** is to loop a kick drum with a little silence before each hit.
+Open **Settings** and try **Minimum** and **Linear**. Switch between takes, as the sound fades out and back in.
+Listen for when the kick arrives and how cleanly it starts.
 
-Change **Phase** between takes. The plugin fades out and back in when it switches paths.
-Compare the same passage at the same level, with the host's delay compensation on.
+| What you're doing                            | Try first        | Why                                                                                                                                  |
+| -------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Recording or playing live                    | **Minimum**      | You hear each note as you play it, without an extra delay from the plugin.                                                           |
+| Mixing or mastering                          | **Linear**       | It delays the bass and treble by the same amount, so their timing stays intact.                                                      |
+| Mixing the processed track with the original | **Linear**       | With delay compensation on, the two copies line up. If the bass sounds thinner together than apart, check that setting in your host. |
+| Shaping drums or bass                        | **Compare both** | Turn one band down and listen just before the hit. If you hear a faint swell there, try Minimum.                                     |
 
-| Situation                 | Start with   | What to listen for                                                                              |
-| ------------------------- | ------------ | ----------------------------------------------------------------------------------------------- |
-| Recording or playing live | **Minimum**  | No added processing latency                                                                     |
-| Mixing or mastering       | **Linear**   | Check sharp attacks for a faint sound before the hit                                            |
-| Mixing with a dry copy    | **Linear**   | Check alignment. Minimum can cause cancellations even with neutral band gains                   |
-| Drums or a low crossover  | Compare both | Listen for ringing around the attack, especially with very different settings in adjacent bands |
+**Linear** needs about 91 ms of audio at 48 kHz, even when you press the plugin's Bypass button.
+Your recording software can line up the other tracks during playback. It can't play a note you haven't played yet.
+That's why a mix can sound in time on playback but feel late while you're recording.
 
-**Linear** delays all frequencies equally.
-The host can align playback but cannot remove the delay you hear while playing.
-The delay is about 91 ms at 48 kHz, even in plugin bypass.
-**Minimum** needs no lookahead. It can ring after a hit, but not before it.
-Start with **Slope: 24 dB/oct**. Try **48 dB/oct** for less overlap, at the cost of more phase rotation.
-Slope does not change Linear.
+**Minimum** doesn't need to look ahead. It can shift the timing of some frequencies more than others,
+especially near the point where two bands meet. You may not notice this until you mix in an unprocessed copy.
+Both modes can leave a faint sound after a hit. Only Linear can also produce one before it, called **pre-ringing**.
 
-![A low hit with the band below 200 Hz cut by 12 dB. Linear can ring before and after the hit, Minimum only after it.](diagrams/ringing.svg)
+![The same hit with the bass below 200 Hz turned down by 12 dB. Look just to the left of the main peak to see pre-ringing.](diagrams/ringing.svg)
 
-### How the bands recombine
+### How much should neighbouring bands overlap?
 
-With no band edits, the ordinary crossover paths sum to unit magnitude, apart from rounding.
-That does not mean they preserve the waveform in both modes.
-Changing the gain or polarity of just one band also changes how its overlap with its neighbours adds up.
+A crossover doesn't cut the sound in two at a single frequency.
+If you set it to 100 Hz and solo the low band, you'll still hear some notes above 100 Hz.
+**Slope** controls how quickly those higher notes fade out of the low band.
 
-![Phase of the sum at a 500 Hz crossover, with the common delay removed.](diagrams/crossover-phase.svg)
+Start with **24 dB/oct** in Minimum mode. If narrowing the bass also narrows too much of the guitar, try **48 dB/oct**.
+Solo the bass to hear which parts of the guitar still come through, then clear Solo and listen to the whole mix.
+A steeper slope separates the bands more sharply but also shifts phase more near the crossover.
+**Slope** doesn't change Linear mode.
 
-![Low-pass responses at 500 Hz. Linear targets a one-octave transition.](diagrams/crossover-slopes.svg)
+One octave up means twice the frequency.
+Well above a 100 Hz crossover,
+the low band passes a 400 Hz tone about 24 dB more quietly than an equally loud 200 Hz tone at **24 dB/oct**.
+At **48 dB/oct** the difference is about 48 dB. The high band works the other way as you go down in pitch.
+Those numbers describe each band on its own. They don't mean the whole mix gets quieter.
 
-### Linear-phase crossovers
-
-For frequency $f$ and crossover $f_c$, both positive and in Hz, let $u$ be the distance in octaves from the crossover.
-The target low-pass amplitude $A$ falls from one to zero across the octave centred on the crossover.
-Within that transition, from $u=-0.5$ to $u=0.5$,
-
-$$u=\log_2(f/f_c), \qquad A(u)=\frac{1-\sin(\pi u)}{2}$$
-
-The base-two logarithm $\log_2$ counts doublings of frequency. One octave below the crossover gives −1.
-The sine function $\sin$ takes an angle in radians, with $\pi$ (about 3.1416) radians in a half cycle.
-At the crossover the ratio is 1, so the logarithm and sine are zero and the target is half amplitude.
-Below the transition, including DC, the target is one. Above it the target is zero.
-The finite, windowed filter only approximates this shape, particularly at low frequencies.
-For four bands, let $F_1,F_2,F_3$ be the low-pass outputs in ascending crossover order,
-$x_d$ the input delayed to match them, and $B_1$ through $B_4$ the band signals from low to high:
-
-$$B_1=F_1, \quad B_2=F_2-F_1, \quad B_3=F_3-F_2, \quad B_4=x_d-F_3$$
-
-The intermediate terms cancel when added.
-With fewer bands, subtract the last active low-pass output from the delayed input for the top band.
-
-For a filter of $N$ taps, partition size $P$ in samples and sample rate $f_s$ in Hz,
-the latency $T$ in seconds is the filter's group delay plus one partition, divided by the sample rate:
-
-$$T = \frac{(N-1)/2+P}{f_s}$$
-
-At 48 kHz, 8193 taps and a 256-sample partition give 4352 samples, or about 90.7 ms.
-The filter half-length increases in steps at higher sample rates.
-
-### Minimum-phase crossovers
-
-Each Linkwitz–Riley split cascades two identical Butterworth low-pass filters in one branch
-and two matching high-pass filters in the other.
-For frequency $f$ and cutoff $f_c$ between zero and half the sample rate $f_s$ (all in Hz),
-$s$ is the normalized digital frequency variable and $j$ the imaginary unit:
-
-$$s = j\,\frac{\tan(\pi f/f_s)}{\tan(\pi f_c/f_s)}$$
-
-The tangent function $\tan$ maps each frequency to the filter's design scale.
-The imaginary unit satisfies $j^2=-1$. Complex responses describe both amplitude and phase.
-At 24 dB/oct, the complex low-pass and high-pass responses $H_L$ and $H_H$ use the common denominator $D$:
-
-$$D=s^2+\sqrt{2}\,s+1, \qquad H_L=1/D^2, \qquad H_H=s^4/D^2$$
-
-At 48 dB/oct each Butterworth filter is fourth order rather than second order.
-In either case the two branches have matching phase and each has half amplitude (−6.02 dB) at the cutoff.
-The sum has unit magnitude but rotates by 180° at the cutoff for 24 dB/oct,
-or 360° for 48 dB/oct, counting continuously from DC.
-Each further crossover splits the upper branch
-and applies its matching allpass response to the lower bands to keep them aligned.
-
-## Glossary
-
-| Term              | Meaning                                                                                                               |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Band              | A range of frequencies. Adjacent bands share part of their range near a crossover.                                    |
-| Bin               | One frequency slot in a spectrum. A fast Fourier transform (FFT) computes many such slots together.                   |
-| Complex conjugate | A spectrum value with the same magnitude and opposite phase. Multiplying by it compares phases by subtraction.        |
-| dB                | Decibels express a ratio. A gain of 0 dB leaves the level unchanged.                                                  |
-| dBFS              | Decibels relative to digital full scale, not the sound pressure at your ears.                                         |
-| dB/oct            | Change in decibels per doubling of frequency. A filter's stated slope describes its roll-off away from the crossover. |
-| DC                | The constant component of a signal, measured by its average over time.                                                |
-| Headroom          | The level increase available before reaching a specified limit.                                                       |
-| Hz                | Hertz, cycles per second. One kHz is 1000 Hz.                                                                         |
-| Latency           | Processing delay, often reported to the host in samples. One millisecond (ms) is a thousandth of a second.            |
-| Quadrature        | A quarter-cycle phase difference between corresponding frequency components.                                          |
-| RMS               | Root mean square, a measure of typical signal amplitude rather than its highest peak.                                 |
-| Unity             | An amplitude multiplier of 1, equivalent to 0 dB gain.                                                                |
+See [Crossover design](#crossover-design) for the curves and calculations.

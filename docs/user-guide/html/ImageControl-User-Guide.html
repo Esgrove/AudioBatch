@@ -190,23 +190,67 @@ blockquote {
 
 .table {
   overflow-x: auto;
+  margin: 1.25rem 0;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
 }
 
 table {
   width: 100%;
   border-collapse: collapse;
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
 }
 
 th,
 td {
-  padding: 0.45rem 0.7rem;
-  border-bottom: 1px solid var(--line);
+  padding: 0.65rem 0.8rem;
   text-align: left;
   vertical-align: top;
+  text-wrap: pretty;
 }
 
 th {
   background: var(--panel);
+  vertical-align: bottom;
+  text-wrap: balance;
+}
+
+tbody tr {
+  border-top: 1px solid var(--line);
+}
+
+tbody tr:hover {
+  background: var(--panel);
+}
+
+/* Markdown centres the four signal columns. Keep their widths equal, including negative values. */
+th[style*="center"] {
+  width: 15%;
+}
+
+td[style*="center"] {
+  vertical-align: middle;
+}
+
+@media screen and (max-width: 42rem) {
+  main {
+    padding: 1rem;
+  }
+
+  table {
+    font-size: 0.875rem;
+  }
+
+  th,
+  td {
+    padding: 0.5rem 0.35rem;
+  }
+
+  td code {
+    overflow-wrap: anywhere;
+  }
 }
 
 figure {
@@ -270,6 +314,15 @@ math {
     display: none;
   }
 
+  .table {
+    overflow: visible;
+  }
+
+  th,
+  td {
+    padding: 0.35rem;
+  }
+
   h2,
   h3 {
     break-after: avoid;
@@ -298,6 +351,8 @@ math {
 <li class="section"><a href="#crossovers">Crossovers</a></li>
 <li class="section"><a href="#full-band-controls">Full band controls</a></li>
 <li class="section"><a href="#header">Header</a></li>
+<li class="chapter"><a href="#filter-phase">Filter phase</a></li>
+<li class="section"><a href="#how-much-should-neighbouring-bands-overlap">How much should neighbouring bands overlap?</a></li>
 <li class="chapter"><a href="#displays">Displays</a></li>
 <li class="section"><a href="#spatial-spectrogram">Spatial spectrogram</a></li>
 <li class="section"><a href="#position-profile">Position profile</a></li>
@@ -324,6 +379,7 @@ math {
 <li class="section"><a href="#mid-and-side">Mid and Side</a></li>
 <li class="section"><a href="#correlation">Correlation</a></li>
 <li class="section"><a href="#width-as-a-measurement">Width as a measurement</a></li>
+<li class="section"><a href="#correlation-and-measured-width">Correlation and measured width</a></li>
 <li class="section"><a href="#polarity-phase-and-time">Polarity, phase and time</a></li>
 <li class="section"><a href="#channel-switches-in-a-band">Channel switches in a band</a></li>
 <li class="chapter"><a href="#width-and-recover">Width and Recover</a></li>
@@ -331,46 +387,45 @@ math {
 <li class="section"><a href="#bringing-detail-into-mono">Bringing detail into mono</a></li>
 <li class="section"><a href="#why-rotate-by-a-quarter-cycle">Why rotate by a quarter cycle?</a></li>
 <li class="section"><a href="#the-recovery-calculation">The recovery calculation</a></li>
-<li class="section"><a href="#how-the-rotation-is-made">How the rotation is made</a></li>
+<li class="section"><a href="#how-the-rotation-works">How the rotation works</a></li>
 <li class="chapter"><a href="#how-imagecontrol-combines-the-bands">How ImageControl combines the bands</a></li>
 <li class="section"><a href="#band-gains-and-full-band-width">Band gains and full band Width</a></li>
 <li class="section"><a href="#band-pan">Band Pan</a></li>
-<li class="section"><a href="#correlation-and-measured-width">Correlation and measured width</a></li>
 <li class="section"><a href="#spectrogram-analysis">Spectrogram analysis</a></li>
-<li class="chapter"><a href="#filter-phase">Filter phase</a></li>
-<li class="section"><a href="#choosing-a-phase-mode">Choosing a phase mode</a></li>
-<li class="section"><a href="#how-the-bands-recombine">How the bands recombine</a></li>
+<li class="section"><a href="#how-the-spectrogram-places-and-colours-a-sound">How the spectrogram places and colours a sound</a></li>
+<li class="chapter"><a href="#glossary">Glossary</a></li>
+<li class="chapter"><a href="#crossover-design">Crossover design</a></li>
+<li class="section"><a href="#how-the-bands-fit-back-together">How the bands fit back together</a></li>
 <li class="section"><a href="#linear-phase-crossovers">Linear-phase crossovers</a></li>
 <li class="section"><a href="#minimum-phase-crossovers">Minimum-phase crossovers</a></li>
-<li class="chapter"><a href="#glossary">Glossary</a></li>
 </ul>
 </nav>
 <main>
 <h1 id="imagecontrol-user-guide">ImageControl User Guide</h1>
-<p>ImageControl changes the width and the stereo position of a sound in four frequency bands,
-and shows where in the stereo image each frequency lies.
-It is made for the stereo bus and for mastering, and works on any stereo track.</p>
-<p>This guide covers both versions, ImageControl and ImageControl RS.
-They have the same controls and the same sound.</p>
+<p>You can bring the bass to the centre and spread the cymbals out to the sides without widening the vocal in between.
+ImageControl splits the sound into four frequency bands so you can adjust the width and position of each one.
+The spatial spectrogram shows you where each frequency sits in the stereo image.</p>
+<p>Use ImageControl on an individual stereo track, on the stereo bus or when mastering.
+This guide covers ImageControl and ImageControl RS. Both versions have the same controls and sound.</p>
 <h2 id="quick-start">Quick start</h2>
 <ol>
-<li>Insert ImageControl on a stereo track or on the stereo bus, before the limiter.</li>
-<li>Play the loudest part of the song.
-The spectrogram shows bass at its left end and treble at its right end,
-with the left channel at the top and the right channel at the bottom.</li>
-<li>Solo <strong>Low</strong> and move the first crossover until you hear the bass you want to narrow.
-Clear Solo, centre its <strong>Pan</strong> and pull its <strong>Width</strong> down to 0.00.</li>
-<li>Raise <strong>Width</strong> of the <strong>High</strong> band to about 1.20 to open the highs.</li>
-<li>Press <strong>Mono</strong> and check that nothing important disappears. Press it again to turn it off.</li>
-<li>Compare with <strong>Bypass</strong> and adjust <strong>Output Gain</strong> until both versions sound equally loud.
-Check left and right peaks in the host before rendering.</li>
+<li>Insert ImageControl on a stereo track or the stereo bus, before the limiter.</li>
+<li>Loop a loud passage where the bass, lead and cymbals play together.
+Listen for the position of the lead and how far the cymbals spread around it.</li>
+<li>Solo <strong>Low</strong> and move the first crossover until you hear the bass notes you want to narrow.
+Clear Solo, centre the band's <strong>Pan</strong> and turn <strong>Width</strong> down towards 0.00.
+Stop when the bass sits where you want it.</li>
+<li>Try <strong>Width</strong> around 1.20 on <strong>High</strong>. Listen for more space around the cymbals without pulling the vocal apart.</li>
+<li>Press <strong>Mono</strong>. Can you still follow the bass line and hear the ends of the cymbal hits?
+Press <strong>Mono</strong> again to return to stereo.</li>
+<li>Switch <strong>Bypass</strong> on and off and adjust <strong>Output Gain</strong> until both versions sound equally loud.
+Check the left and right peaks in your host before rendering.</li>
 </ol>
-<p>At its default settings ImageControl changes nothing.
-With the default Linear phase the output is then the input bit for bit, only later by the latency.</p>
+<p>At the default settings, the output matches the input bit for bit, apart from the delay.</p>
 <blockquote>
-<p>The default Linear phase adds a latency of about 90 ms.
-Choose <strong>Phase: Minimum</strong> in Settings for recording and live use.
-<a href="#filter-phase">Filter phase</a> tells which to use when.</p>
+<p>Recording or playing live? Choose <strong>Phase: Minimum</strong> in Settings.
+The default <strong>Linear</strong> setting adds about 90 ms of latency.
+See <a href="#filter-phase">Filter phase</a> for help choosing between them.</p>
 </blockquote>
 <figure>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 224" role="img" aria-label="Stereo input splits into four bands. Each swaps then inverts channels before gains, Width, Recover and Pan. The sum feeds the full band and output controls." font-family="system-ui, sans-serif" font-size="14" text-anchor="middle" fill="currentColor">
@@ -405,72 +460,134 @@ Choose <strong>Phase: Minimum</strong> in Settings for recording and live use.
 </figure>
 <h2 id="controls">Controls</h2>
 <h3 id="band-controls">Band controls</h3>
-<p>Each of the four bands, <strong>Low</strong>, <strong>Low Mid</strong>, <strong>High Mid</strong>, and <strong>High</strong>, has the same controls.
-On stereo input, use the three icon toggles to correct just that band.
-Look for opposing arrows for <strong>Swap L/R</strong> and a slashed circle marked <strong>L</strong>
-or <strong>R</strong> for <strong>Invert Left</strong> or <strong>Invert Right</strong>.
-Compact strips keep these switches above the Mid, Side, Width and Pan values.
-Expand the strip for Recover and Link. In ImageControl RS, expand it for the band's Solo button too.
-After the split, <strong>Swap</strong> exchanges left and right,
-then <strong>Invert L</strong> and <strong>Invert R</strong> reverse the polarity of the resulting channels.
-For example, <strong>Swap</strong> followed by <strong>Invert L</strong> flips the original right channel.
-These switches act before Mid and Side gains, Width and Recover.
+<p><strong>Low</strong>, <strong>Low Mid</strong>, <strong>High Mid</strong> and <strong>High</strong> each have the same controls.
+Solo a band to hear what falls inside it, then listen to the whole mix as you adjust it.</p>
+<div class="table"><table><thead><tr><th>Control</th><th style="text-align: right">Range</th><th>What to listen for</th></tr></thead><tbody>
+<tr><td><strong>Mid</strong></td><td style="text-align: right">Off, −60 to +12 dB</td><td>Turn up what you'd hear in mono. Listen for the lead vocal coming forward.</td></tr>
+<tr><td><strong>Side</strong></td><td style="text-align: right">Off, −60 to +12 dB</td><td>Adjust the difference between channels. Off removes Side before Recover and Pan.</td></tr>
+<tr><td><strong>Width</strong></td><td style="text-align: right">0.00 to 2.00</td><td>Try 0.00 for mono before Pan, 1.00 to leave Side alone or 2.00 to double its amplitude (+6.02 dB).</td></tr>
+<tr><td><strong>Recover</strong></td><td style="text-align: right">0 to 200%</td><td>Bring some of the room sound back into the centre after narrowing the band.</td></tr>
+<tr><td><strong>Pan</strong></td><td style="text-align: right">100% left to 100% right</td><td>Move the band towards one channel after adjusting its width.</td></tr>
+<tr><td><strong>Solo</strong></td><td style="text-align: right">On or off</td><td>Hear just this band, or solo several bands to hear them together.</td></tr>
+<tr><td><strong>Link</strong></td><td style="text-align: right">On or off</td><td>Move Mid to change Side by the same amount. Listen to the whole band get louder or quieter.</td></tr>
+</tbody></table>
+</div>
+<p>Use <strong>Side</strong> when you want a level change in dB.
+If you want to narrow a band but keep some ambience in mono, lower <strong>Width</strong> instead.
+Start with <strong>Recover</strong> at 0% and bring it up while listening in mono.
+Try a gap between vocal lines where you can hear the reverb tail on its own.</p>
+<p>Recover adds no signal at Width 1.00 or above, with Side off or when the band has no Side content.
+In Minimum mode, a nonzero Recover setting can still change phase across the mix.
+See <a href="#width-and-recover">Width and Recover</a> for listening examples and the maths behind the controls.</p>
+<p>On stereo input, three switches let you correct the channels in just one band.
+You'll find them above the Mid, Side, Width and Pan values even when the strip is compact.
+Expand the strip for Recover and Link, and in ImageControl RS for the band's Solo button too.</p>
+<div class="table"><table><thead><tr><th>Switch</th><th>Icon</th><th>What it changes</th></tr></thead><tbody>
+<tr><td><strong>Swap L/R</strong></td><td>Opposing arrows</td><td>Exchanges the left and right channels after the band split.</td></tr>
+<tr><td><strong>Invert Left</strong></td><td>Slashed circle marked <strong>L</strong></td><td>Reverses the polarity of the left channel after Swap.</td></tr>
+<tr><td><strong>Invert Right</strong></td><td>Slashed circle marked <strong>R</strong></td><td>Reverses the polarity of the right channel after Swap.</td></tr>
+</tbody></table>
+</div>
+<p>For example, with <strong>Swap</strong> and <strong>Invert L</strong> on, you hear the original right channel on the left with its polarity reversed.
+All three switches act before the Mid and Side gains, Width and Recover.
 On mono input the switches are unavailable, but you can still adjust Mid and solo bands.</p>
-<div class="table"><table><thead><tr><th>Control</th><th>Range</th><th>What it does</th></tr></thead><tbody>
-<tr><td><strong>Mid</strong></td><td>Off, −60 to +12 dB</td><td>The level of the half-sum of the channels</td></tr>
-<tr><td><strong>Side</strong></td><td>Off, −60 to +12 dB</td><td>The level of what differs between the channels. Off removes Side before Recover and Pan</td></tr>
-<tr><td><strong>Width</strong></td><td>0.00 to 2.00</td><td>Scales the channel difference before Pan. 0 removes it, 1 keeps it and 2 raises it by 6.02 dB</td></tr>
-<tr><td><strong>Recover</strong></td><td>0 to 200%</td><td>Feeds a phase-shifted share of the Side removed by narrowing into Mid</td></tr>
-<tr><td><strong>Pan</strong></td><td>100% left to 100% right</td><td>Moves the band toward one channel, after its width</td></tr>
-<tr><td><strong>Solo</strong></td><td>On or off</td><td>Plays this band only. Solo several bands to hear them together</td></tr>
-<tr><td><strong>Link</strong></td><td>On or off</td><td>An edit of Mid moves Side by the same amount, so the whole band gets louder or quieter</td></tr>
-</tbody></table>
-</div>
-<p>Use <strong>Side</strong> for a level change in dB. Use <strong>Width</strong> to narrow a band if you want to keep some ambience in mono.
-Start with <strong>Recover</strong> at zero and raise it while comparing in mono.
-It adds no signal at Width 1 or above, with Side off, or without Side content.
-In Minimum mode a nonzero Recover setting can still change phase across the mix.
-See <a href="#width-and-recover">Width and Recover</a> for listening examples and the signal math.</p>
 <h3 id="crossovers">Crossovers</h3>
-<p>Three crossovers divide the bands, at 100 Hz, 500 Hz, and 5 kHz by default.
-In the host, look for <strong>Low Crossover</strong>, <strong>Mid Crossover</strong>, and <strong>High Crossover</strong>
-or, in ImageControl RS, <strong>Crossover 1</strong>, <strong>Crossover 2</strong>, and <strong>Crossover 3</strong>.
-Drag a line in the spectrogram to move a crossover, and double-click it to reset it.
-Neighbouring crossovers stay at least a third of an octave apart.</p>
+<p>Drag a crossover line in the spectrogram to change which frequencies go into the bands on either side.
+Double-click the line to reset it. Neighbouring crossovers stay at least a third of an octave apart.</p>
+<p>The last two columns show the names you'll see when you automate a crossover in your host.</p>
+<div class="table"><table><thead><tr><th>Between</th><th style="text-align: right">Default</th><th>ImageControl</th><th>RS</th></tr></thead><tbody>
+<tr><td>Low and Low Mid</td><td style="text-align: right">100 Hz</td><td>Low Crossover</td><td>Crossover 1</td></tr>
+<tr><td>Low Mid and High Mid</td><td style="text-align: right">500 Hz</td><td>Mid Crossover</td><td>Crossover 2</td></tr>
+<tr><td>High Mid and High</td><td style="text-align: right">5 kHz</td><td>High Crossover</td><td>Crossover 3</td></tr>
+</tbody></table>
+</div>
+<p>If widening the cymbals also spreads the singer's S sounds, solo <strong>High</strong> and move the top crossover up.
+Listen for the point where you hear less of the voice but still hear the shimmer of the cymbals.</p>
 <h3 id="full-band-controls">Full band controls</h3>
-<p>The panel at the right edge works on the joined bands.
-Open it with its chevron, or with <strong>Show full band controls</strong> in Settings.
-Hiding the panel does not reset the sound. If all four pans seem ineffective, check full band Side and Width first.</p>
-<div class="table"><table><thead><tr><th>Control</th><th>Range</th><th>What it does</th></tr></thead><tbody>
-<tr><td><strong>Mid</strong></td><td>Off, −60 to +12 dB</td><td>The level of Mid of the whole output</td></tr>
-<tr><td><strong>Side</strong></td><td>Off, −60 to +12 dB</td><td>The level of Side of the whole output</td></tr>
-<tr><td><strong>Width</strong></td><td>0.00 to 2.00</td><td>Multiplies Side of the whole output, including what the band pans create</td></tr>
+<p>The panel on the right adjusts the mix after the four bands come back together.
+Click the chevron or turn on <strong>Show full band controls</strong> in Settings to open it.
+Hiding the panel leaves its settings in effect.</p>
+<div class="table"><table><thead><tr><th>Control</th><th style="text-align: right">Range</th><th>What it changes</th><th>Host name</th></tr></thead><tbody>
+<tr><td><strong>Mid</strong></td><td style="text-align: right">Off, −60 to +12 dB</td><td>Mid level of the combined bands</td><td>Full Band: Mid</td></tr>
+<tr><td><strong>Side</strong></td><td style="text-align: right">Off, −60 to +12 dB</td><td>Side level of the combined bands</td><td>Full Band: Side</td></tr>
+<tr><td><strong>Width</strong></td><td style="text-align: right">0.00 to 2.00</td><td>Scales all Side content, including any created by the band pans</td><td>Full Band: Width</td></tr>
 </tbody></table>
 </div>
-<p>Hosts list them as <strong>Full Band: Mid</strong>, <strong>Full Band: Side</strong>, and <strong>Full Band: Width</strong>.</p>
+<p>If none of the band pans seem to move the sound, check full band <strong>Side</strong> and <strong>Width</strong> first.
+Turning Side off or setting Width to 0.00 removes the differences you just created.</p>
 <h3 id="header">Header</h3>
-<div class="table"><table><thead><tr><th>Control</th><th>What it does</th></tr></thead><tbody>
-<tr><td><strong>Undo</strong> and <strong>Redo</strong></td><td>Step through your own edits. Host automation and display settings are not part of them</td></tr>
-<tr><td><strong>A</strong> and <strong>B</strong></td><td>Two complete sounds to compare. The arrow button copies one to the other</td></tr>
-<tr><td><strong>Presets</strong></td><td>Load, save, rename, delete, import, and export sounds</td></tr>
-<tr><td><strong>Pre</strong> and <strong>Post</strong></td><td>Choose whether the spectrogram shows the input or the output</td></tr>
-<tr><td><strong>Output Gain</strong></td><td>The level of the output, from −24 to +12 dB</td></tr>
-<tr><td><strong>Mono</strong></td><td>Folds the output to mono. It is part of the sound and of renders, so turn it off again</td></tr>
-<tr><td><strong>Delta</strong></td><td>Plays the change against an aligned reference for the audible bands</td></tr>
-<tr><td><strong>Bypass</strong></td><td>Restores the input at the current latency. Mono still folds it down</td></tr>
+<div class="table"><table><thead><tr><th>Control</th><th>How to use it</th></tr></thead><tbody>
+<tr><td><strong>Undo</strong> and <strong>Redo</strong></td><td>Step through your edits. These exclude host automation and display settings.</td></tr>
+<tr><td><strong>A</strong> and <strong>B</strong></td><td>Compare two complete sounds. Use the arrow to copy one to the other before trying a change.</td></tr>
+<tr><td><strong>Presets</strong></td><td>Load, save, rename, delete, import or export sounds.</td></tr>
+<tr><td><strong>Pre</strong> and <strong>Post</strong></td><td>Switch the spectrogram between the input and the output.</td></tr>
+<tr><td><strong>Output Gain</strong></td><td>Adjust the output from −24 to +12 dB to match the bypassed level.</td></tr>
+<tr><td><strong>Mono</strong></td><td>Fold the output to mono. Turn it off after checking the mix unless you want a mono render.</td></tr>
+<tr><td><strong>Delta</strong></td><td>Hear the difference between the audible bands and their time-aligned dry reference.</td></tr>
+<tr><td><strong>Bypass</strong></td><td>Hear the input at the current latency. Mono still folds it down.</td></tr>
 </tbody></table>
 </div>
+<h2 id="filter-phase">Filter phase</h2>
+<p>A good way to choose <strong>Phase</strong> is to loop a kick drum with a little silence before each hit.
+Open <strong>Settings</strong> and try <strong>Minimum</strong> and <strong>Linear</strong>. Switch between takes, as the sound fades out and back in.
+Listen for when the kick arrives and how cleanly it starts.</p>
+<div class="table"><table><thead><tr><th>What you're doing</th><th>Try first</th><th>Why</th></tr></thead><tbody>
+<tr><td>Recording or playing live</td><td><strong>Minimum</strong></td><td>You hear each note as you play it, without an extra delay from the plugin.</td></tr>
+<tr><td>Mixing or mastering</td><td><strong>Linear</strong></td><td>It delays the bass and treble by the same amount, so their timing stays intact.</td></tr>
+<tr><td>Mixing the processed track with the original</td><td><strong>Linear</strong></td><td>With delay compensation on, the two copies line up. If the bass sounds thinner together than apart, check that setting in your host.</td></tr>
+<tr><td>Shaping drums or bass</td><td><strong>Compare both</strong></td><td>Turn one band down and listen just before the hit. If you hear a faint swell there, try Minimum.</td></tr>
+</tbody></table>
+</div>
+<p><strong>Linear</strong> needs about 91 ms of audio at 48 kHz, even when you press the plugin's Bypass button.
+Your recording software can line up the other tracks during playback. It can't play a note you haven't played yet.
+That's why a mix can sound in time on playback but feel late while you're recording.</p>
+<p><strong>Minimum</strong> doesn't need to look ahead. It can shift the timing of some frequencies more than others,
+especially near the point where two bands meet. You may not notice this until you mix in an unprocessed copy.
+Both modes can leave a faint sound after a hit. Only Linear can also produce one before it, called <strong>pre-ringing</strong>.</p>
+<figure>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 290" role="img" aria-label="A short low hit through a crossover in both phase modes" font-family="system-ui, sans-serif">
+<path d="M30 62L770 62" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.2"/>
+<path d="M30.4 62L32 62L33.7 62L35.3 62L36.9 62L38.5 62L40.1 62L41.8 62L43.4 62L45 62L46.6 62L48.3 62L49.9 62L51.5 62L53.1 62L54.7 62L56.4 62L58 62L59.6 62L61.2 62L62.9 62L64.5 62L66.1 62L67.7 62L69.4 62L71 62L72.6 62L74.2 62L75.8 62L77.5 62L79.1 62L80.7 62L82.3 62L84 62L85.6 62L87.2 62L88.8 62L90.4 62L92.1 62L93.7 62L95.3 62L96.9 62L98.6 62L100.2 62L101.8 62L103.4 62L105.1 62L106.7 62L108.3 62L109.9 62L111.5 62L113.2 62L114.8 62L116.4 62L118 62L119.7 62L121.3 62L122.9 62L124.5 62L126.2 62L127.8 62L129.4 62L131 62L132.6 62L134.3 62L135.9 62L137.5 62L139.1 62L140.8 62L142.4 62L144 62L145.6 62L147.2 62L148.9 62L150.5 62L152.1 62L153.7 62L155.4 62L157 62L158.6 62L160.2 62L161.9 62L163.5 62L165.1 62L166.7 62L168.3 62L170 62L171.6 62L173.2 62L174.8 62L176.5 62L178.1 62L179.7 62L181.3 62L182.9 62L184.6 62L186.2 62L187.8 62L189.4 62L191.1 62L192.7 62L194.3 62L195.9 62L197.6 62L199.2 62L200.8 62L202.4 62L204 62L205.7 62L207.3 62L208.9 62L210.5 62L212.2 62L213.8 62L215.4 62L217 62L218.7 62L220.3 62L221.9 62L223.5 62L225.1 62L226.8 62L228.4 62L230 62L231.6 62L233.3 62L234.9 62L236.5 62L238.1 62L239.7 62L241.4 62L243 62L244.6 62L246.2 62L247.9 62L249.5 62L251.1 62L252.7 62L254.4 62L256 62L257.6 62L259.2 62L260.8 62L262.5 62L264.1 62L265.7 62L267.3 62L269 62L270.6 62L272.2 62L273.8 62L275.4 62L277.1 62L278.7 62L280.3 62L281.9 62L283.6 62L285.2 62L286.8 62L288.4 62L290.1 62L291.7 62L293.3 62L294.9 62L296.5 62L298.2 62L299.8 62L301.4 62L303 60.9L304.7 56.5L306.3 52.3L307.9 48.4L309.5 44.7L311.2 41.4L312.8 38.4L314.4 35.7L316 33.3L317.6 31.2L319.3 29.5L320.9 28.2L322.5 27.2L324.1 26.5L325.8 26.1L327.4 26L329 26.2L330.6 26.8L332.2 27.5L333.9 28.6L335.5 29.8L337.1 31.3L338.7 33L340.4 34.8L342 36.8L343.6 38.9L345.2 41.1L346.9 43.4L348.5 45.7L350.1 48.1L351.7 50.5L353.3 52.8L355 55.2L356.6 57.5L358.2 59.7L359.8 61.9L361.5 64L363.1 66L364.7 67.8L366.3 69.6L367.9 71.1L369.6 72.6L371.2 73.9L372.8 75.1L374.4 76.1L376.1 76.9L377.7 77.6L379.3 78.1L380.9 78.5L382.6 78.7L384.2 78.8L385.8 78.7L387.4 78.5L389 78.2L390.7 77.7L392.3 77.2L393.9 76.5L395.5 75.7L397.2 74.9L398.8 74L400.4 73.1L402 72L403.7 71L405.3 69.9L406.9 68.8L408.5 67.7L410.1 66.6L411.8 65.5L413.4 64.4L415 63.4L416.6 62.3L418.3 61.4L419.9 60.4L421.5 59.5L423.1 58.7L424.7 58L426.4 57.3L428 56.6L429.6 56.1L431.2 55.6L432.9 55.2L434.5 54.8L436.1 54.6L437.7 54.4L439.4 54.3L441 54.2L442.6 54.2L444.2 54.3L445.8 54.4L447.5 54.6L449.1 54.9L450.7 55.2L452.3 55.5L454 55.9L455.6 56.3L457.2 56.7L458.8 57.2L460.4 57.7L462.1 58.2L463.7 58.7L465.3 59.2L466.9 59.7L468.6 60.2L470.2 60.7L471.8 61.2L473.4 61.7L475.1 62.2L476.7 62.6L478.3 63L479.9 63.4L481.5 63.8L483.2 64.1L484.8 64.4L486.4 64.7L488 64.9L489.7 65.1L491.3 65.3L492.9 65.4L494.5 65.5L496.2 65.6L497.8 65.6L499.4 65.6L501 65.6L502.6 65.5L504.3 65.5L505.9 65.4L507.5 65.2L509.1 65.1L510.8 64.9L512.4 64.7L514 64.5L515.6 64.3L517.2 64.1L518.9 63.9L520.5 63.6L522.1 63.4L523.7 63.1L525.4 62.9L527 62.7L528.6 62.4L530.2 62.2L531.9 62L533.5 61.8L535.1 61.6L536.7 61.4L538.3 61.2L540 61.1L541.6 60.9L543.2 60.8L544.8 60.7L546.5 60.6L548.1 60.5L549.7 60.4L551.3 60.4L552.9 60.3L554.6 60.3L556.2 60.3L557.8 60.3L559.4 60.3L561.1 60.4L562.7 60.4L564.3 60.5L565.9 60.5L567.6 60.6L569.2 60.7L570.8 60.8L572.4 60.9L574 61L575.7 61.1L577.3 61.2L578.9 61.3L580.5 61.4L582.2 61.5L583.8 61.7L585.4 61.8L587 61.9L588.7 62L590.3 62.1L591.9 62.2L593.5 62.3L595.1 62.3L596.8 62.4L598.4 62.5L600 62.5L601.6 62.6L603.3 62.7L604.9 62.7L606.5 62.7L608.1 62.8L609.7 62.8L611.4 62.8L613 62.8L614.6 62.8L616.2 62.8L617.9 62.8L619.5 62.7L621.1 62.7L622.7 62.7L624.4 62.7L626 62.6L627.6 62.6L629.2 62.5L630.8 62.5L632.5 62.4L634.1 62.4L635.7 62.3L637.3 62.3L639 62.2L640.6 62.2L642.2 62.1L643.8 62.1L645.4 62L647.1 62L648.7 61.9L650.3 61.9L651.9 61.9L653.6 61.8L655.2 61.8L656.8 61.8L658.4 61.7L660.1 61.7L661.7 61.7L663.3 61.7L664.9 61.7L666.5 61.6L668.2 61.6L669.8 61.6L671.4 61.6L673 61.6L674.7 61.6L676.3 61.7L677.9 61.7L679.5 61.7L681.2 61.7L682.8 61.7L684.4 61.7L686 61.7L687.6 61.8L689.3 61.8L690.9 61.8L692.5 61.8L694.1 61.9L695.8 61.9L697.4 61.9L699 61.9L700.6 62L702.2 62L703.9 62L705.5 62L707.1 62L708.7 62.1L710.4 62.1L712 62.1L713.6 62.1L715.2 62.1L716.9 62.1L718.5 62.1L720.1 62.2L721.7 62.2L723.3 62.2L725 62.2L726.6 62.2L728.2 62.2L729.8 62.2L731.5 62.2L733.1 62.2L734.7 62.2L736.3 62.2L737.9 62.1L739.6 62.1L741.2 62.1L742.8 62.1L744.4 62.1L746.1 62.1L747.7 62.1L749.3 62.1L750.9 62.1L752.6 62.1L754.2 62L755.8 62L757.4 62L759 62L760.7 62L762.3 62L763.9 62L765.5 62L767.2 62L768.8 62" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+<text x="770" y="34" fill="currentColor" fill-opacity="1" font-size="13" text-anchor="end">Input</text>
+<path d="M30 150L770 150" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.2"/>
+<path d="M30.4 150L32 150L33.7 150L35.3 150L36.9 150L38.5 150L40.1 150L41.8 150L43.4 150L45 150L46.6 150L48.3 150L49.9 150L51.5 150L53.1 150L54.7 150L56.4 150.1L58 150.1L59.6 150.1L61.2 150.1L62.9 150.1L64.5 150.1L66.1 150.1L67.7 150.1L69.4 150.1L71 150.1L72.6 150.1L74.2 150.1L75.8 150.1L77.5 150.1L79.1 150.1L80.7 150.1L82.3 150.1L84 150.1L85.6 150.1L87.2 150.1L88.8 150.1L90.4 150.1L92.1 150.1L93.7 150.1L95.3 150.1L96.9 150.1L98.6 150.1L100.2 150L101.8 150L103.4 150L105.1 150L106.7 150L108.3 150L109.9 150L111.5 150L113.2 150L114.8 149.9L116.4 149.9L118 149.9L119.7 149.9L121.3 149.9L122.9 149.9L124.5 149.9L126.2 149.9L127.8 149.8L129.4 149.8L131 149.8L132.6 149.8L134.3 149.8L135.9 149.8L137.5 149.8L139.1 149.8L140.8 149.8L142.4 149.8L144 149.7L145.6 149.7L147.2 149.7L148.9 149.7L150.5 149.7L152.1 149.7L153.7 149.7L155.4 149.7L157 149.7L158.6 149.7L160.2 149.8L161.9 149.8L163.5 149.8L165.1 149.8L166.7 149.8L168.3 149.9L170 149.9L171.6 149.9L173.2 150L174.8 150L176.5 150L178.1 150.1L179.7 150.1L181.3 150.2L182.9 150.3L184.6 150.3L186.2 150.4L187.8 150.4L189.4 150.5L191.1 150.6L192.7 150.6L194.3 150.7L195.9 150.7L197.6 150.8L199.2 150.8L200.8 150.9L202.4 150.9L204 151L205.7 151L207.3 151L208.9 151L210.5 151L212.2 151L213.8 150.9L215.4 150.9L217 150.8L218.7 150.8L220.3 150.7L221.9 150.6L223.5 150.5L225.1 150.3L226.8 150.2L228.4 150.1L230 149.9L231.6 149.7L233.3 149.5L234.9 149.3L236.5 149.2L238.1 149L239.7 148.7L241.4 148.5L243 148.3L244.6 148.2L246.2 148L247.9 147.8L249.5 147.6L251.1 147.5L252.7 147.4L254.4 147.3L256 147.2L257.6 147.2L259.2 147.2L260.8 147.2L262.5 147.2L264.1 147.3L265.7 147.5L267.3 147.7L269 147.9L270.6 148.2L272.2 148.5L273.8 148.9L275.4 149.3L277.1 149.8L278.7 150.3L280.3 150.9L281.9 151.5L283.6 152.1L285.2 152.8L286.8 153.5L288.4 154.3L290.1 155.1L291.7 155.9L293.3 156.7L294.9 157.6L296.5 158.4L298.2 159.3L299.8 160.1L301.4 161L303 160.7L304.7 157.1L306.3 153.7L307.9 150.6L309.5 147.6L311.2 145L312.8 142.6L314.4 140.4L316 138.6L317.6 137L319.3 135.6L320.9 134.6L322.5 133.8L324.1 133.2L325.8 132.9L327.4 132.8L329 132.9L330.6 133.2L332.2 133.7L333.9 134.4L335.5 135.2L337.1 136.2L338.7 137.2L340.4 138.4L342 139.6L343.6 140.8L345.2 142.2L346.9 143.5L348.5 144.8L350.1 146.2L351.7 147.5L353.3 148.7L355 150L356.6 151.1L358.2 152.2L359.8 153.2L361.5 154.2L363.1 155L364.7 155.8L366.3 156.4L367.9 157L369.6 157.4L371.2 157.8L372.8 158L374.4 158.2L376.1 158.3L377.7 158.2L379.3 158.1L380.9 158L382.6 157.7L384.2 157.4L385.8 157L387.4 156.6L389 156.1L390.7 155.6L392.3 155L393.9 154.4L395.5 153.9L397.2 153.3L398.8 152.7L400.4 152.1L402 151.5L403.7 150.9L405.3 150.3L406.9 149.8L408.5 149.3L410.1 148.8L411.8 148.4L413.4 148L415 147.6L416.6 147.3L418.3 147L419.9 146.8L421.5 146.6L423.1 146.5L424.7 146.4L426.4 146.3L428 146.3L429.6 146.3L431.2 146.3L432.9 146.4L434.5 146.5L436.1 146.7L437.7 146.8L439.4 147L441 147.2L442.6 147.4L444.2 147.7L445.8 147.9L447.5 148.2L449.1 148.4L450.7 148.7L452.3 149L454 149.2L455.6 149.5L457.2 149.7L458.8 150L460.4 150.2L462.1 150.4L463.7 150.6L465.3 150.8L466.9 150.9L468.6 151.1L470.2 151.2L471.8 151.3L473.4 151.4L475.1 151.5L476.7 151.6L478.3 151.6L479.9 151.7L481.5 151.7L483.2 151.7L484.8 151.7L486.4 151.6L488 151.6L489.7 151.5L491.3 151.5L492.9 151.4L494.5 151.3L496.2 151.2L497.8 151.1L499.4 151L501 150.9L502.6 150.8L504.3 150.6L505.9 150.5L507.5 150.4L509.1 150.3L510.8 150.2L512.4 150.1L514 150L515.6 149.9L517.2 149.8L518.9 149.7L520.5 149.6L522.1 149.5L523.7 149.4L525.4 149.4L527 149.3L528.6 149.3L530.2 149.2L531.9 149.2L533.5 149.2L535.1 149.2L536.7 149.2L538.3 149.2L540 149.2L541.6 149.2L543.2 149.2L544.8 149.2L546.5 149.3L548.1 149.3L549.7 149.4L551.3 149.4L552.9 149.5L554.6 149.5L556.2 149.6L557.8 149.6L559.4 149.7L561.1 149.7L562.7 149.8L564.3 149.9L565.9 149.9L567.6 150L569.2 150L570.8 150.1L572.4 150.1L574 150.2L575.7 150.2L577.3 150.3L578.9 150.3L580.5 150.3L582.2 150.4L583.8 150.4L585.4 150.4L587 150.4L588.7 150.4L590.3 150.5L591.9 150.5L593.5 150.5L595.1 150.5L596.8 150.4L598.4 150.4L600 150.4L601.6 150.4L603.3 150.4L604.9 150.4L606.5 150.3L608.1 150.3L609.7 150.3L611.4 150.2L613 150.2L614.6 150.2L616.2 150.1L617.9 150.1L619.5 150.1L621.1 150L622.7 150L624.4 150L626 150L627.6 149.9L629.2 149.9L630.8 149.9L632.5 149.9L634.1 149.8L635.7 149.8L637.3 149.8L639 149.8L640.6 149.8L642.2 149.8L643.8 149.8L645.4 149.8L647.1 149.7L648.7 149.7L650.3 149.7L651.9 149.8L653.6 149.8L655.2 149.8L656.8 149.8L658.4 149.8L660.1 149.8L661.7 149.8L663.3 149.8L664.9 149.8L666.5 149.9L668.2 149.9L669.8 149.9L671.4 149.9L673 149.9L674.7 149.9L676.3 150L677.9 150L679.5 150L681.2 150L682.8 150L684.4 150L686 150L687.6 150.1L689.3 150.1L690.9 150.1L692.5 150.1L694.1 150.1L695.8 150.1L697.4 150.1L699 150.1L700.6 150.1L702.2 150.1L703.9 150.1L705.5 150.1L707.1 150.1L708.7 150.1L710.4 150.1L712 150.1L713.6 150.1L715.2 150.1L716.9 150.1L718.5 150.1L720.1 150.1L721.7 150.1L723.3 150.1L725 150.1L726.6 150.1L728.2 150.1L729.8 150.1L731.5 150.1L733.1 150L734.7 150L736.3 150L737.9 150L739.6 150L741.2 150L742.8 150L744.4 150L746.1 150L747.7 150L749.3 150L750.9 149.9L752.6 149.9L754.2 149.9L755.8 149.9L757.4 149.9L759 149.9L760.7 149.9L762.3 149.9L763.9 149.9L765.5 149.9L767.2 149.9L768.8 149.9" fill="none" stroke="#35a86b" stroke-width="2" stroke-linejoin="round"/>
+<text x="770" y="122" fill="#35a86b" fill-opacity="1" font-size="13" text-anchor="end">Linear: a faint echo starts before the hit</text>
+<path d="M30 238L770 238" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.2"/>
+<path d="M30.4 238L32 238L33.7 238L35.3 238L36.9 238L38.5 238L40.1 238L41.8 238L43.4 238L45 238L46.6 238L48.3 238L49.9 238L51.5 238L53.1 238L54.7 238L56.4 238L58 238L59.6 238L61.2 238L62.9 238L64.5 238L66.1 238L67.7 238L69.4 238L71 238L72.6 238L74.2 238L75.8 238L77.5 238L79.1 238L80.7 238L82.3 238L84 238L85.6 238L87.2 238L88.8 238L90.4 238L92.1 238L93.7 238L95.3 238L96.9 238L98.6 238L100.2 238L101.8 238L103.4 238L105.1 238L106.7 238L108.3 238L109.9 238L111.5 238L113.2 238L114.8 238L116.4 238L118 238L119.7 238L121.3 238L122.9 238L124.5 238L126.2 238L127.8 238L129.4 238L131 238L132.6 238L134.3 238L135.9 238L137.5 238L139.1 238L140.8 238L142.4 238L144 238L145.6 238L147.2 238L148.9 238L150.5 238L152.1 238L153.7 238L155.4 238L157 238L158.6 238L160.2 238L161.9 238L163.5 238L165.1 238L166.7 238L168.3 238L170 238L171.6 238L173.2 238L174.8 238L176.5 238L178.1 238L179.7 238L181.3 238L182.9 238L184.6 238L186.2 238L187.8 238L189.4 238L191.1 238L192.7 238L194.3 238L195.9 238L197.6 238L199.2 238L200.8 238L202.4 238L204 238L205.7 238L207.3 238L208.9 238L210.5 238L212.2 238L213.8 238L215.4 238L217 238L218.7 238L220.3 238L221.9 238L223.5 238L225.1 238L226.8 238L228.4 238L230 238L231.6 238L233.3 238L234.9 238L236.5 238L238.1 238L239.7 238L241.4 238L243 238L244.6 238L246.2 238L247.9 238L249.5 238L251.1 238L252.7 238L254.4 238L256 238L257.6 238L259.2 238L260.8 238L262.5 238L264.1 238L265.7 238L267.3 238L269 238L270.6 238L272.2 238L273.8 238L275.4 238L277.1 238L278.7 238L280.3 238L281.9 238L283.6 238L285.2 238L286.8 238L288.4 238L290.1 238L291.7 238L293.3 238L294.9 238L296.5 238L298.2 238L299.8 238L301.4 238L303 236.9L304.7 233.4L306.3 231.2L307.9 230.1L309.5 229.8L311.2 230.3L312.8 231.3L314.4 232.7L316 234.3L317.6 236.1L319.3 238L320.9 239.8L322.5 241.6L324.1 243.2L325.8 244.6L327.4 245.8L329 246.7L330.6 247.4L332.2 247.8L333.9 247.9L335.5 247.8L337.1 247.4L338.7 246.8L340.4 246L342 245L343.6 243.8L345.2 242.5L346.9 241L348.5 239.5L350.1 238L351.7 236.4L353.3 234.8L355 233.2L356.6 231.7L358.2 230.2L359.8 228.8L361.5 227.6L363.1 226.4L364.7 225.4L366.3 224.5L367.9 223.7L369.6 223.1L371.2 222.7L372.8 222.4L374.4 222.2L376.1 222.3L377.7 222.4L379.3 222.7L380.9 223.1L382.6 223.7L384.2 224.4L385.8 225.1L387.4 226L389 227L390.7 228L392.3 229.1L393.9 230.2L395.5 231.3L397.2 232.5L398.8 233.7L400.4 234.9L402 236.1L403.7 237.2L405.3 238.3L406.9 239.4L408.5 240.4L410.1 241.4L411.8 242.3L413.4 243.1L415 243.9L416.6 244.6L418.3 245.2L419.9 245.7L421.5 246.1L423.1 246.4L424.7 246.7L426.4 246.9L428 247L429.6 247L431.2 246.9L432.9 246.8L434.5 246.5L436.1 246.3L437.7 245.9L439.4 245.5L441 245.1L442.6 244.6L444.2 244.1L445.8 243.6L447.5 243L449.1 242.4L450.7 241.8L452.3 241.2L454 240.5L455.6 239.9L457.2 239.3L458.8 238.7L460.4 238.2L462.1 237.6L463.7 237.1L465.3 236.6L466.9 236.1L468.6 235.7L470.2 235.3L471.8 234.9L473.4 234.6L475.1 234.3L476.7 234.1L478.3 233.9L479.9 233.7L481.5 233.6L483.2 233.6L484.8 233.5L486.4 233.5L488 233.6L489.7 233.7L491.3 233.8L492.9 233.9L494.5 234.1L496.2 234.3L497.8 234.5L499.4 234.7L501 235L502.6 235.3L504.3 235.5L505.9 235.8L507.5 236.1L509.1 236.4L510.8 236.7L512.4 237L514 237.3L515.6 237.6L517.2 237.9L518.9 238.1L520.5 238.4L522.1 238.6L523.7 238.9L525.4 239.1L527 239.3L528.6 239.4L530.2 239.6L531.9 239.7L533.5 239.8L535.1 239.9L536.7 240L538.3 240.1L540 240.1L541.6 240.1L543.2 240.1L544.8 240.1L546.5 240.1L548.1 240L549.7 240L551.3 239.9L552.9 239.8L554.6 239.7L556.2 239.6L557.8 239.5L559.4 239.3L561.1 239.2L562.7 239.1L564.3 238.9L565.9 238.8L567.6 238.6L569.2 238.5L570.8 238.4L572.4 238.2L574 238.1L575.7 238L577.3 237.9L578.9 237.7L580.5 237.6L582.2 237.5L583.8 237.4L585.4 237.4L587 237.3L588.7 237.2L590.3 237.2L591.9 237.1L593.5 237.1L595.1 237L596.8 237L598.4 237L600 237L601.6 237L603.3 237L604.9 237.1L606.5 237.1L608.1 237.1L609.7 237.2L611.4 237.2L613 237.2L614.6 237.3L616.2 237.4L617.9 237.4L619.5 237.5L621.1 237.5L622.7 237.6L624.4 237.7L626 237.7L627.6 237.8L629.2 237.9L630.8 237.9L632.5 238L634.1 238.1L635.7 238.1L637.3 238.2L639 238.2L640.6 238.2L642.2 238.3L643.8 238.3L645.4 238.4L647.1 238.4L648.7 238.4L650.3 238.4L651.9 238.4L653.6 238.5L655.2 238.5L656.8 238.5L658.4 238.5L660.1 238.5L661.7 238.4L663.3 238.4L664.9 238.4L666.5 238.4L668.2 238.4L669.8 238.4L671.4 238.3L673 238.3L674.7 238.3L676.3 238.2L677.9 238.2L679.5 238.2L681.2 238.2L682.8 238.1L684.4 238.1L686 238.1L687.6 238L689.3 238L690.9 238L692.5 238L694.1 237.9L695.8 237.9L697.4 237.9L699 237.9L700.6 237.9L702.2 237.8L703.9 237.8L705.5 237.8L707.1 237.8L708.7 237.8L710.4 237.8L712 237.8L713.6 237.8L715.2 237.8L716.9 237.8L718.5 237.8L720.1 237.8L721.7 237.8L723.3 237.8L725 237.8L726.6 237.8L728.2 237.8L729.8 237.9L731.5 237.9L733.1 237.9L734.7 237.9L736.3 237.9L737.9 237.9L739.6 237.9L741.2 238L742.8 238L744.4 238L746.1 238L747.7 238L749.3 238L750.9 238L752.6 238L754.2 238L755.8 238.1L757.4 238.1L759 238.1L760.7 238.1L762.3 238.1L763.9 238.1L765.5 238.1L767.2 238.1L768.8 238.1" fill="none" stroke="#e0803a" stroke-width="2" stroke-linejoin="round"/>
+<text x="770" y="210" fill="#e0803a" fill-opacity="1" font-size="13" text-anchor="end">Minimum: nothing before the hit, a longer tail after it</text>
+<path d="M302.6 15L302.6 280" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.6" stroke-dasharray="4 4"/>
+<text x="294.6" y="275" fill="currentColor" fill-opacity="0.8" font-size="12" text-anchor="end">Before the hit</text>
+<text x="310.6" y="275" fill="currentColor" fill-opacity="0.8" font-size="12" text-anchor="start">After the hit</text>
+</svg>
+<figcaption>The same hit with the bass below 200 Hz turned down by 12 dB. Look just to the left of the main peak to see pre-ringing.</figcaption>
+</figure>
+<h3 id="how-much-should-neighbouring-bands-overlap">How much should neighbouring bands overlap?</h3>
+<p>A crossover doesn't cut the sound in two at a single frequency.
+If you set it to 100 Hz and solo the low band, you'll still hear some notes above 100 Hz.
+<strong>Slope</strong> controls how quickly those higher notes fade out of the low band.</p>
+<p>Start with <strong>24 dB/oct</strong> in Minimum mode. If narrowing the bass also narrows too much of the guitar, try <strong>48 dB/oct</strong>.
+Solo the bass to hear which parts of the guitar still come through, then clear Solo and listen to the whole mix.
+A steeper slope separates the bands more sharply but also shifts phase more near the crossover.
+<strong>Slope</strong> doesn't change Linear mode.</p>
+<p>One octave up means twice the frequency.
+Well above a 100 Hz crossover,
+the low band passes a 400 Hz tone about 24 dB more quietly than an equally loud 200 Hz tone at <strong>24 dB/oct</strong>.
+At <strong>48 dB/oct</strong> the difference is about 48 dB. The high band works the other way as you go down in pitch.
+Those numbers describe each band on its own. They don't mean the whole mix gets quieter.</p>
+<p>See <a href="#crossover-design">Crossover design</a> for the curves and calculations.</p>
 <h2 id="displays">Displays</h2>
 <h3 id="spatial-spectrogram">Spatial spectrogram</h3>
-<ul>
-<li><strong>Sideways</strong> is the frequency, from 16 Hz at the left to 20 kHz at the right. Analysis starts at 20 Hz.</li>
-<li><strong>Up and down</strong> is the stereo position, with the left channel at the top, the centre in the middle,
-and the right channel at the bottom.</li>
-<li><strong>Brightness</strong> is the level. It adapts to the material, so it is not an absolute level meter.</li>
-</ul>
-<p>The position follows only the level difference between the channels.
-A sound of equal level in both channels stands in the centre even when it is out of phase.
-Use the phase colours or the correlation meters to see that.</p>
+<p>Follow a familiar sound through the plot. A centred kick usually lights up near the left end, halfway up the display.
+A hi-hat panned left appears higher up and farther to the right.</p>
+<div class="table"><table><thead><tr><th>Read the plot</th><th>What it shows</th></tr></thead><tbody>
+<tr><td>Left to right</td><td>Frequency, from 16 Hz to 20 kHz. Analysis starts at 20 Hz.</td></tr>
+<tr><td>Top to bottom</td><td>Stereo position, from the left channel through the centre to the right channel.</td></tr>
+<tr><td>Brightness</td><td>Relative level. Brightness adapts to the music, so use the meters for absolute levels.</td></tr>
+</tbody></table>
+</div>
+<p>Position depends only on the level difference between channels.
+A sound that's equally loud in both channels sits in the centre even if the channels are opposite in polarity.
+If it sounds wide in stereo but vanishes in mono, check the phase colours and correlation meters.</p>
 <figure>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 290" role="img" aria-label="The drawn distance from the centre by the level difference between the channels" font-family="system-ui, sans-serif">
 <path d="M70 50L70 230" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.15"/>
@@ -504,9 +621,9 @@ Use the phase colours or the correlation meters to see that.</p>
 <text x="523.3" y="77.8" fill="#e0803a" fill-opacity="1" font-size="13" text-anchor="middle">Edge, 32 dB</text>
 <text x="410" y="274" fill="currentColor" fill-opacity="1" font-size="13" text-anchor="middle">Level difference between the channels in dB</text>
 </svg>
-<figcaption>How far from the centre a sound is drawn, by how much louder it is in one channel. Midpoint and Edge in Settings move the two marked points.</figcaption>
+<figcaption>Distance from the centre as the level difference grows. Midpoint and Edge in Settings move the two marked points.</figcaption>
 </figure>
-<p>With <strong>Colour: Frequency</strong>, the colours tell the frequency:</p>
+<p>Choose <strong>Colour: Frequency</strong> to follow a frequency range as it moves around the stereo image.</p>
 <figure>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 112" role="img" aria-label="The frequency colours from red bass to violet highs" font-family="system-ui, sans-serif">
 <defs><linearGradient id="frequency-colours-gradient">
@@ -587,7 +704,8 @@ Use the phase colours or the correlation meters to see that.</p>
 </svg>
 <figcaption>Frequency colours.</figcaption>
 </figure>
-<p>With <strong>Colour: Phase coherence</strong>, the colours tell how the channels relate at each frequency:</p>
+<p>Choose <strong>Colour: Phase coherence</strong> to see how the channels relate at each frequency.
+If you see red near the centre, press <strong>Mono</strong> and listen for a note dropping in level or losing its body.</p>
 <figure>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 112" role="img" aria-label="The phase colours from red for out of phase to blue for in phase" font-family="system-ui, sans-serif">
 <defs><linearGradient id="phase-colours-gradient">
@@ -656,190 +774,223 @@ Use the phase colours or the correlation meters to see that.</p>
 <text x="400" y="100" fill="currentColor" fill-opacity="0.85" font-size="13" text-anchor="middle">Unrelated</text>
 <text x="740" y="100" fill="currentColor" fill-opacity="0.85" font-size="13" text-anchor="end">In phase</text>
 </svg>
-<figcaption>Phase coherence colours. Red warns of cancellation, especially at equal channel levels. Check in mono.</figcaption>
+<figcaption>Phase coherence colours. Red warns of cancellation, especially at equal channel levels.</figcaption>
 </figure>
+<p>If the kick and hi-hat sound together but the bass appears later, trust your ears.
+The display needs a longer stretch of audio to resolve low notes.
+See <a href="#spectrogram-analysis">Spectrogram analysis</a> for the timing table
+and how the display calculates position and colour.</p>
 <h3 id="position-profile">Position profile</h3>
-<p><strong>Show position profile</strong> in Settings draws a curve over the left end of the spectrogram, between 16 and 24 Hz.
-It shows how much sound lies at each stereo position, at the same heights as the spectrogram.
-The loudest position reaches the furthest, and the lines mark every 12 or 24 dB below it.
-<strong>Profile range</strong> sets how far down the curve reaches.</p>
+<p>Turn on <strong>Show position profile</strong> in Settings to see where the mix carries the most energy.
+The curve occupies the 16 to 24 Hz strip at the left of the plot, but it covers the whole frequency range.
+Read its height just like the spectrogram: left at the top, right at the bottom.</p>
+<p>The curve extends furthest at the loudest position. The lines mark steps of 12 or 24 dB below that level.
+Increase <strong>Profile range</strong> to see quieter positions.
+Try switching between <strong>Pre</strong> and <strong>Post</strong> during a chorus.
+If the curve grows on one side, listen for which instrument is pulling the mix that way.</p>
 <h3 id="correlation-meters">Correlation meters</h3>
-<p>Each band has a meter from −1 to +1 after its Pan and Solo.
-The full band meter reads the sum after the full band controls, before Output Gain, Delta and Mono.
-Pressing Mono therefore need not move these readings to +1.</p>
-<ul>
-<li>The <strong>line</strong> is the correlation right now.</li>
-<li>The <strong>yellow highlight</strong> is its trend, and the number follows it unless <strong>Smooth correlation numbers</strong> is off.</li>
-<li>The <strong>trail</strong> is the range that it covered recently.</li>
-</ul>
-<p>A missing reading can mean too little signal in either channel, not zero correlation.
-<a href="#correlation">Correlation</a> explains the numbers.</p>
+<p>Each band meter reads from −1 to +1 after Pan and Solo.
+The full band meter reads the sum after the full band controls but before Output Gain, Delta and Mono.
+That's why pressing <strong>Mono</strong> doesn't necessarily send the meters to +1.</p>
+<div class="table"><table><thead><tr><th>Indicator</th><th>How to read it</th></tr></thead><tbody>
+<tr><td>Line</td><td>Current correlation</td></tr>
+<tr><td>Yellow highlight</td><td>Recent trend. The number follows this trend unless you turn off <strong>Smooth correlation numbers</strong>.</td></tr>
+<tr><td>Trail</td><td>Range of recent readings</td></tr>
+</tbody></table>
+</div>
+<p>If the line dips below zero, replay that passage in mono.
+Listen for a thinning snare or a bass note that drops out, especially if the yellow highlight stays negative.
+A blank reading can mean either channel is too quiet to measure. It doesn't mean zero correlation.
+See <a href="#correlation">Correlation</a> for help interpreting the numbers.</p>
 <h3 id="history">History</h3>
-<p><strong>Show correlation and width history</strong> adds a graph below the meters.
-Yellow is the correlation, from −1 at the bottom to +1 at the top.
-Blue shows measured width, not the knob setting. The scale runs from zero to a Side RMS level twice that of Mid.
-Wider signals also reach the top.
-The newest reading is at the right edge.</p>
+<p>Turn on <strong>Show correlation and width history</strong> to follow a passage in the graph below the meters.
+The newest reading is on the right. Try comparing the last bar of a verse with the first bar of the chorus.</p>
+<div class="table"><table><thead><tr><th>Trace</th><th style="text-align: right">Bottom</th><th style="text-align: right">Top</th></tr></thead><tbody>
+<tr><td>Yellow: correlation</td><td style="text-align: right">−1</td><td style="text-align: right">+1</td></tr>
+<tr><td>Blue: measured width (Side RMS divided by Mid RMS)</td><td style="text-align: right">0</td><td style="text-align: right">2 or more</td></tr>
+</tbody></table>
+</div>
+<p>The blue trace measures the sound, not the Width setting.
+It can rise when a pair of backing vocals comes in even if you haven't touched a control.</p>
 <h3 id="peak-meters">Peak meters</h3>
-<p>The full band panel shows the peaks of Mid in blue and of Side in green, after everything else, including Mono.
-These are sample peaks, not left/right or true peaks. The bars fall at 24 dB per second.
-The thin marker holds the recent peak for one second, and then falls at 12 dB per second.
-The number keeps the highest peak until you click it, and stands out above 0 dBFS.</p>
+<p>The full band panel shows Mid peaks in blue and Side peaks in green, after all processing including Mono.
+These are sample peaks, not left and right channel peaks or true peaks.
+Check your host's output meters too, especially after panning a band hard to one side.</p>
+<div class="table"><table><thead><tr><th>Indicator</th><th style="text-align: right">Hold time</th><th style="text-align: right">Fall rate</th></tr></thead><tbody>
+<tr><td>Bar</td><td style="text-align: right">None</td><td style="text-align: right">24 dB/s</td></tr>
+<tr><td>Thin peak marker</td><td style="text-align: right">1 s</td><td style="text-align: right">12 dB/s</td></tr>
+</tbody></table>
+</div>
+<p>Click the number to reset it before playing the loudest passage.
+It keeps the highest peak until you click again and stands out above 0 dBFS.</p>
 <h2 id="recipes">Recipes</h2>
 <h3 id="make-the-bass-mono">Make the bass mono</h3>
 <ol>
-<li>Move the lowest crossover to between 100 and 150 Hz.</li>
-<li>Set <strong>Width</strong> of <strong>Low</strong> to 0.00 and centre its Pan. The next band still overlaps near the crossover.</li>
-<li>If the bass loses body, raise <strong>Recover</strong> of <strong>Low</strong> to between 50 and 100%.</li>
+<li>Loop a passage where the bass plays several notes against the kick.
+Set the lowest crossover between 100 and 150 Hz.</li>
+<li>Centre <strong>Pan</strong> on <strong>Low</strong> and set its <strong>Width</strong> to 0.00.
+Listen as the bass line climbs. The next band still overlaps near the crossover, so higher notes may spread out.</li>
+<li>If the bass loses body, try raising <strong>Recover</strong> on <strong>Low</strong> to 50% and then towards 100%.
+Compare in mono and stereo. Listen for the weight of each note as well as the attack of the kick.</li>
 </ol>
 <h3 id="widen-the-highs-safely">Widen the highs safely</h3>
 <ol>
-<li>Set <strong>Width</strong> of <strong>High</strong> to between 1.10 and 1.40.</li>
-<li>Watch the correlation of the band. Lower Width if it stays below 0.</li>
-<li>Press <strong>Mono</strong>, and check that cymbals and vocals keep their level.</li>
+<li>Start with <strong>Width</strong> at 1.10 on <strong>High</strong> and try moving towards 1.40.
+Listen for cymbal tails spreading out while the vocal stays focused.</li>
+<li>Watch the band's correlation meter. Back off Width if the reading stays below 0.</li>
+<li>Press <strong>Mono</strong> and check that the cymbals and vocal hold their level.
+Return to stereo and compare with <strong>Bypass</strong> at the same loudness.</li>
 </ol>
 <h3 id="fix-a-sound-that-disappears-in-mono">Fix a sound that disappears in mono</h3>
 <ol>
-<li>Choose <strong>Colour: Phase coherence</strong>, and look for red parts.</li>
-<li>Solo the suspect band and switch <strong>Mono</strong> on and off. If it nearly vanishes, try <strong>Invert R</strong> in that band.</li>
+<li>Choose <strong>Colour: Phase coherence</strong> and look for red where you hear the problem.</li>
+<li>Solo that band and switch <strong>Mono</strong> on and off. If the sound nearly vanishes, try <strong>Invert R</strong> in that band.</li>
 <li>Clear Solo. Compare the kick, bass and centre image in stereo and mono, including notes near the crossover.
-Keep the inversion only if it helps in context. A time offset is not a polarity reversal.</li>
-<li>For diffuse ambience rather than a wiring error, undo the inversion and try Width 0.70 and Recover 50%.
-Narrowing alone does not restore missing Mid.</li>
+Keep the inversion only if it helps the whole mix. Reversing polarity won't correct a timing offset.</li>
+<li>If you're hearing diffuse ambience rather than a wiring error, undo the inversion.
+Try <strong>Width</strong> at 0.70 and <strong>Recover</strong> at 50%. Narrowing alone won't bring back missing Mid.</li>
 </ol>
 <p>If the same polarity error affects the whole recording, correct it at the source or with MS Control's input switches.
-Use <strong>Swap</strong> instead if only the placement is reversed, for example when the high percussion is on the wrong side.</p>
+If the high percussion simply sits on the wrong side, use <strong>Swap</strong> instead.</p>
 <h3 id="move-a-sound-without-moving-the-rest">Move a sound without moving the rest</h3>
 <ol>
-<li><strong>Solo</strong> the band that holds the sound, and narrow it with the crossovers around it.</li>
-<li>Turn <strong>Solo</strong> off, and use <strong>Pan</strong> of that band.</li>
+<li>Solo the band containing the sound. Bring the crossovers in around it and listen for what else shares the band.</li>
+<li>Clear <strong>Solo</strong> and move the band's <strong>Pan</strong> a little at a time.
+If the snare moves with the hi-hat, try raising the crossover between them.</li>
 </ol>
-<p>A band that is panned all the way can peak up to 6 dB higher in its channel, so check the host's channel meters.</p>
+<p>Pan moves everything in the band. At a hard pan, the peak in the destination channel can rise by up to 6 dB.
+Check the channel meters in your host.</p>
 <h3 id="hear-what-you-changed">Hear what you changed</h3>
-<p>Start with <strong>Output Gain</strong> at 0 dB and <strong>Mono</strong> off. Turn <strong>Delta</strong> on, then solo the band you edited.
-Delta subtracts the corresponding dry bands, not the entire mix. A level change also appears in Delta.
-Turn Delta and Solo off before judging the balance.</p>
+<p>Set <strong>Output Gain</strong> to 0 dB and turn <strong>Mono</strong> off. Turn on <strong>Delta</strong>, then solo the band you edited.
+If you widened the highs for the cymbals, listen for how much of the vocal you hear in Delta too.</p>
+<p>Delta subtracts the matching dry bands, not the entire mix. You'll also hear any change in level.
+Turn off Delta and Solo before judging the balance.</p>
 <h2 id="settings">Settings</h2>
-<p>For a placement check, choose <strong>Colour: Frequency</strong> and enable the position profile.
-For a mono check, switch to <strong>Phase coherence</strong>, show band correlation and compare <strong>Pre</strong> with <strong>Post</strong>.
-Shorten Persistence to separate attacks, or lengthen it to follow a reverb tail.</p>
+<p>Only <strong>Phase</strong> and <strong>Slope</strong> in Settings change the sound.
+You can adjust the display while you listen without affecting the render.</p>
 <h3 id="processing-settings">Processing settings</h3>
-<p>Use <strong>Linear</strong> for a delay-compensated mix. Choose <strong>Minimum</strong> to play live.
-Try the steeper slope if too much of a neighbouring sound moves with your edit.
-Phase and Slope are preset settings, not automation controls.</p>
-<div class="table"><table><thead><tr><th>Setting</th><th>Choices</th><th>What it does</th></tr></thead><tbody>
-<tr><td><strong>Phase</strong></td><td>Linear, Minimum</td><td>The kind of the crossovers. See <a href="#filter-phase">Filter phase</a></td></tr>
-<tr><td><strong>Slope</strong></td><td>24 dB/oct, 48 dB/oct</td><td>How steep the minimum-phase crossovers are</td></tr>
+<p>Use <strong>Linear</strong> when mixing with host delay compensation and <strong>Minimum</strong> when playing live.
+In Minimum mode, try the steeper slope if you hear too much of a neighbouring sound move with your edit.
+Presets store both settings, but you can't automate them.</p>
+<div class="table"><table><thead><tr><th>Setting</th><th>Choices</th><th>When to change it</th></tr></thead><tbody>
+<tr><td><strong>Phase</strong></td><td>Linear, Minimum</td><td>Choose the crossover type for mixing or live use. See <a href="#filter-phase">Filter phase</a>.</td></tr>
+<tr><td><strong>Slope</strong></td><td>24 dB/oct, 48 dB/oct</td><td>Choose how steeply the minimum-phase crossovers separate adjacent bands.</td></tr>
 </tbody></table>
 </div>
 <h3 id="appearance-settings">Appearance settings</h3>
-<div class="table"><table><thead><tr><th>Setting</th><th>Choices</th><th>What it does</th></tr></thead><tbody>
-<tr><td><strong>Colour</strong></td><td>Frequency, Phase coherence</td><td>What the colours of the spectrogram tell</td></tr>
-<tr><td><strong>Frequency scale</strong></td><td>Logarithmic, Mel</td><td>Logarithmic gives each octave the same room. Mel gives less to the bass</td></tr>
-<tr><td><strong>Rendering</strong></td><td>Particles, Solid layers</td><td>How the spectrogram is drawn</td></tr>
-<tr><td><strong>Contrast</strong></td><td>0 to 100%</td><td>How much loud sound stands out against quiet sound</td></tr>
+<div class="table"><table><thead><tr><th>Setting</th><th>Choices</th><th>What changes</th></tr></thead><tbody>
+<tr><td><strong>Colour</strong></td><td>Frequency, Phase coherence</td><td>Follow frequency ranges or look for possible cancellation in mono.</td></tr>
+<tr><td><strong>Frequency scale</strong></td><td>Logarithmic, Mel</td><td>Logarithmic gives each octave equal space. Mel gives less space to the bass.</td></tr>
+<tr><td><strong>Rendering</strong></td><td>Particles, Solid layers</td><td>Draw the spectrogram as individual particles or solid layers.</td></tr>
+<tr><td><strong>Contrast</strong></td><td>0 to 100%</td><td>Increase contrast to make louder sounds stand out against quieter ones.</td></tr>
 </tbody></table>
 </div>
 <h3 id="stereo-position-settings">Stereo position settings</h3>
-<div class="table"><table><thead><tr><th>Setting</th><th>Choices</th><th>What it does</th></tr></thead><tbody>
-<tr><td><strong>Midpoint (50%)</strong></td><td>3 to 24 dB</td><td>The level difference that is drawn half way to the edge</td></tr>
-<tr><td><strong>Edge (99%)</strong></td><td>12 to 60 dB</td><td>The difference drawn 99% of the way to the edge, at least 3 dB above Midpoint</td></tr>
+<p>If small pan moves are hard to see near the centre, lower <strong>Midpoint</strong>.
+These settings change where sounds appear, not where you hear them.</p>
+<div class="table"><table><thead><tr><th>Setting</th><th style="text-align: right">Level difference</th><th>Where the sound appears</th></tr></thead><tbody>
+<tr><td><strong>Midpoint (50%)</strong></td><td style="text-align: right">3 to 24 dB</td><td>Halfway from the centre to the edge</td></tr>
+<tr><td><strong>Edge (99%)</strong></td><td style="text-align: right">12 to 60 dB</td><td>99% of the way to the edge</td></tr>
 </tbody></table>
 </div>
+<p>Edge must be at least 3 dB above Midpoint.</p>
 <h3 id="correlation-settings">Correlation settings</h3>
-<div class="table"><table><thead><tr><th>Setting</th><th>Choices</th><th>What it does</th></tr></thead><tbody>
-<tr><td><strong>Show band correlation</strong></td><td>On or off</td><td>The correlation meter of each band</td></tr>
-<tr><td><strong>Smooth correlation numbers</strong></td><td>On or off</td><td>Numbers that follow the trend, or the live reading</td></tr>
-<tr><td><strong>Show correlation and width history</strong></td><td>On or off</td><td>The history graphs of the bands</td></tr>
-<tr><td><strong>History span</strong></td><td>5, 10, 30 or 60 s</td><td>How much time the history graphs show</td></tr>
-<tr><td><strong>History shows</strong></td><td>Both, Correlation, Width</td><td>What the history graphs show</td></tr>
-<tr><td><strong>Show full band controls</strong></td><td>On or off</td><td>The panel at the right edge</td></tr>
-<tr><td><strong>Show full band history</strong></td><td>On or off</td><td>The history graph in that panel</td></tr>
+<p>For a mono check, turn on band correlation and choose <strong>Colour: Phase coherence</strong>.
+Compare <strong>Pre</strong> and <strong>Post</strong> in the spectrogram to see whether a red patch was already in the input.</p>
+<div class="table"><table><thead><tr><th>Setting</th><th>Choices</th><th>What changes</th></tr></thead><tbody>
+<tr><td><strong>Show band correlation</strong></td><td>On or off</td><td>Show a correlation meter for each band.</td></tr>
+<tr><td><strong>Smooth correlation numbers</strong></td><td>On or off</td><td>Follow the trend instead of the live reading.</td></tr>
+<tr><td><strong>Show correlation and width history</strong></td><td>On or off</td><td>Add a history graph for each band.</td></tr>
+<tr><td><strong>History span</strong></td><td>5, 10, 30 or 60 s</td><td>Choose how much of the passage stays visible.</td></tr>
+<tr><td><strong>History shows</strong></td><td>Both, Correlation, Width</td><td>Choose which traces to draw.</td></tr>
+<tr><td><strong>Show full band controls</strong></td><td>On or off</td><td>Open or hide the panel on the right.</td></tr>
+<tr><td><strong>Show full band history</strong></td><td>On or off</td><td>Show the history of the combined bands in that panel.</td></tr>
 </tbody></table>
 </div>
 <h3 id="display-behavior-settings">Display behavior settings</h3>
-<div class="table"><table><thead><tr><th>Setting</th><th>Choices</th><th>What it does</th></tr></thead><tbody>
-<tr><td><strong>Persistence</strong></td><td>0.05 to 3 s</td><td>How long the picture, the trends, and the profile take to fade</td></tr>
-<tr><td><strong>Maximize spectrogram</strong></td><td>On or off</td><td>A larger plot with its labels inside</td></tr>
-<tr><td><strong>Show position profile</strong></td><td>On or off</td><td>The curve of the energy at each position</td></tr>
-<tr><td><strong>Profile range</strong></td><td>24 to 60 dB</td><td>How far down the profile reaches</td></tr>
-<tr><td><strong>Hide spectrogram</strong></td><td>On or off</td><td>Leaves only the controls</td></tr>
-<tr><td><strong>Stop spectrogram analysis</strong></td><td>On or off</td><td>Saves processor and graphics work. The sound is still processed</td></tr>
-<tr><td><strong>Show frame rate</strong></td><td>On or off</td><td>The refresh rate of the spectrogram</td></tr>
+<div class="table"><table><thead><tr><th>Setting</th><th>Choices</th><th>What changes</th></tr></thead><tbody>
+<tr><td><strong>Persistence</strong></td><td>0.05 to 3 s</td><td>Shorten the fade of the plot, trends and profile to separate attacks. Lengthen it to follow a reverb tail.</td></tr>
+<tr><td><strong>Maximize spectrogram</strong></td><td>On or off</td><td>Enlarge the plot and move the labels inside it.</td></tr>
+<tr><td><strong>Show position profile</strong></td><td>On or off</td><td>Show the energy at each stereo position as a curve.</td></tr>
+<tr><td><strong>Profile range</strong></td><td>24 to 60 dB</td><td>Choose how far below the loudest position the curve reaches.</td></tr>
+<tr><td><strong>Hide spectrogram</strong></td><td>On or off</td><td>Leave just the controls in view.</td></tr>
+<tr><td><strong>Stop spectrogram analysis</strong></td><td>On or off</td><td>Reduce processor and graphics work without stopping audio processing.</td></tr>
+<tr><td><strong>Show frame rate</strong></td><td>On or off</td><td>Display the spectrogram's refresh rate.</td></tr>
 </tbody></table>
 </div>
 <h3 id="interface-settings">Interface settings</h3>
-<div class="table"><table><thead><tr><th>Setting</th><th>Choices</th><th>What it does</th></tr></thead><tbody>
-<tr><td><strong>Theme</strong></td><td>Dark, Light</td><td>The colours of every ImageControl and MS Control editor</td></tr>
-<tr><td><strong>Editor scale</strong></td><td>100 to 200%</td><td>The size of every control and of the window</td></tr>
-<tr><td><strong>Meter range</strong></td><td>−60 to −24, −24 to +12 dBFS</td><td>The bottom and the top of the peak meters</td></tr>
+<div class="table"><table><thead><tr><th>Setting</th><th>Choices</th><th>What changes</th></tr></thead><tbody>
+<tr><td><strong>Theme</strong></td><td>Dark, Light</td><td>Change the colours of every ImageControl and MS Control editor.</td></tr>
+<tr><td><strong>Editor scale</strong></td><td>100 to 200%</td><td>Resize the window and all its controls.</td></tr>
+<tr><td><strong>Meter range</strong></td><td>Bottom: −60 to −24 dBFS. Top: −24 to +12 dBFS.</td><td>Set the lower and upper limits of the peak meters.</td></tr>
 </tbody></table>
 </div>
-<p>Only Phase and Slope change the sound.
-<strong>User guide</strong> at the bottom of Settings opens this page.
-Click the version below it to copy it, such as for a bug report.</p>
+<p>Choose <strong>User guide</strong> at the bottom of Settings to open this page.
+Click the version number below it to copy it into a bug report.</p>
 <h2 id="keyboard-and-mouse">Keyboard and mouse</h2>
-<p>The shortcuts work while the plugin window has the focus and the host passes the keys on.</p>
+<p>Click inside the plugin window first. Shortcuts work when the window has focus and the host passes the keys through.</p>
 <div class="table"><table><thead><tr><th>Action</th><th>macOS</th><th>Windows</th></tr></thead><tbody>
 <tr><td>Undo</td><td>Cmd+Z</td><td>Ctrl+Z</td></tr>
 <tr><td>Redo</td><td>Cmd+Shift+Z or Cmd+Y</td><td>Ctrl+Shift+Z or Ctrl+Y</td></tr>
-<tr><td>Bypass</td><td>Cmd+B</td><td>Ctrl+B</td></tr>
-<tr><td>Delta</td><td>Cmd+D</td><td>Ctrl+D</td></tr>
+<tr><td>Toggle Bypass</td><td>Cmd+B</td><td>Ctrl+B</td></tr>
+<tr><td>Toggle Delta</td><td>Cmd+D</td><td>Ctrl+D</td></tr>
 <tr><td>Solo the band under the pointer</td><td>S</td><td>S</td></tr>
-<tr><td>Settings</td><td>Cmd+comma</td><td>Ctrl+comma</td></tr>
-<tr><td>List of shortcuts</td><td>F1</td><td>F1</td></tr>
-<tr><td>Menu of an element</td><td>Right-click or Control-click</td><td>Right-click or Shift+F10</td></tr>
+<tr><td>Open Settings</td><td>Cmd+comma</td><td>Ctrl+comma</td></tr>
+<tr><td>Show shortcuts</td><td>F1</td><td>F1</td></tr>
+<tr><td>Open a control's menu</td><td>Right-click or Control-click</td><td>Right-click or Shift+F10</td></tr>
 </tbody></table>
 </div>
-<div class="table"><table><thead><tr><th>Control</th><th>Gesture</th></tr></thead><tbody>
-<tr><td>Reset</td><td>Double-click the slider</td></tr>
-<tr><td>Fine steps</td><td>Hold Shift while you drag, scroll, or press an arrow key</td></tr>
-<tr><td>Type a value</td><td>Click the number, type, and press Return</td></tr>
-<tr><td>Move a crossover</td><td>Drag its line in the spectrogram</td></tr>
-<tr><td>Move a band</td><td>Drag sideways inside it</td></tr>
-<tr><td>Change Mid of a band</td><td>Cmd (Ctrl on Windows) and drag up or down, or scroll</td></tr>
-<tr><td>Change Side of a band</td><td>Option (Alt on Windows) and drag up or down, or scroll</td></tr>
+<div class="table"><table><thead><tr><th>Action</th><th>Gesture</th></tr></thead><tbody>
+<tr><td>Reset a slider</td><td>Double-click it.</td></tr>
+<tr><td>Make fine adjustments</td><td>Hold Shift while dragging, scrolling or pressing an arrow key.</td></tr>
+<tr><td>Enter an exact value</td><td>Click the number, type the value and press Return.</td></tr>
+<tr><td>Move a crossover</td><td>Drag its line in the spectrogram.</td></tr>
+<tr><td>Pan a band</td><td>Drag sideways inside the band.</td></tr>
+<tr><td>Adjust a band's Mid</td><td>Hold Cmd (Ctrl on Windows) and drag up or down, or scroll.</td></tr>
+<tr><td>Adjust a band's Side</td><td>Hold Option (Alt on Windows) and drag up or down, or scroll.</td></tr>
 </tbody></table>
 </div>
 <h2 id="presets-and-projects">Presets and projects</h2>
-<p>A preset holds the crossovers, Phase, Slope, the band gains, Width, Recover, Pan,
-<strong>Swap</strong>, <strong>Invert L</strong>, <strong>Invert R</strong>, the full band controls, Output Gain and Mono.
-Solo, Delta, Bypass, Link, and the display settings are not part of it.
-The host saves both sounds, A and B, with the project, so a project never needs the preset files.
-Older projects and presets without the band channel switches load with all three off in every band.
-ImageControl uses XML presets in the folders below.
-ImageControl RS uses separate JSON presets. Replace <code>ImageControl</code> in each path with <code>ImageControl RS</code>.
-The files are not interchangeable.</p>
-<div class="table"><table><thead><tr><th>System</th><th>Folder of the presets</th></tr></thead><tbody>
+<p>Your host saves both <strong>A</strong> and <strong>B</strong> in the project. You don't need the preset files to reopen it.
+Save a preset when you want to use the same sound in another project.</p>
+<p>A preset stores the crossovers, Phase, Slope, band gains, Width, Recover, Pan, <strong>Swap</strong>, <strong>Invert L</strong>, <strong>Invert R</strong>,
+the full band controls, Output Gain and Mono.
+It leaves out Solo, Delta, Bypass, Link and the display settings.
+Older projects and presets without the channel switches open with all three switches off in every band.</p>
+<p>ImageControl saves XML presets in these folders:</p>
+<div class="table"><table><thead><tr><th>System</th><th>Preset folder</th></tr></thead><tbody>
 <tr><td>macOS</td><td><code>~/Library/Application Support/esgrove/ImageControl/Presets</code></td></tr>
 <tr><td>Windows</td><td><code>%APPDATA%\esgrove\ImageControl\Presets</code></td></tr>
 </tbody></table>
 </div>
+<p>For ImageControl RS, replace <code>ImageControl</code> in the path with <code>ImageControl RS</code>.
+It saves JSON presets separately. The two formats aren't interchangeable.</p>
 <h2 id="troubleshooting">Troubleshooting</h2>
-<div class="table"><table><thead><tr><th>Problem</th><th>What to check</th></tr></thead><tbody>
-<tr><td>Everything I play is late</td><td>Linear phase is on. Choose <strong>Phase: Minimum</strong> in Settings while you record</td></tr>
-<tr><td>Tracks are out of time</td><td>Turn delay compensation on in the host</td></tr>
-<tr><td>I hear nothing</td><td>Turn <strong>Delta</strong> off, and check that no silent band is soloed</td></tr>
-<tr><td>Width does nothing</td><td>Identical channels have no Side. Pan can still move them on a stereo bus</td></tr>
-<tr><td>Recover does nothing</td><td>Check for Side content, a band Width below 1 and Side above Off. Full band narrowing does not drive Recover</td></tr>
-<tr><td>A hit has a soft echo before it</td><td>That is the pre-ringing of Linear. Try Minimum, or smaller differences between the bands</td></tr>
-<tr><td>The spectrogram is empty</td><td>It needs Direct3D 11 on Windows or Metal on macOS. The sound does not depend on it</td></tr>
-<tr><td>Bass appears later than treble in the picture</td><td>The analysis needs longer windows for low frequencies. The sound is not late</td></tr>
+<div class="table"><table><thead><tr><th>What you notice</th><th>What to try</th></tr></thead><tbody>
+<tr><td>Notes sound late as you play</td><td>Choose <strong>Phase: Minimum</strong> in Settings while recording to avoid the delay of Linear phase.</td></tr>
+<tr><td>Tracks play out of time with each other</td><td>Turn on delay compensation in your host.</td></tr>
+<tr><td>You hear nothing</td><td>Turn off <strong>Delta</strong> and check whether you've soloed a silent band.</td></tr>
+<tr><td>Width makes no difference</td><td>Identical channels have no Side to widen. You can still use Pan to move the sound on a stereo bus.</td></tr>
+<tr><td>Recover makes no difference</td><td>Check that the band has Side content, Side isn't Off and band Width is below 1.00. Narrowing the full band doesn't drive Recover.</td></tr>
+<tr><td>You hear a soft echo just before a hit</td><td>Try Minimum phase or smaller differences between adjacent bands to reduce pre-ringing from Linear phase.</td></tr>
+<tr><td>The spectrogram is blank</td><td>Check <strong>Stop spectrogram analysis</strong>. The display needs Direct3D 11 on Windows or Metal on macOS. Audio processing doesn't depend on it.</td></tr>
+<tr><td>Bass appears later than treble</td><td>Longer analysis windows delay the picture, not the bass. See <a href="#spectrogram-analysis">Spectrogram analysis</a>.</td></tr>
 </tbody></table>
 </div>
 <h2 id="stereo-mid-side-and-phase">Stereo, Mid/Side, and phase</h2>
 <h3 id="mid-and-side">Mid and Side</h3>
-<p>Try playing a centred vocal through a stereo reverb. Listen to Mid alone, then Side alone.
-The dry vocal may largely disappear in Side, but some of the room remains.
-This separates <strong>sums and differences</strong>, not instruments. A hard-left guitar contributes to both.</p>
-<p>At one instant let <math><mi>L</mi></math> and <math><mi>R</mi></math> be the signed left and right sample amplitudes.
-Mid <math><mi>M</mi></math> is their average and Side <math><mi>S</mi></math> is half their difference:</p>
+<p>Picture a singer in the centre of a room. Both microphones pick up the voice, but the echoes reach them differently.
+If you subtract one channel from the other, much of the direct voice disappears and you hear more of the room.
+That's the idea behind <strong>Side</strong>. <strong>Mid</strong> is what you hear when you average the two channels, as the Mono button does.
+Neither control isolates an instrument. A guitar playing only on the left contributes to both Mid and Side.</p>
+<p>At any instant, <math><mi>L</mi></math> and <math><mi>R</mi></math> are the left and right sample values. Mid <math><mi>M</mi></math> is their average.
+Side <math><mi>S</mi></math> is half the difference, with the right channel subtracted from the left:</p>
 <p><span class="formula"><math display="block"><mi>M</mi><mo>=</mo><mo stretchy="false">(</mo><mi>L</mi><mo>+</mo><mi>R</mi><mo stretchy="false">)</mo><mo lspace="0" rspace="0">/</mo><mn>2</mn><mo>,</mo><mspace width="2em"/><mi>S</mi><mo>=</mo><mo stretchy="false">(</mo><mi>L</mi><mo>−</mo><mi>R</mi><mo stretchy="false">)</mo><mo lspace="0" rspace="0">/</mo><mn>2</mn></math></span></p>
-<p>Add and subtract those components to reconstruct the channels:</p>
+<p>Why divide by two? If both microphones give you the same sample, averaging keeps its original level in Mid.
+If the samples are equal and opposite, they cancel in Mid and the whole left sample comes through in Side.
+Add Side back to Mid for the left speaker and subtract it for the right:</p>
 <p><span class="formula"><math display="block"><mi>L</mi><mo>=</mo><mi>M</mi><mo>+</mo><mi>S</mi><mo>,</mo><mspace width="2em"/><mi>R</mi><mo>=</mo><mi>M</mi><mo>−</mo><mi>S</mi></math></span></p>
-<p>The factors of one half keep a dual-mono signal at its original amplitude in Mid.
-For equal but opposite channels, Mid is zero and Side equals the left channel.
-A mono downmix by averaging reproduces Mid. Playing just one speaker does not.</p>
+<p>That's why listening to the left speaker alone isn't a mono check. You still hear Side there.</p>
 <figure>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 320" role="img" aria-label="The stereo image with Mid upward and Side sideways" font-family="system-ui, sans-serif">
 <circle cx="180" cy="170" r="125" fill="none" stroke="currentColor" stroke-opacity="0.3"/>
@@ -950,27 +1101,19 @@ A mono downmix by averaging reproduces Mid. Playing just one speaker does not.</
 <circle cx="400" cy="221" r="6" fill="#e0803a"/>
 <text x="416" y="226" fill="currentColor" fill-opacity="1" font-size="14" text-anchor="start">Round cloud: the channels are unrelated, a wide sound</text>
 </svg>
-<figcaption>Mid points up. Equal channels form a vertical trace. Channel differences spread the trace sideways.</figcaption>
+<figcaption>Mid points up. When the channels match, the trace is vertical. Differences spread it sideways.</figcaption>
 </figure>
 <h3 id="correlation">Correlation</h3>
-<p>Correlation measures how closely the channels follow a straight-line relationship.
-For a simple window of samples, subtract each channel's own mean first.
-Call the resulting amplitudes <math><msub><mi>L</mi><mi>n</mi></msub></math> and <math><msub><mi>R</mi><mi>n</mi></msub></math>, where <math><mi>n</mi></math> is the sample index within the window.
-The correlation coefficient <math><mi>ρ</mi></math> (rho) is</p>
-<p><span class="formula"><math display="block"><mi>ρ</mi><mo>=</mo><mfrac><mrow><munder><mo lspace="0">∑</mo><mi>n</mi></munder><msub><mi>L</mi><mi>n</mi></msub><msub><mi>R</mi><mi>n</mi></msub></mrow><msqrt><mrow><munder><mo lspace="0">∑</mo><mi>n</mi></munder><msubsup><mi>L</mi><mi>n</mi><mn>2</mn></msubsup><mspace width="0.16666667em"/><munder><mo>∑</mo><mi>n</mi></munder><msubsup><mi>R</mi><mi>n</mi><mn>2</mn></msubsup></mrow></msqrt></mfrac></math></span></p>
-<p>Each <math><munder><mo lspace="0" rspace="0">∑</mo><mi>n</mi></munder></math> adds over the same samples. Squaring an amplitude gives a nonnegative value.
-The square root in the denominator normalizes the sum of products so the result has no units.
-The live meters weight recent samples more heavily.
-See <a href="#correlation-and-measured-width">Correlation and measured width</a>.</p>
-<div class="table"><table><thead><tr><th>Reading</th><th>What it means</th><th>What to check</th></tr></thead><tbody>
-<tr><td>+1</td><td>The waveforms are proportional with the same polarity</td><td>They need not have the same level or sound centred</td></tr>
-<tr><td>Near zero</td><td>Little net linear correlation</td><td>A quarter-cycle offset between two equal tones can also give zero</td></tr>
-<tr><td>Below zero</td><td>The cross-products are negative on average</td><td>Listen in mono for a loss of important material</td></tr>
-<tr><td>−1</td><td>The waveforms are proportional with opposite polarity</td><td>Only equal levels cancel completely in mono</td></tr>
+<p>Do the left and right waveforms tend to rise and fall together? That's what the correlation meter tells you.
+If it spends much of a chorus below zero, press <strong>Mono</strong>. Listen for a backing vocal that fades away
+or a bass line that loses some notes. A brief dip on a wide cymbal hit may sound just fine.</p>
+<div class="table"><table><thead><tr><th>Reading</th><th>What's happening</th><th>What to listen for</th></tr></thead><tbody>
+<tr><td>+1</td><td>Both channels follow the same shape.</td><td>One can still be louder, so the sound may sit off centre.</td></tr>
+<tr><td>Near 0</td><td>There's no consistent tendency to move together or apart.</td><td>Two different performances can give this reading, but so can two copies of a tone a quarter cycle apart.</td></tr>
+<tr><td>Below 0</td><td>The channels tend to move in opposite directions.</td><td>Compare stereo with mono. Which sounds get weaker?</td></tr>
+<tr><td>−1</td><td>One waveform is an upside-down copy of the other.</td><td>They cancel completely in mono only if their levels match.</td></tr>
 </tbody></table>
 </div>
-<p>If either channel has no variation, the denominator is zero and correlation is undefined.
-A meter fallback in silence is not evidence that the channels are unrelated.</p>
 <figure>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 250" role="img" aria-label="Stereo images at correlations of plus one, one half, zero, and minus one" font-family="system-ui, sans-serif">
 <circle cx="100" cy="105" r="78" fill="none" stroke="currentColor" stroke-opacity="0.3"/>
@@ -1665,96 +1808,132 @@ A meter fallback in silence is not evidence that the channels are unrelated.</p>
 <text x="700" y="212" fill="#d9534f" fill-opacity="1" font-size="18" text-anchor="middle" font-weight="700">−1</text>
 <text x="700" y="234" fill="currentColor" fill-opacity="1" font-size="13" text-anchor="middle">Out of phase: cancels in mono</text>
 </svg>
-<figcaption>Examples at equal channel levels. A brief negative reading need not indicate a wiring error.</figcaption>
+<figcaption>Four examples with equally loud channels. The wider the trace spreads sideways, the more sound you stand to lose in mono.</figcaption>
 </figure>
+<p>For a simple calculation, take a short stretch of audio and subtract each channel's average from its samples.
+Call the resulting values <math><msub><mi>L</mi><mi>n</mi></msub></math> and <math><msub><mi>R</mi><mi>n</mi></msub></math>, where <math><mi>n</mi></math> tells you which pair of samples you're looking at.
+Their product is positive when both move to the same side of their averages and negative when they move apart.
+The correlation score <math><mi>ρ</mi></math> (rho) compares the total of those products with the levels of the two channels:</p>
+<p><span class="formula"><math display="block"><mi>ρ</mi><mo>=</mo><mfrac><mrow><munder><mo lspace="0">∑</mo><mi>n</mi></munder><msub><mi>L</mi><mi>n</mi></msub><msub><mi>R</mi><mi>n</mi></msub></mrow><msqrt><mrow><munder><mo lspace="0">∑</mo><mi>n</mi></munder><msubsup><mi>L</mi><mi>n</mi><mn>2</mn></msubsup><mspace width="0.16666667em"/><munder><mo>∑</mo><mi>n</mi></munder><msubsup><mi>R</mi><mi>n</mi><mn>2</mn></msubsup></mrow></msqrt></mfrac></math></span></p>
+<p>Each <math><munder><mo lspace="0" rspace="0">∑</mo><mi>n</mi></munder></math> adds up the values for the same stretch of audio.
+On the bottom, square each channel's samples, add the squares separately for each channel,
+then take the square root of the product of those two totals.
+This keeps the score between −1 and +1 even if you turn one channel up.
+If one channel is silent or constant, the bottom is zero and there's no meaningful score.</p>
 <h3 id="width-as-a-measurement">Width as a measurement</h3>
-<p>Measured width compares the levels of Side and Mid, not the positions of sound sources.
-Let <math><msub><mi>σ</mi><mi>S</mi></msub></math> and <math><msub><mi>σ</mi><mi>M</mi></msub></math> be the root mean square (RMS) amplitudes of Side and Mid after removing their means.
-RMS is the square root of the average squared amplitude. For nonzero Mid,</p>
+<p><strong>Width</strong> on a control tells you how much to change Side.
+The <strong>Width meter</strong> tells you how much Side you have compared with Mid.
+For instance, if Side has half the amplitude of Mid, the meter reads 0.50 even with the control at 1.00.</p>
+<p>The meter compares root mean square (RMS) levels. To find an RMS level, square the samples,
+average those squares and take the square root. This counts both the peaks and the dips instead of letting them cancel.
+Here <math><msub><mi>σ</mi><mi>S</mi></msub></math> and <math><msub><mi>σ</mi><mi>M</mi></msub></math> are the RMS levels of Side and Mid after subtracting their averages:</p>
 <p><span class="formula"><math display="block"><mrow><mspace/><mi>width</mi></mrow><mo>=</mo><mfrac><msub><mi>σ</mi><mi>S</mi></msub><msub><mi>σ</mi><mi>M</mi></msub></mfrac></math></span></p>
-<p>The ratio is zero for identical varying channels. A signal playing only on the left gives 1,
-as do two uncorrelated channels of equal RMS level. These can sound very different.
-With Side but no Mid the ratio has no finite value. In silence the ratio is undefined.</p>
+<p>Identical channels give zero width while sound is playing. A guitar only on the left gives 1,
+but so do two equally loud, unrelated signals. You can't tell where the guitar sits from that number alone.
+With Side but no Mid there's no finite ratio. With silence on both channels there's nothing to compare.</p>
+<h3 id="correlation-and-measured-width">Correlation and measured width</h3>
+<p>The live meters give recent audio more influence than older audio.
+The weighting fades smoothly, with a time constant of 150 ms.
+That means a sample from 150 ms ago carries about 37% as much weight as a new one.</p>
+<p>The plugin can calculate both readings directly from left and right.
+The variances <math><msub><mi>v</mi><mi>L</mi></msub></math> and <math><msub><mi>v</mi><mi>R</mi></msub></math> tell you how much each channel varies around its average.
+Each is the average of the squared samples minus the square of their average.
+The covariance <math><mi>c</mi></math> tells you how they vary together.
+It's the average of the left-right products minus the product of the channel averages.
+The meters use these to find correlation <math><mi>ρ</mi></math> and width <math><mi>q</mi></math>:</p>
+<p><span class="formula"><math display="block"><mi>ρ</mi><mo>=</mo><mfrac><mi>c</mi><msqrt><mrow><msub><mi>v</mi><mi>L</mi></msub><msub><mi>v</mi><mi>R</mi></msub></mrow></msqrt></mfrac><mo>,</mo><mspace width="2em"/><mi>q</mi><mo>=</mo><msqrt><mfrac><mrow><msub><mi>v</mi><mi>L</mi></msub><mo>+</mo><msub><mi>v</mi><mi>R</mi></msub><mo>−</mo><mn>2</mn><mi>c</mi></mrow><mrow><msub><mi>v</mi><mi>L</mi></msub><mo>+</mo><msub><mi>v</mi><mi>R</mi></msub><mo>+</mo><mn>2</mn><mi>c</mi></mrow></mfrac></msqrt></math></span></p>
+<p>Below very low levels, tiny changes would send the readings jumping around.
+Both channels need to exceed −100 dBFS RMS for a correlation reading.
+If Mid is at or below that threshold, width reads as infinite when Side is above it and is unavailable otherwise.</p>
 <h3 id="polarity-phase-and-time">Polarity, phase and time</h3>
-<p><strong>Polarity inversion</strong> changes the sign of every sample. It does not move a transient in time.
-<strong>Phase</strong> describes position within a cycle. One cycle is 360°.
-For a single sine wave, inversion sounds the same as delaying it by half a cycle in steady state.
-That is not generally true of music.
-For example, a 1 ms delay is half a cycle at 500 Hz but a full cycle at 1 kHz.
-Mixing that delayed copy with the original cancels the first tone and reinforces the second.
-Repeated peaks and dips like these form a comb filter.</p>
+<p><strong>Inverting polarity</strong> flips the waveform upside down. A peak becomes a dip at exactly the same instant.
+<strong>Phase</strong> tells you where a repeating wave is in its cycle. A full cycle is 360°.
+For a steady sine wave, delaying it by half a cycle gives the same result as flipping it upside down.
+For music, the difference matters.</p>
+<p>Take a sound with tones at 500 Hz and 1 kHz. Mix it with an equally loud copy delayed by 1 ms.
+That's half a cycle at 500 Hz, so that tone disappears. At 1 kHz it's a whole cycle, so the tone gets stronger.
+Across many frequencies you get a row of peaks and dips called <strong>comb filtering</strong>.
+If two tracks sound fine alone but hollow together, check their timing as well as their polarity.</p>
 <h3 id="channel-switches-in-a-band">Channel switches in a band</h3>
-<p><strong>Swap L/R</strong> exchanges the two channels.
-<strong>Invert Left</strong> and <strong>Invert Right</strong> then change the signs of the channels at their new positions.
-These operations happen before the band's gains, Width and Recover.
-The table shows settled settings. A minus sign means reversed polarity.</p>
-<div class="table"><table><thead><tr><th>Switches</th><th>Left, right after switching</th><th>Mid, Side after switching</th></tr></thead><tbody>
-<tr><td>None</td><td><math><mi>L</mi><mo>,</mo><mi>R</mi></math></td><td><math><mi>M</mi><mo>,</mo><mi>S</mi></math></td></tr>
-<tr><td>Swap</td><td><math><mi>R</mi><mo>,</mo><mi>L</mi></math></td><td><math><mi>M</mi><mo>,</mo><mo lspace="0" rspace="0">−</mo><mi>S</mi></math></td></tr>
-<tr><td>Invert Left</td><td><math><mo lspace="0" rspace="0">−</mo><mi>L</mi><mo>,</mo><mi>R</mi></math></td><td><math><mo lspace="0" rspace="0">−</mo><mi>S</mi><mo>,</mo><mo lspace="0" rspace="0">−</mo><mi>M</mi></math></td></tr>
-<tr><td>Invert Right</td><td><math><mi>L</mi><mo>,</mo><mo lspace="0" rspace="0">−</mo><mi>R</mi></math></td><td><math><mi>S</mi><mo>,</mo><mi>M</mi></math></td></tr>
-<tr><td>Invert both</td><td><math><mo lspace="0" rspace="0">−</mo><mi>L</mi><mo>,</mo><mo lspace="0" rspace="0">−</mo><mi>R</mi></math></td><td><math><mo lspace="0" rspace="0">−</mo><mi>M</mi><mo>,</mo><mo lspace="0" rspace="0">−</mo><mi>S</mi></math></td></tr>
-<tr><td>Swap and invert left</td><td><math><mo lspace="0" rspace="0">−</mo><mi>R</mi><mo>,</mo><mi>L</mi></math></td><td><math><mi>S</mi><mo>,</mo><mo lspace="0" rspace="0">−</mo><mi>M</mi></math></td></tr>
-<tr><td>Swap and invert right</td><td><math><mi>R</mi><mo>,</mo><mo lspace="0" rspace="0">−</mo><mi>L</mi></math></td><td><math><mo lspace="0" rspace="0">−</mo><mi>S</mi><mo>,</mo><mi>M</mi></math></td></tr>
-<tr><td>Swap and invert both</td><td><math><mo lspace="0" rspace="0">−</mo><mi>R</mi><mo>,</mo><mo lspace="0" rspace="0">−</mo><mi>L</mi></math></td><td><math><mo lspace="0" rspace="0">−</mo><mi>M</mi><mo>,</mo><mi>S</mi></math></td></tr>
+<p><strong>Swap L/R</strong> exchanges the channels first.
+<strong>Invert Left</strong> and <strong>Invert Right</strong> then flip the waveform on the side you chose.
+Try Swap with Invert Left: the left speaker now gets the original right channel upside down.</p>
+<p>Read across a row to see what goes into the band's Mid, Side, Width and Recover controls.
+The letters stand for the original left (<math><mi>L</mi></math>), right (<math><mi>R</mi></math>), Mid (<math><mi>M</mi></math>) and Side (<math><mi>S</mi></math>) samples.
+A minus sign means the same sample with its polarity reversed.</p>
+<div class="table"><table><thead><tr><th>Switches</th><th style="text-align: center">Left</th><th style="text-align: center">Right</th><th style="text-align: center">Mid</th><th style="text-align: center">Side</th></tr></thead><tbody>
+<tr><td>None</td><td style="text-align: center"><math><mi>L</mi></math></td><td style="text-align: center"><math><mi>R</mi></math></td><td style="text-align: center"><math><mi>M</mi></math></td><td style="text-align: center"><math><mi>S</mi></math></td></tr>
+<tr><td>Swap</td><td style="text-align: center"><math><mi>R</mi></math></td><td style="text-align: center"><math><mi>L</mi></math></td><td style="text-align: center"><math><mi>M</mi></math></td><td style="text-align: center"><math><mo lspace="0" rspace="0">−</mo><mi>S</mi></math></td></tr>
+<tr><td>Invert Left</td><td style="text-align: center"><math><mo lspace="0" rspace="0">−</mo><mi>L</mi></math></td><td style="text-align: center"><math><mi>R</mi></math></td><td style="text-align: center"><math><mo lspace="0" rspace="0">−</mo><mi>S</mi></math></td><td style="text-align: center"><math><mo lspace="0" rspace="0">−</mo><mi>M</mi></math></td></tr>
+<tr><td>Invert Right</td><td style="text-align: center"><math><mi>L</mi></math></td><td style="text-align: center"><math><mo lspace="0" rspace="0">−</mo><mi>R</mi></math></td><td style="text-align: center"><math><mi>S</mi></math></td><td style="text-align: center"><math><mi>M</mi></math></td></tr>
+<tr><td>Invert both</td><td style="text-align: center"><math><mo lspace="0" rspace="0">−</mo><mi>L</mi></math></td><td style="text-align: center"><math><mo lspace="0" rspace="0">−</mo><mi>R</mi></math></td><td style="text-align: center"><math><mo lspace="0" rspace="0">−</mo><mi>M</mi></math></td><td style="text-align: center"><math><mo lspace="0" rspace="0">−</mo><mi>S</mi></math></td></tr>
+<tr><td>Swap and invert left</td><td style="text-align: center"><math><mo lspace="0" rspace="0">−</mo><mi>R</mi></math></td><td style="text-align: center"><math><mi>L</mi></math></td><td style="text-align: center"><math><mi>S</mi></math></td><td style="text-align: center"><math><mo lspace="0" rspace="0">−</mo><mi>M</mi></math></td></tr>
+<tr><td>Swap and invert right</td><td style="text-align: center"><math><mi>R</mi></math></td><td style="text-align: center"><math><mo lspace="0" rspace="0">−</mo><mi>L</mi></math></td><td style="text-align: center"><math><mo lspace="0" rspace="0">−</mo><mi>S</mi></math></td><td style="text-align: center"><math><mi>M</mi></math></td></tr>
+<tr><td>Swap and invert both</td><td style="text-align: center"><math><mo lspace="0" rspace="0">−</mo><mi>R</mi></math></td><td style="text-align: center"><math><mo lspace="0" rspace="0">−</mo><mi>L</mi></math></td><td style="text-align: center"><math><mo lspace="0" rspace="0">−</mo><mi>M</mi></math></td><td style="text-align: center"><math><mi>S</mi></math></td></tr>
 </tbody></table>
 </div>
-<p>A single inversion exchanges the roles of Mid and Side. That can bring back a cancelled bass line,
-but can also move a centred kick entirely into Side. Listen to both before and after folding to mono.
-The switches glide over 20 ms rather than jumping between sample values.
-During an inversion the affected channel passes briefly through zero.
-Adjacent bands overlap, so inverting both channels of just one band can create a dip near a crossover.</p>
+<p>Flipping one channel trades Mid and Side. That can bring back a bass line that vanished in mono,
+but it can also make a centred kick disappear. Check both with <strong>Mono</strong>, then listen to the full mix again.
+Flipping both channels of just one band can weaken notes near a crossover where the bands overlap.</p>
+<p>The table shows the result after the switch settles. To avoid an abrupt jump, the change takes 20 ms.
+During an inversion the affected channel briefly passes through zero.</p>
 <h2 id="width-and-recover">Width and Recover</h2>
 <h3 id="what-doubling-side-means">What doubling Side means</h3>
-<p>Try a passage with a centred voice and a wide room sound. Leave Recover off, the gains at 0 dB and Pan centred.
-Lower Width to 0.50. The difference between the channels halves, but the average stays the same.
-The voice may seem closer as the room recedes. At 2.00 each Side sample doubles in amplitude.
-That does <strong>not</strong> mean twice the perceived width or twice the track loudness.
-If the channels are identical after the polarity switches, there is no difference to amplify.</p>
-<div class="table"><table><thead><tr><th>Width</th><th>Side amplitude relative to input</th><th>Equivalent Side gain</th></tr></thead><tbody>
-<tr><td>0.00</td><td>0%</td><td>Off</td></tr>
-<tr><td>0.25</td><td>25%</td><td>−12.04 dB</td></tr>
-<tr><td>0.50</td><td>50%</td><td>−6.02 dB</td></tr>
-<tr><td>1.00</td><td>100%</td><td>0 dB</td></tr>
-<tr><td>1.25</td><td>125%</td><td>+1.94 dB</td></tr>
-<tr><td>1.50</td><td>150%</td><td>+3.52 dB</td></tr>
-<tr><td>2.00</td><td>200%</td><td>+6.02 dB</td></tr>
+<p>Loop a few words sung in a large room. Leave Recover off, the gains at 0 dB and Pan in the centre.
+As you lower Width to 0.50, listen to the space around the singer.
+The difference between the channels shrinks by half, but their average stays the same.
+The voice may seem closer as the room fades away.</p>
+<p>Now try Width 2.00. Each Side sample doubles in amplitude, a gain of about 6 dB.
+The room may sound more prominent, but the track won't necessarily sound twice as wide or twice as loud.
+If the channels match after the polarity switches, there's no difference to turn up.</p>
+<div class="table"><table><thead><tr><th style="text-align: right">Width</th><th style="text-align: right">Side level (% of original amplitude)</th><th style="text-align: right">Change (dB)</th></tr></thead><tbody>
+<tr><td style="text-align: right">0.00</td><td style="text-align: right">0%</td><td style="text-align: right">Off</td></tr>
+<tr><td style="text-align: right">0.25</td><td style="text-align: right">25%</td><td style="text-align: right">−12.04</td></tr>
+<tr><td style="text-align: right">0.50</td><td style="text-align: right">50%</td><td style="text-align: right">−6.02</td></tr>
+<tr><td style="text-align: right">1.00</td><td style="text-align: right">100%</td><td style="text-align: right">0.00</td></tr>
+<tr><td style="text-align: right">1.25</td><td style="text-align: right">125%</td><td style="text-align: right">+1.94</td></tr>
+<tr><td style="text-align: right">1.50</td><td style="text-align: right">150%</td><td style="text-align: right">+3.52</td></tr>
+<tr><td style="text-align: right">2.00</td><td style="text-align: right">200%</td><td style="text-align: right">+6.02</td></tr>
 </tbody></table>
 </div>
-<p>For a positive amplitude multiplier <math><mi>w</mi></math>, the change in decibels is <math><mn>20</mn><mspace width="0.1667em"/><mrow><msub><mrow><mspace/><mi>log</mi></mrow><mn>10</mn></msub><mo>&ApplyFunction;</mo><mrow><mo stretchy="false">(</mo><mi>w</mi><mo stretchy="false">)</mo></mrow></mrow></math>.
-The logarithm asks what power of ten gives <math><mi>w</mi></math>.
-Doubling amplitude quadruples mean square, a power ratio of four, not a loudness prediction.
-Zero has no finite logarithm. The control silences Side at zero.</p>
-<p>For example, take a left sample of 0.8 and a right sample of 0.4, relative to full scale.
-Their average is 0.6 and their half-difference is 0.2.
-Add the scaled half-difference to the average for left, and subtract it for right:</p>
-<div class="table"><table><thead><tr><th>Width</th><th>Mid</th><th>Side after Width</th><th>Left output</th><th>Right output</th></tr></thead><tbody>
-<tr><td>0.00</td><td>0.6</td><td>0.0</td><td>0.6</td><td>0.6</td></tr>
-<tr><td>0.50</td><td>0.6</td><td>0.1</td><td>0.7</td><td>0.5</td></tr>
-<tr><td>1.00</td><td>0.6</td><td>0.2</td><td>0.8</td><td>0.4</td></tr>
-<tr><td>1.50</td><td>0.6</td><td>0.3</td><td>0.9</td><td>0.3</td></tr>
-<tr><td>2.00</td><td>0.6</td><td>0.4</td><td>1.0</td><td>0.2</td></tr>
+<p>To compare Width with the Side gain in dB, use <math><mn>20</mn><mspace width="0.1667em"/><mrow><msub><mrow><mspace/><mi>log</mi></mrow><mn>10</mn></msub><mo>&ApplyFunction;</mo><mrow><mo stretchy="false">(</mo><mi>w</mi><mo stretchy="false">)</mo></mrow></mrow></math>, where <math><mi>w</mi></math> is the Width setting.
+The base-ten logarithm tells you what power of ten gives that setting.
+At zero, Side is silent and there's no finite dB value. At 2.00 the amplitude doubles,
+so the average of the squared Side samples, a measure of power, goes up fourfold.</p>
+<p><strong>Why check the peaks after widening?</strong> Take one instant when the left sample is 0.8 and the right is 0.4.
+Here 1.0 represents full scale. Mid is the average, 0.6. Side is half the difference, 0.2.
+At Width 2.00, Side becomes 0.4. Add that to Mid on the left and subtract it on the right:</p>
+<div class="table"><table><thead><tr><th style="text-align: right">Width</th><th style="text-align: right">Mid</th><th style="text-align: right">Side after Width</th><th style="text-align: right">Left output</th><th style="text-align: right">Right output</th></tr></thead><tbody>
+<tr><td style="text-align: right">0.00</td><td style="text-align: right">0.6</td><td style="text-align: right">0.0</td><td style="text-align: right">0.6</td><td style="text-align: right">0.6</td></tr>
+<tr><td style="text-align: right">0.50</td><td style="text-align: right">0.6</td><td style="text-align: right">0.1</td><td style="text-align: right">0.7</td><td style="text-align: right">0.5</td></tr>
+<tr><td style="text-align: right">1.00</td><td style="text-align: right">0.6</td><td style="text-align: right">0.2</td><td style="text-align: right">0.8</td><td style="text-align: right">0.4</td></tr>
+<tr><td style="text-align: right">1.50</td><td style="text-align: right">0.6</td><td style="text-align: right">0.3</td><td style="text-align: right">0.9</td><td style="text-align: right">0.3</td></tr>
+<tr><td style="text-align: right">2.00</td><td style="text-align: right">0.6</td><td style="text-align: right">0.4</td><td style="text-align: right">1.0</td><td style="text-align: right">0.2</td></tr>
 </tbody></table>
 </div>
-<p>The last row reaches full scale on the left even though Mid has not changed.
-Check output peaks after widening. Reduce Output Gain if necessary.
-Width zero makes the two channels equal at this stage, but a later pan can separate their levels again.</p>
+<p>The left channel now reaches full scale even though Mid hasn't changed.
+If the peaks get too high, turn down <strong>Output Gain</strong>.
+At the other extreme, Width 0.00 makes the two channels equal, but Pan can still move that sound to one side.</p>
 <h3 id="bringing-detail-into-mono">Bringing detail into mono</h3>
-<p>To hear Recover clearly, solo a band with spacious reverb, set Width to zero and slowly raise Recover.
-The output at this stage stays mono. Some room sound may return <strong>in the centre</strong>.
-Recover adds a phase-rotated version of the removed difference signal to Mid.
-It cannot recreate the original stereo placement or recover a signal already lost before the plugin.</p>
-<div class="table"><table><thead><tr><th>Effective Width</th><th>Recover</th><th>Side remaining</th><th>Rotated Side added to Mid</th></tr></thead><tbody>
-<tr><td>1.00 or higher</td><td>Any</td><td>Width times the original</td><td>0%</td></tr>
-<tr><td>0.75</td><td>100%</td><td>75%</td><td>25%</td></tr>
-<tr><td>0.50</td><td>50%</td><td>50%</td><td>25%</td></tr>
-<tr><td>0.50</td><td>100%</td><td>50%</td><td>50%</td></tr>
-<tr><td>0.00</td><td>100%</td><td>0%</td><td>100%</td></tr>
-<tr><td>0.00</td><td>200%</td><td>0%</td><td>200%</td></tr>
+<p>Solo a band with a long reverb tail. Set Width to zero and slowly raise Recover.
+Listen to the gap after the singer stops. Some of the room sound comes back, this time <strong>in the centre</strong>.
+Recover takes some of the Side that narrowing would throw away, shifts its phase and mixes it into Mid.
+It can't bring back the original stereo placement or anything that was missing from the recording.</p>
+<p>Think of Recover as a percentage of <strong>what you removed</strong>.
+At Width 0.50 you keep half of Side. Recover at 50% brings back half of the missing half.
+That's a quarter of the original Side amplitude, now mixed into Mid.</p>
+<div class="table"><table><thead><tr><th style="text-align: right">Width</th><th style="text-align: right">Recover</th><th style="text-align: right">Side kept</th><th style="text-align: right">Rotated Side mixed into Mid</th></tr></thead><tbody>
+<tr><td style="text-align: right">1.00</td><td style="text-align: right">100%</td><td style="text-align: right">100%</td><td style="text-align: right">0%</td></tr>
+<tr><td style="text-align: right">0.75</td><td style="text-align: right">100%</td><td style="text-align: right">75%</td><td style="text-align: right">25%</td></tr>
+<tr><td style="text-align: right">0.50</td><td style="text-align: right">50%</td><td style="text-align: right">50%</td><td style="text-align: right">25%</td></tr>
+<tr><td style="text-align: right">0.50</td><td style="text-align: right">100%</td><td style="text-align: right">50%</td><td style="text-align: right">50%</td></tr>
+<tr><td style="text-align: right">0.00</td><td style="text-align: right">100%</td><td style="text-align: right">0%</td><td style="text-align: right">100%</td></tr>
+<tr><td style="text-align: right">0.00</td><td style="text-align: right">200%</td><td style="text-align: right">0%</td><td style="text-align: right">200%</td></tr>
 </tbody></table>
 </div>
-<p>These percentages multiply the gain-adjusted Side amplitude, not the track's energy.
-Turning Side off removes both contributions. Reducing the Side gain alone does not trigger recovery.</p>
+<p>The last two columns compare amplitudes with Side <strong>after</strong> the Side gain, not with the loudness of the track.
+Turning Side down leaves less for both paths. Turning it off silences both.
+At Width 1.00 or above, you haven't removed anything, so even 200% Recover adds nothing.</p>
 <figure>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 285" role="img" aria-label="The amount of Side that stays in Side and that Recover adds to Mid, by Width" font-family="system-ui, sans-serif">
 <path d="M70 40L70 230" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.15"/>
@@ -1787,14 +1966,16 @@ Turning Side off removes both contributions. Reducing the Side gain alone does n
 <text x="88.2" y="176.5" fill="var(--alert, #e0803a)" fill-opacity="1" font-size="13" text-anchor="start">Recover 50%</text>
 <text x="410" y="272" fill="currentColor" fill-opacity="1" font-size="13" text-anchor="middle">Width</text>
 </svg>
-<figcaption>Horizontal axis: effective Width. Vertical axis: amplitude multiplier of the gain-adjusted Side. The rising line is ordinary Side and the falling lines feed Mid.</figcaption>
+<figcaption>Find your Width along the bottom. The rising line shows how much Side you keep. The falling lines show how much goes into Mid at three Recover settings. A height of 1 means the full Side amplitude.</figcaption>
 </figure>
 <h3 id="why-rotate-by-a-quarter-cycle">Why rotate by a quarter cycle?</h3>
-<p>At unity gains, adding all of Side directly to Mid gives <math><mi>M</mi><mo>+</mo><mi>S</mi><mo>=</mo><mi>L</mi></math>, just the left channel.
-Subtracting it gives <math><mi>M</mi><mo>−</mo><mi>S</mi><mo>=</mo><mi>R</mi></math>, just the right. A quarter-cycle rotation avoids choosing either channel this way.
-The rotated signal is called the <strong>quadrature</strong> signal. A cosine becomes a sine relative to the reference.
-At 100 Hz a quarter cycle lasts 2.5 ms. At 1 kHz it lasts only 0.25 ms.
-One fixed delay cannot give both tones the required rotation.</p>
+<p>Why not just add the missing Side straight into Mid? Try the sums with both gains at 0 dB.
+Adding all of Side gives <math><mi>M</mi><mo>+</mo><mi>S</mi><mo>=</mo><mi>L</mi></math>, just the left channel. Subtracting it gives <math><mi>M</mi><mo>−</mo><mi>S</mi><mo>=</mo><mi>R</mi></math>, just the right.
+A quarter turn avoids picking one speaker over the other this way.</p>
+<p>Two waves a quarter cycle apart are said to be <strong>in quadrature</strong>.
+When one reaches its peak, the other crosses zero. For example, a cosine becomes a sine after a quarter-cycle delay.
+At 100 Hz that takes 2.5 ms. At 1 kHz it takes only 0.25 ms.
+That's why a single delay setting won't work for a whole chord.</p>
 <figure>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 280" role="img" aria-label="Cosine, quadrature sine and inverted cosine over one cycle" font-family="system-ui, sans-serif" font-size="15">
   <path d="M60 54H660M60 144H660M60 234H660M60 54V234M210 54V234M360 54V234M510 54V234M660 54V234" stroke="currentColor" opacity="0.25" fill="none"/>
@@ -1810,133 +1991,158 @@ One fixed delay cannot give both tones the required rotation.</p>
     <path stroke="var(--alert, #bb5522)" stroke-dasharray="3 4" d="M490 21H540 M60 234C115 234 160 191.12 210 144S305 54 360 54S460 96.88 510 144S605 234 660 234"/>
   </g>
 </svg>
-<figcaption>One cycle of a steady tone. The rotated peak follows the reference peak by a quarter cycle. Inversion moves the peak by half a cycle instead.</figcaption>
+<figcaption>Follow the peaks of a steady tone. The rotated wave peaks a quarter cycle later. The inverted wave peaks half a cycle later.</figcaption>
 </figure>
-<p>Rotation does not guarantee a constant level. The rotated Side can reinforce or cancel existing Mid content.
-Swapping left and right reverses Side, so the recovered sound can change even in mono.
-Compare at similar playback levels and listen for both missing notes and excessive peaks.</p>
+<p>The rotated sound can still reinforce some notes in Mid and weaken others.
+Swapping left and right flips the sign of Side, so it can change what you hear in mono when Recover is on.
+Compare at similar playback levels and check for missing notes as well as louder peaks.</p>
 <h3 id="the-recovery-calculation">The recovery calculation</h3>
-<p>For one band at settled settings, <math><mi>M</mi><mo>,</mo><mi>S</mi></math> are the routed Mid and Side on the reference path.
-<math><mi>Q</mi><mo stretchy="false">(</mo><mi>S</mi><mo stretchy="false">)</mo></math> is the matching quadrature signal, formed in parallel from the same source.
-<math><msub><mi>G</mi><mi>M</mi></msub><mo>,</mo><msub><mi>G</mi><mi>S</mi></msub></math> are linear Mid and Side amplitude gains, <math><mi>w</mi></math> is effective Width,
-and <math><mi>a</mi></math> is Recover divided by 100 when displayed as a percentage, from 0 to 2.
-A prime marks the output of this stage, before Pan:</p>
+<p>Start with the band's Mid <math><mi>M</mi></math> and Side <math><mi>S</mi></math> after the channel switches have settled.
+The gains <math><msub><mi>G</mi><mi>M</mi></msub></math> and <math><msub><mi>G</mi><mi>S</mi></msub></math> are amplitude multipliers, so 1 leaves the level alone and 0 silences it.
+The band uses Width <math><mi>w</mi></math> to scale Side. The prime in <math><msup><mi>S</mi><mo>′</mo></msup></math> marks the result before Pan:</p>
+<p><span class="formula"><math display="block"><msup><mi>S</mi><mo>′</mo></msup><mo>=</mo><mi>w</mi><mo lspace="0.2222em" rspace="0.2222em">×</mo><msub><mi>G</mi><mi>S</mi></msub><mo lspace="0.2222em" rspace="0.2222em">×</mo><mi>S</mi></math></span></p>
+<p>For Mid, the plugin adds a rotated copy of Side, written <math><mi>Q</mi><mo stretchy="false">(</mo><mi>S</mi><mo stretchy="false">)</mo></math>.
+It takes that copy from the same source as ordinary Side, before Width turns it down.
+The Recover amount <math><mi>a</mi></math> runs from 0 to 2, so 50% means 0.5 and 200% means 2.
+Here's the resulting Mid signal <math><msup><mi>M</mi><mo>′</mo></msup></math>:</p>
 <p><span class="formula"><math display="block"><msup><mi>M</mi><mo>′</mo></msup><mo>=</mo><msub><mi>G</mi><mi>M</mi></msub><mi>M</mi><mo>+</mo><mi>a</mi><mspace width="0.16666667em"/><mspace width="0.1667em"/><mrow><mrow><mspace/><mi>max</mi></mrow><mo>&ApplyFunction;</mo><mrow><mo stretchy="false">(</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>−</mo><mi>w</mi><mo stretchy="false">)</mo></mrow></mrow><mspace width="0.16666667em"/><msub><mi>G</mi><mi>S</mi></msub><mspace width="0.16666667em"/><mi>Q</mi><mo stretchy="false">(</mo><mi>S</mi><mo stretchy="false">)</mo></math></span></p>
-<p><span class="formula"><math display="block"><msup><mi>S</mi><mo>′</mo></msup><mo>=</mo><mi>w</mi><mspace width="0.16666667em"/><msub><mi>G</mi><mi>S</mi></msub><mspace width="0.16666667em"/><mi>S</mi></math></span></p>
-<p>Adjacent factors multiply. The maximum selects the larger of zero and the removed fraction <math><mn>1</mn><mo>−</mo><mi>w</mi></math>.
-For Width 0.50 and Recover 50%, the added coefficient is <math><mn>0.5</mn><mo lspace="0.2222em" rspace="0.2222em">×</mo><mn>0.5</mn><mo>=</mo><mn>0.25</mn></math> before Side gain.
-If a single polarity switch has turned original Mid into Side,
-the rotated contribution must also come from original Mid, with the corresponding sign.</p>
-<h3 id="how-the-rotation-is-made">How the rotation is made</h3>
-<p><strong>Linear phase</strong> uses finite impulse response (FIR) filters with an odd number of coefficients.
-The ordinary low-pass coefficients mirror each other about the centre.
-The quadrature partners mirror with opposite signs and have a zero centre coefficient.
-They share the crossover delay and do not add another stage of latency.
-The rotation approaches −90° relative to the delayed reference in the useful passband.
-The quadrature response vanishes at DC (a constant offset) and at the Nyquist frequency (half the sample rate).
-The full-band filter's tested amplitude error is at most 0.00055 relative to unity
-on the sampled 20 Hz to 20 kHz grid at standard rates from 44.1 to 192 kHz.
-This is not a bound on every frequency or on an individual crossover band.</p>
-<p><strong>Minimum phase</strong> uses two chains of allpass filters. Each passes steady tones at unity amplitude
-but shifts their phases by different amounts. The ordinary Mid and Side follow the reference chain.
-The other chain, including a one-sample delay, targets a 90° lag relative to that reference.
-The design checks for at most 1° deviation from 20 Hz to the lower of 20 kHz and 45% of the sample rate.
-Each section has response</p>
+<p>The part to watch is <math><mrow><mrow><mspace/><mi>max</mi></mrow><mo>&ApplyFunction;</mo><mrow><mo stretchy="false">(</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>−</mo><mi>w</mi><mo stretchy="false">)</mo></mrow></mrow></math>. It measures how much Width removed, but never goes below zero.
+At Width 0.50 and Recover 50%, the plugin mixes in <math><mn>0.5</mn><mo lspace="0.2222em" rspace="0.2222em">×</mo><mn>0.5</mn><mo>=</mo><mn>0.25</mn></math> of the rotated, gain-adjusted Side.
+At Width 1.50 it mixes in none, rather than subtracting anything.
+If you invert just one channel, the original Mid becomes Side, possibly upside down.
+Recover follows that switch too.</p>
+<h3 id="how-the-rotation-works">How the rotation works</h3>
+<p><strong>Linear phase.</strong> The plugin can use the time it already needs for the crossovers, so Recover adds no extra delay.
+Each finite impulse response (FIR) filter combines an odd number of samples using a set of weights.
+For the ordinary low-pass filter, the weights on either side of the centre mirror each other.
+For the rotated copy, the matching weights have opposite signs and the middle weight is zero.</p>
+<p>The result is close to a 90° lag relative to the delayed original over the frequencies the filter lets through.
+The rotated signal drops to zero at DC (a constant offset) and at half the sample rate (the Nyquist frequency).
+In tests of the full-band filter,
+the amplitude stayed within 0.00055 of 1 at the frequencies checked
+from 20 Hz to 20 kHz at standard sample rates from 44.1 to 192 kHz.
+That's a check at specific frequencies, not a guarantee for every note in an individual band.</p>
+<p><strong>Minimum phase.</strong> To avoid waiting for future samples, the plugin uses two chains of allpass filters.
+Each keeps a steady tone at the same level but shifts its phase.
+One chain carries ordinary Mid and Side. The other includes a one-sample delay and aims to stay a quarter cycle behind.
+The design checks that the difference stays within 1° of 90° from 20 Hz up to 20 kHz or 45% of the sample rate,
+whichever is lower.</p>
+<p>Each filter section feeds part of its output back into the calculation.
+Its transfer function <math><mi>A</mi></math> describes how it changes the level and phase of a tone:</p>
 <p><span class="formula"><math display="block"><mi>A</mi><mo stretchy="false">(</mo><mi>z</mi><mo stretchy="false">)</mo><mo>=</mo><mfrac><mrow><mi>c</mi><mo>−</mo><msup><mi>z</mi><mrow><mo lspace="0" rspace="0">−</mo><mn>2</mn></mrow></msup></mrow><mrow><mn>1</mn><mo>−</mo><mi>c</mi><mspace width="0.16666667em"/><msup><mi>z</mi><mrow><mo lspace="0" rspace="0">−</mo><mn>2</mn></mrow></msup></mrow></mfrac></math></span></p>
-<p>Here <math><mi>A</mi></math> is the section's transfer function, <math><mi>c</mi></math> its real dimensionless coefficient,
-and <math><mi>z</mi></math> the complex variable used to describe discrete-time filters.
-The factor <math><msup><mi>z</mi><mrow><mo lspace="0" rspace="0">−</mo><mn>2</mn></mrow></msup></math> represents a delay of two samples. The denominator describes feedback.
-The paths add no reported latency, but zero latency does not mean zero phase shift.
-Enabling Recover can engage the reference filters even when no rotated Side is added.
-If you mix this path with a dry copy, check for cancellations or use Linear phase.</p>
+<p>The number <math><mi>c</mi></math> sets the phase shift for that section. It has no units.
+Here <math><mi>z</mi></math> is the complex variable used to describe digital filters. Read <math><msup><mi>z</mi><mrow><mo lspace="0" rspace="0">−</mo><mn>2</mn></mrow></msup></math> as a delay of two samples.
+The bottom of the fraction describes the feedback.</p>
+<p>Both chains change phase.
+Even when Width leaves no Side to recover,
+turning Recover on can change how the track sounds alongside an unprocessed copy.
+If the two together sound hollow, try Linear phase.</p>
 <h2 id="how-imagecontrol-combines-the-bands">How ImageControl combines the bands</h2>
 <h3 id="band-gains-and-full-band-width">Band gains and full band Width</h3>
-<p>For one band, let <math><mi>m</mi></math> and <math><mi>s</mi></math> be its Mid and Side settings in dB,
-<math><mi>w</mi></math> its Width multiplier and <math><mi>r</mi></math> its Recover setting in percent.
-The linear Mid and Side gains <math><msub><mi>G</mi><mi>M</mi></msub><mo>,</mo><msub><mi>G</mi><mi>S</mi></msub></math> and recovery factor <math><mi>a</mi></math> for <a href="#width-and-recover">Width and Recover</a> are</p>
+<p>For one band, let <math><mi>m</mi></math> and <math><mi>s</mi></math> be the Mid and Side settings in dB,
+<math><mi>w</mi></math> the Width multiplier and <math><mi>r</mi></math> the Recover setting in percent.
+ImageControl converts these settings to linear Mid and Side gains <math><msub><mi>G</mi><mi>M</mi></msub><mo>,</mo><msub><mi>G</mi><mi>S</mi></msub></math>
+and a recovery factor <math><mi>a</mi></math> for <a href="#width-and-recover">Width and Recover</a>:</p>
 <p><span class="formula"><math display="block"><msub><mi>G</mi><mi>M</mi></msub><mo>=</mo><msup><mn>10</mn><mrow><mi>m</mi><mo lspace="0" rspace="0">/</mo><mn>20</mn></mrow></msup><mo>,</mo><mspace width="2em"/><msub><mi>G</mi><mi>S</mi></msub><mo>=</mo><msup><mn>10</mn><mrow><mi>s</mi><mo lspace="0" rspace="0">/</mo><mn>20</mn></mrow></msup><mo>,</mo><mspace width="2em"/><mi>a</mi><mo>=</mo><mi>r</mi><mo lspace="0" rspace="0">/</mo><mn>100</mn></math></span></p>
-<p>Off means zero gain. Only this band's <math><mi>w</mi></math> determines the fraction of Side removed for recovery.
-Pan acts next. The full band stage acts once on the sum of the audible, panned bands.
-Let <math><msub><mi>M</mi><mi>t</mi></msub><mo>,</mo><msub><mi>S</mi><mi>t</mi></msub></math> be the Mid and Side of that sum, <math><msub><mi>g</mi><mi>M</mi></msub><mo>,</mo><msub><mi>g</mi><mi>S</mi></msub></math> the linear full band gains converted as above,
-and <math><mi>W</mi></math> the full band Width. The signals <math><msub><mi>M</mi><mi>o</mi></msub><mo>,</mo><msub><mi>S</mi><mi>o</mi></msub></math> before Output Gain are</p>
+<p>Off means zero gain. Only the band's own <math><mi>w</mi></math> determines how much Side narrowing removes for recovery.
+ImageControl then pans each band, adds the audible bands together and applies the full band controls once.</p>
+<p>Let <math><msub><mi>M</mi><mi>t</mi></msub><mo>,</mo><msub><mi>S</mi><mi>t</mi></msub></math> be the Mid and Side of that sum, <math><msub><mi>g</mi><mi>M</mi></msub><mo>,</mo><msub><mi>g</mi><mi>S</mi></msub></math> the linear full band gains converted as above,
+and <math><mi>W</mi></math> the full band Width. The signals <math><msub><mi>M</mi><mi>o</mi></msub><mo>,</mo><msub><mi>S</mi><mi>o</mi></msub></math> just before Output Gain are</p>
 <p><span class="formula"><math display="block"><msub><mi>M</mi><mi>o</mi></msub><mo>=</mo><msub><mi>g</mi><mi>M</mi></msub><msub><mi>M</mi><mi>t</mi></msub><mo>,</mo><mspace width="2em"/><msub><mi>S</mi><mi>o</mi></msub><mo>=</mo><msub><mi>g</mi><mi>S</mi></msub><mi>W</mi><msub><mi>S</mi><mi>t</mi></msub></math></span></p>
-<p>With centred pans, a band Width of 0.80 followed by full band Width 1.25 restores the original Side level at unity gains.
-Any recovered signal stays in Mid. Reversing those Width settings gives the same Side level but no recovery.</p>
+<p>To hear why the order matters, centre the pans, set the gains to 0 dB and try a band with audible Side and Recover on.
+Set the band's Width to 0.80 and full band Width to 1.25.
+The original Side level returns, but the recovered sound stays in Mid.
+Reverse the two Width settings and you get the same Side level without recovery.</p>
 <h3 id="band-pan">Band Pan</h3>
 <p>Let <math><mi>L</mi><mo>,</mo><mi>R</mi></math> be the band's left and right samples after Width and Recover, and <math><msup><mi>L</mi><mo>′</mo></msup><mo>,</mo><msup><mi>R</mi><mo>′</mo></msup></math> the panned samples.
 For a rightward pan amount <math><mi>p</mi></math> from 0 (centre) to 1 (hard right),</p>
 <p><span class="formula"><math display="block"><msup><mi>L</mi><mo>′</mo></msup><mo>=</mo><mo stretchy="false">(</mo><mn>1</mn><mo>−</mo><mi>p</mi><mo stretchy="false">)</mo><mi>L</mi><mo>,</mo><mspace width="2em"/><msup><mi>R</mi><mo>′</mo></msup><mo>=</mo><mi>R</mi><mo>+</mo><mi>p</mi><mi>L</mi></math></span></p>
-<p>For leftward Pan exchange left and right throughout and use the positive distance from centre.
-The sum stays constant. At hard right two identical inputs double in the right channel, while opposite inputs cancel.</p>
-<h3 id="correlation-and-measured-width">Correlation and measured width</h3>
-<p>The meters use exponential averages with a 150 ms time constant.
-For the left and right samples, let <math><msub><mi>v</mi><mi>L</mi></msub><mo>,</mo><msub><mi>v</mi><mi>R</mi></msub></math> be the variances (mean square minus squared mean)
-and <math><mi>c</mi></math> the covariance (mean product minus product of means).
-Correlation <math><mi>ρ</mi></math> and the measured Side-to-Mid RMS ratio <math><mi>q</mi></math> are</p>
-<p><span class="formula"><math display="block"><mi>ρ</mi><mo>=</mo><mfrac><mi>c</mi><msqrt><mrow><msub><mi>v</mi><mi>L</mi></msub><msub><mi>v</mi><mi>R</mi></msub></mrow></msqrt></mfrac><mo>,</mo><mspace width="2em"/><mi>q</mi><mo>=</mo><msqrt><mfrac><mrow><msub><mi>v</mi><mi>L</mi></msub><mo>+</mo><msub><mi>v</mi><mi>R</mi></msub><mo>−</mo><mn>2</mn><mi>c</mi></mrow><mrow><msub><mi>v</mi><mi>L</mi></msub><mo>+</mo><msub><mi>v</mi><mi>R</mi></msub><mo>+</mo><mn>2</mn><mi>c</mi></mrow></mfrac></msqrt></math></span></p>
-<p>Correlation needs both channel powers above −100 dBFS RMS. A single active channel has width 1 but no correlation.
-If Mid falls to that threshold or below, width is infinite with sufficient Side and unavailable otherwise.</p>
+<p>For a leftward pan, exchange left and right throughout and use the positive distance from centre.
+Pan keeps the sum constant.
+At hard right, two identical inputs double in the right channel, while opposite inputs cancel.</p>
 <h3 id="spectrogram-analysis">Spectrogram analysis</h3>
-<p>Six time scales use Hann windows, from about 683 ms for bass to 21 ms for treble at 48 kHz.
-For a window of <math><mi>N</mi></math> audio samples at sample rate <math><msub><mi>f</mi><mi>s</mi></msub></math> in Hz,
-its duration <math><mi>T</mi></math> and the age <math><mi>t</mi></math> of its centre at completion, in seconds, are</p>
-<p><span class="formula"><math display="block"><mi>T</mi><mo>=</mo><mi>N</mi><mo lspace="0" rspace="0">/</mo><msub><mi>f</mi><mi>s</mi></msub><mo>,</mo><mspace width="2em"/><mi>t</mi><mo>≈</mo><mi>N</mi><mo lspace="0" rspace="0">/</mo><mo stretchy="false">(</mo><mn>2</mn><msub><mi>f</mi><mi>s</mi></msub><mo stretchy="false">)</mo></math></span></p>
-<p>The approximation sign means the centre is about half a window old, ignoring sample rounding.
-These are analysis times, not plugin latency. The display can refine a tone's frequency between bins.
+<p>Play a kick and a hi-hat together. The bright click can appear first, followed by the low thump.
+A low note takes longer to complete each cycle, so ImageControl looks farther back in time to tell bass notes apart.
+<strong>Only the picture takes longer. The analyser doesn't delay the sound.</strong></p>
+<p>A <strong>window</strong> is the stretch of recent audio the analyser reads. A <strong>bin</strong> is one frequency it checks.
+All the bins in a row below use the same timing. These numbers are for <strong>48 kHz</strong> audio, rounded for display.</p>
+<div class="table"><table><thead><tr><th style="text-align: right">Frequency (Hz)</th><th style="text-align: right">Bin spacing (Hz)</th><th style="text-align: right">Window (ms)</th><th style="text-align: right">Approx. centre delay (ms)</th><th style="text-align: right">Update every (ms)</th></tr></thead><tbody>
+<tr><td style="text-align: right">20–80</td><td style="text-align: right">0.73</td><td style="text-align: right">682.7</td><td style="text-align: right">341.3</td><td style="text-align: right">42.7</td></tr>
+<tr><td style="text-align: right">80–160</td><td style="text-align: right">1.46</td><td style="text-align: right">341.3</td><td style="text-align: right">170.7</td><td style="text-align: right">21.3</td></tr>
+<tr><td style="text-align: right">160–320</td><td style="text-align: right">2.93</td><td style="text-align: right">170.7</td><td style="text-align: right">85.3</td><td style="text-align: right">10.7</td></tr>
+<tr><td style="text-align: right">320–640</td><td style="text-align: right">5.86</td><td style="text-align: right">85.3</td><td style="text-align: right">42.7</td><td style="text-align: right">10.7</td></tr>
+<tr><td style="text-align: right">640–4000</td><td style="text-align: right">11.72</td><td style="text-align: right">42.7</td><td style="text-align: right">21.3</td><td style="text-align: right">10.7</td></tr>
+<tr><td style="text-align: right">4000–20 000</td><td style="text-align: right">23.44</td><td style="text-align: right">21.3</td><td style="text-align: right">10.7</td><td style="text-align: right">10.7</td></tr>
+</tbody></table>
+</div>
+<p>For a <strong>60 Hz</strong> bass note, the display gets a new reading every <strong>42.7 ms</strong>.
+Each reading looks back <strong>682.7 ms</strong>, giving the most weight to the middle, about <strong>341.3 ms</strong> ago.
+This way of fading the edges is called a <em>Hann window</em>. A short hit tends to look brightest near the middle.
+At <strong>8 kHz</strong>, that point is only <strong>10.7 ms</strong> behind the sound.</p>
+<p>These aren't fixed waits before the first dot appears. The analyser starts with silence for any missing history.
+A hit can show up early and grow brighter. Waiting for the next reading can add up to one update interval,
+and the screen refresh takes time too. The six ranges are independent of the four bands you adjust.</p>
+<p><strong>Other sample rates.</strong> At 44.1 kHz the same samples cover more time.
+The lowest range spans 743.0 ms, with a centre delay of about 371.5 ms and an update every 46.4 ms.
+At 88.2 and 96 kHz the analyser doubles the sample counts, so the timings match 44.1 and 48 kHz respectively.</p>
+<p><strong>How to calculate the table.</strong>
+At 48 kHz, the windows use 32 768 samples in the lowest range, then half as many in each successive range, down to 1024.
+Between readings, the analyser takes in 2048 new samples in the lowest range,
+1024 in the next and 512 in each remaining range.
+This step is called the <em>hop</em>.</p>
+<p>For a window of <math><mi>N</mi></math> samples, a hop of <math><mi>H</mi></math> samples and a sample rate <math><msub><mi>f</mi><mi>s</mi></msub></math> in Hz,
+the window length <math><mi>T</mi></math>, approximate centre delay <math><mi>t</mi></math> and time between readings <math><mi>U</mi></math> are in seconds:</p>
+<p><span class="formula"><math display="block"><mi>T</mi><mo>=</mo><mi>N</mi><mo lspace="0" rspace="0">/</mo><msub><mi>f</mi><mi>s</mi></msub><mo>,</mo><mspace width="2em"/><mi>t</mi><mo>≈</mo><mi>N</mi><mo lspace="0" rspace="0">/</mo><mo stretchy="false">(</mo><mn>2</mn><msub><mi>f</mi><mi>s</mi></msub><mo stretchy="false">)</mo><mo>,</mo><mspace width="2em"/><mi>U</mi><mo>=</mo><mi>H</mi><mo lspace="0" rspace="0">/</mo><msub><mi>f</mi><mi>s</mi></msub></math></span></p>
+<p>Multiply by 1000 to get milliseconds.
+For the frequency calculation, the analyser pads the window with another <math><mi>N</mi></math> zeros,
+so the spacing between bins is <math><msub><mi>f</mi><mi>s</mi></msub><mo lspace="0" rspace="0">/</mo><mo stretchy="false">(</mo><mn>2</mn><mi>N</mi><mo stretchy="false">)</mo></math> Hz.
+This gives more points to draw without adding audio history.
+It doesn't mean two notes one bin apart are easy to separate.</p>
+<h3 id="how-the-spectrogram-places-and-colours-a-sound">How the spectrogram places and colours a sound</h3>
+<p>The display can estimate a tone's frequency between bins.
 Each bin keeps its own power for brightness, but position and phase colour use a 1/32-octave neighbourhood.
-Let <math><msub><mi>P</mi><mi>L</mi></msub><mo>,</mo><msub><mi>P</mi><mi>R</mi></msub></math> be the summed left and right spectral powers there
-and <math><mi>K</mi></math> the sum of the real parts of each left spectrum value times the conjugate of its right counterpart.
+Let <math><msub><mi>P</mi><mi>L</mi></msub><mo>,</mo><msub><mi>P</mi><mi>R</mi></msub></math> be the summed left and right spectral powers in that neighbourhood.
+To get <math><mi>K</mi></math>, multiply each left spectrum value by the conjugate of its right counterpart and sum the real parts.
 For two nonzero powers, the absolute level difference <math><mi>d</mi></math> in dB and signed coherence <math><mi>C</mi></math> are</p>
 <p><span class="formula"><math display="block"><mi>d</mi><mo>=</mo><mn>10</mn><mrow><mo lspace="0.1667em">|</mo><mrow><msub><mrow><mspace/><mi>log</mi></mrow><mn>10</mn></msub><mo>&ApplyFunction;</mo><mrow><mo stretchy="false">(</mo><msub><mi>P</mi><mi>L</mi></msub><mo lspace="0" rspace="0">/</mo><msub><mi>P</mi><mi>R</mi></msub><mo stretchy="false">)</mo></mrow></mrow><mo rspace="0.1667em">|</mo></mrow><mo>,</mo><mspace width="2em"/><mi>C</mi><mo>=</mo><mfrac><mi>K</mi><msqrt><mrow><msub><mi>P</mi><mi>L</mi></msub><msub><mi>P</mi><mi>R</mi></msub></mrow></msqrt></mfrac></math></span></p>
 <p>The vertical bars take the absolute value. The factor 10 converts the base-ten logarithm of a power ratio to dB.
 The louder channel determines the direction.
 The fractional distance <math><mi>h</mi></math> from centre to edge uses a scale <math><mi>a</mi></math> in dB and a dimensionless exponent <math><mi>b</mi></math>:</p>
 <p><span class="formula"><math display="block"><mi>h</mi><mo>=</mo><mrow><mrow><mspace/><mi>tanh</mi></mrow><mo lspace="0.1667em">&ApplyFunction;</mo><mrow><mo>(</mo><mo stretchy="false">(</mo><mi>d</mi><mo lspace="0" rspace="0">/</mo><mi>a</mi><msup><mo stretchy="false">)</mo><mi>b</mi></msup><mo>)</mo></mrow></mrow></math></span></p>
-<p>The hyperbolic tangent <math><mrow><mspace/><mi>tanh</mi></mrow></math> compresses positive values towards 1, so even large differences fit the display.
-Midpoint and Edge determine <math><mi>a</mi></math> and <math><mi>b</mi></math> by requiring distances of 0.50 and 0.99 respectively.
-A single active channel goes to its edge.
+<p>The hyperbolic tangent <math><mrow><mspace/><mi>tanh</mi></mrow></math> compresses positive values towards 1 so even large differences fit on the display.
+Midpoint and Edge set <math><mi>a</mi></math> and <math><mi>b</mi></math> so their level differences give distances of 0.50 and 0.99 respectively.
+If only one channel is active, the sound appears at that edge.
 Its phase colour uses +1 as a fallback, not a measured correlation.</p>
-<p>Particle brightness uses a 3 dB/octave tilt around 1 kHz and a 36 dB range below an adaptive reference.
-A dim haze extends up to another 24 dB.
-Bins below −90 dB relative to a full-scale sine in one channel are discarded before the tilt.</p>
-<h2 id="filter-phase">Filter phase</h2>
-<h3 id="choosing-a-phase-mode">Choosing a phase mode</h3>
-<p>Change <strong>Phase</strong> between takes. The plugin fades out and back in when it switches paths.
-Compare the same passage at the same level, with the host's delay compensation on.</p>
-<div class="table"><table><thead><tr><th>Situation</th><th>Start with</th><th>What to listen for</th></tr></thead><tbody>
-<tr><td>Recording or playing live</td><td><strong>Minimum</strong></td><td>No added processing latency</td></tr>
-<tr><td>Mixing or mastering</td><td><strong>Linear</strong></td><td>Check sharp attacks for a faint sound before the hit</td></tr>
-<tr><td>Mixing with a dry copy</td><td><strong>Linear</strong></td><td>Check alignment. Minimum can cause cancellations even with neutral band gains</td></tr>
-<tr><td>Drums or a low crossover</td><td>Compare both</td><td>Listen for ringing around the attack, especially with very different settings in adjacent bands</td></tr>
+<p>Particle brightness uses a tilt of 3 dB/octave around 1 kHz and a range of 36 dB below an adaptive reference.
+A dim haze extends up to another 24 dB below that range.
+Before applying the tilt, the display discards bins below −90 dB relative to a full-scale sine in one channel.</p>
+<h2 id="glossary">Glossary</h2>
+<div class="table"><table><thead><tr><th>Term</th><th>What it means while you're listening</th></tr></thead><tbody>
+<tr><td>Band</td><td>A slice of the sound, such as the bass. Neighbouring bands share some notes near the crossover.</td></tr>
+<tr><td>Bin</td><td>One frequency the analyser checks. A fast Fourier transform (FFT) checks many of them at once to build a picture of the sound.</td></tr>
+<tr><td>Complex conjugate</td><td>A way to compare two waves. It keeps one wave's level but reverses its phase angle. Multiplying the other wave's spectrum value by this one gives you the difference between their angles rather than the sum.</td></tr>
+<tr><td>dB</td><td>Decibels compare two levels. A gain of 0 dB leaves the sound alone. About +6 dB doubles the wave's amplitude, not necessarily how loud it sounds.</td></tr>
+<tr><td>dBFS</td><td>Decibels measured against digital full scale. A sample peak of −3 dBFS leaves 3 dB before full scale, regardless of your speaker volume.</td></tr>
+<tr><td>dB/oct</td><td>How quickly a filter turns down sound as you move an octave farther into the range it cuts. For a low band at 24 dB/oct, doubling the frequency well above the crossover makes a tone about 24 dB quieter.</td></tr>
+<tr><td>DC</td><td>A steady offset. If a waveform sits mostly above or below the zero line, it can leave less room for peaks.</td></tr>
+<tr><td>Headroom</td><td>How much louder you can go before you hit a limit. A peak at −6 dBFS has 6 dB of headroom below full scale.</td></tr>
+<tr><td>Hz</td><td>Hertz counts cycles per second. A tone at 1 kHz completes 1000 cycles each second.</td></tr>
+<tr><td>Latency</td><td>The wait between audio entering the plugin and coming out. A millisecond (ms) is a thousandth of a second.</td></tr>
+<tr><td>Quadrature</td><td>Two waves of the same frequency a quarter cycle apart. When one reaches its peak, the other crosses zero.</td></tr>
+<tr><td>RMS</td><td>Root mean square. Unlike a peak reading, this measures amplitude over time. A sustained chord can have a higher RMS level than a short, sharp hit with the same peak.</td></tr>
+<tr><td>Unity</td><td>No level change. A gain of 0 dB or a multiplier of 1 leaves the amplitude unchanged.</td></tr>
 </tbody></table>
 </div>
-<p><strong>Linear</strong> delays all frequencies equally.
-The host can align playback but cannot remove the delay you hear while playing.
-The delay is about 91 ms at 48 kHz, even in plugin bypass.
-<strong>Minimum</strong> needs no lookahead. It can ring after a hit, but not before it.
-Start with <strong>Slope: 24 dB/oct</strong>. Try <strong>48 dB/oct</strong> for less overlap, at the cost of more phase rotation.
-Slope does not change Linear.</p>
-<figure>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 290" role="img" aria-label="A short low hit through a crossover in both phase modes" font-family="system-ui, sans-serif">
-<path d="M30 62L770 62" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.2"/>
-<path d="M30.4 62L32 62L33.7 62L35.3 62L36.9 62L38.5 62L40.1 62L41.8 62L43.4 62L45 62L46.6 62L48.3 62L49.9 62L51.5 62L53.1 62L54.7 62L56.4 62L58 62L59.6 62L61.2 62L62.9 62L64.5 62L66.1 62L67.7 62L69.4 62L71 62L72.6 62L74.2 62L75.8 62L77.5 62L79.1 62L80.7 62L82.3 62L84 62L85.6 62L87.2 62L88.8 62L90.4 62L92.1 62L93.7 62L95.3 62L96.9 62L98.6 62L100.2 62L101.8 62L103.4 62L105.1 62L106.7 62L108.3 62L109.9 62L111.5 62L113.2 62L114.8 62L116.4 62L118 62L119.7 62L121.3 62L122.9 62L124.5 62L126.2 62L127.8 62L129.4 62L131 62L132.6 62L134.3 62L135.9 62L137.5 62L139.1 62L140.8 62L142.4 62L144 62L145.6 62L147.2 62L148.9 62L150.5 62L152.1 62L153.7 62L155.4 62L157 62L158.6 62L160.2 62L161.9 62L163.5 62L165.1 62L166.7 62L168.3 62L170 62L171.6 62L173.2 62L174.8 62L176.5 62L178.1 62L179.7 62L181.3 62L182.9 62L184.6 62L186.2 62L187.8 62L189.4 62L191.1 62L192.7 62L194.3 62L195.9 62L197.6 62L199.2 62L200.8 62L202.4 62L204 62L205.7 62L207.3 62L208.9 62L210.5 62L212.2 62L213.8 62L215.4 62L217 62L218.7 62L220.3 62L221.9 62L223.5 62L225.1 62L226.8 62L228.4 62L230 62L231.6 62L233.3 62L234.9 62L236.5 62L238.1 62L239.7 62L241.4 62L243 62L244.6 62L246.2 62L247.9 62L249.5 62L251.1 62L252.7 62L254.4 62L256 62L257.6 62L259.2 62L260.8 62L262.5 62L264.1 62L265.7 62L267.3 62L269 62L270.6 62L272.2 62L273.8 62L275.4 62L277.1 62L278.7 62L280.3 62L281.9 62L283.6 62L285.2 62L286.8 62L288.4 62L290.1 62L291.7 62L293.3 62L294.9 62L296.5 62L298.2 62L299.8 62L301.4 62L303 60.9L304.7 56.5L306.3 52.3L307.9 48.4L309.5 44.7L311.2 41.4L312.8 38.4L314.4 35.7L316 33.3L317.6 31.2L319.3 29.5L320.9 28.2L322.5 27.2L324.1 26.5L325.8 26.1L327.4 26L329 26.2L330.6 26.8L332.2 27.5L333.9 28.6L335.5 29.8L337.1 31.3L338.7 33L340.4 34.8L342 36.8L343.6 38.9L345.2 41.1L346.9 43.4L348.5 45.7L350.1 48.1L351.7 50.5L353.3 52.8L355 55.2L356.6 57.5L358.2 59.7L359.8 61.9L361.5 64L363.1 66L364.7 67.8L366.3 69.6L367.9 71.1L369.6 72.6L371.2 73.9L372.8 75.1L374.4 76.1L376.1 76.9L377.7 77.6L379.3 78.1L380.9 78.5L382.6 78.7L384.2 78.8L385.8 78.7L387.4 78.5L389 78.2L390.7 77.7L392.3 77.2L393.9 76.5L395.5 75.7L397.2 74.9L398.8 74L400.4 73.1L402 72L403.7 71L405.3 69.9L406.9 68.8L408.5 67.7L410.1 66.6L411.8 65.5L413.4 64.4L415 63.4L416.6 62.3L418.3 61.4L419.9 60.4L421.5 59.5L423.1 58.7L424.7 58L426.4 57.3L428 56.6L429.6 56.1L431.2 55.6L432.9 55.2L434.5 54.8L436.1 54.6L437.7 54.4L439.4 54.3L441 54.2L442.6 54.2L444.2 54.3L445.8 54.4L447.5 54.6L449.1 54.9L450.7 55.2L452.3 55.5L454 55.9L455.6 56.3L457.2 56.7L458.8 57.2L460.4 57.7L462.1 58.2L463.7 58.7L465.3 59.2L466.9 59.7L468.6 60.2L470.2 60.7L471.8 61.2L473.4 61.7L475.1 62.2L476.7 62.6L478.3 63L479.9 63.4L481.5 63.8L483.2 64.1L484.8 64.4L486.4 64.7L488 64.9L489.7 65.1L491.3 65.3L492.9 65.4L494.5 65.5L496.2 65.6L497.8 65.6L499.4 65.6L501 65.6L502.6 65.5L504.3 65.5L505.9 65.4L507.5 65.2L509.1 65.1L510.8 64.9L512.4 64.7L514 64.5L515.6 64.3L517.2 64.1L518.9 63.9L520.5 63.6L522.1 63.4L523.7 63.1L525.4 62.9L527 62.7L528.6 62.4L530.2 62.2L531.9 62L533.5 61.8L535.1 61.6L536.7 61.4L538.3 61.2L540 61.1L541.6 60.9L543.2 60.8L544.8 60.7L546.5 60.6L548.1 60.5L549.7 60.4L551.3 60.4L552.9 60.3L554.6 60.3L556.2 60.3L557.8 60.3L559.4 60.3L561.1 60.4L562.7 60.4L564.3 60.5L565.9 60.5L567.6 60.6L569.2 60.7L570.8 60.8L572.4 60.9L574 61L575.7 61.1L577.3 61.2L578.9 61.3L580.5 61.4L582.2 61.5L583.8 61.7L585.4 61.8L587 61.9L588.7 62L590.3 62.1L591.9 62.2L593.5 62.3L595.1 62.3L596.8 62.4L598.4 62.5L600 62.5L601.6 62.6L603.3 62.7L604.9 62.7L606.5 62.7L608.1 62.8L609.7 62.8L611.4 62.8L613 62.8L614.6 62.8L616.2 62.8L617.9 62.8L619.5 62.7L621.1 62.7L622.7 62.7L624.4 62.7L626 62.6L627.6 62.6L629.2 62.5L630.8 62.5L632.5 62.4L634.1 62.4L635.7 62.3L637.3 62.3L639 62.2L640.6 62.2L642.2 62.1L643.8 62.1L645.4 62L647.1 62L648.7 61.9L650.3 61.9L651.9 61.9L653.6 61.8L655.2 61.8L656.8 61.8L658.4 61.7L660.1 61.7L661.7 61.7L663.3 61.7L664.9 61.7L666.5 61.6L668.2 61.6L669.8 61.6L671.4 61.6L673 61.6L674.7 61.6L676.3 61.7L677.9 61.7L679.5 61.7L681.2 61.7L682.8 61.7L684.4 61.7L686 61.7L687.6 61.8L689.3 61.8L690.9 61.8L692.5 61.8L694.1 61.9L695.8 61.9L697.4 61.9L699 61.9L700.6 62L702.2 62L703.9 62L705.5 62L707.1 62L708.7 62.1L710.4 62.1L712 62.1L713.6 62.1L715.2 62.1L716.9 62.1L718.5 62.1L720.1 62.2L721.7 62.2L723.3 62.2L725 62.2L726.6 62.2L728.2 62.2L729.8 62.2L731.5 62.2L733.1 62.2L734.7 62.2L736.3 62.2L737.9 62.1L739.6 62.1L741.2 62.1L742.8 62.1L744.4 62.1L746.1 62.1L747.7 62.1L749.3 62.1L750.9 62.1L752.6 62.1L754.2 62L755.8 62L757.4 62L759 62L760.7 62L762.3 62L763.9 62L765.5 62L767.2 62L768.8 62" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
-<text x="770" y="34" fill="currentColor" fill-opacity="1" font-size="13" text-anchor="end">Input</text>
-<path d="M30 150L770 150" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.2"/>
-<path d="M30.4 150L32 150L33.7 150L35.3 150L36.9 150L38.5 150L40.1 150L41.8 150L43.4 150L45 150L46.6 150L48.3 150L49.9 150L51.5 150L53.1 150L54.7 150L56.4 150.1L58 150.1L59.6 150.1L61.2 150.1L62.9 150.1L64.5 150.1L66.1 150.1L67.7 150.1L69.4 150.1L71 150.1L72.6 150.1L74.2 150.1L75.8 150.1L77.5 150.1L79.1 150.1L80.7 150.1L82.3 150.1L84 150.1L85.6 150.1L87.2 150.1L88.8 150.1L90.4 150.1L92.1 150.1L93.7 150.1L95.3 150.1L96.9 150.1L98.6 150.1L100.2 150L101.8 150L103.4 150L105.1 150L106.7 150L108.3 150L109.9 150L111.5 150L113.2 150L114.8 149.9L116.4 149.9L118 149.9L119.7 149.9L121.3 149.9L122.9 149.9L124.5 149.9L126.2 149.9L127.8 149.8L129.4 149.8L131 149.8L132.6 149.8L134.3 149.8L135.9 149.8L137.5 149.8L139.1 149.8L140.8 149.8L142.4 149.8L144 149.7L145.6 149.7L147.2 149.7L148.9 149.7L150.5 149.7L152.1 149.7L153.7 149.7L155.4 149.7L157 149.7L158.6 149.7L160.2 149.8L161.9 149.8L163.5 149.8L165.1 149.8L166.7 149.8L168.3 149.9L170 149.9L171.6 149.9L173.2 150L174.8 150L176.5 150L178.1 150.1L179.7 150.1L181.3 150.2L182.9 150.3L184.6 150.3L186.2 150.4L187.8 150.4L189.4 150.5L191.1 150.6L192.7 150.6L194.3 150.7L195.9 150.7L197.6 150.8L199.2 150.8L200.8 150.9L202.4 150.9L204 151L205.7 151L207.3 151L208.9 151L210.5 151L212.2 151L213.8 150.9L215.4 150.9L217 150.8L218.7 150.8L220.3 150.7L221.9 150.6L223.5 150.5L225.1 150.3L226.8 150.2L228.4 150.1L230 149.9L231.6 149.7L233.3 149.5L234.9 149.3L236.5 149.2L238.1 149L239.7 148.7L241.4 148.5L243 148.3L244.6 148.2L246.2 148L247.9 147.8L249.5 147.6L251.1 147.5L252.7 147.4L254.4 147.3L256 147.2L257.6 147.2L259.2 147.2L260.8 147.2L262.5 147.2L264.1 147.3L265.7 147.5L267.3 147.7L269 147.9L270.6 148.2L272.2 148.5L273.8 148.9L275.4 149.3L277.1 149.8L278.7 150.3L280.3 150.9L281.9 151.5L283.6 152.1L285.2 152.8L286.8 153.5L288.4 154.3L290.1 155.1L291.7 155.9L293.3 156.7L294.9 157.6L296.5 158.4L298.2 159.3L299.8 160.1L301.4 161L303 160.7L304.7 157.1L306.3 153.7L307.9 150.6L309.5 147.6L311.2 145L312.8 142.6L314.4 140.4L316 138.6L317.6 137L319.3 135.6L320.9 134.6L322.5 133.8L324.1 133.2L325.8 132.9L327.4 132.8L329 132.9L330.6 133.2L332.2 133.7L333.9 134.4L335.5 135.2L337.1 136.2L338.7 137.2L340.4 138.4L342 139.6L343.6 140.8L345.2 142.2L346.9 143.5L348.5 144.8L350.1 146.2L351.7 147.5L353.3 148.7L355 150L356.6 151.1L358.2 152.2L359.8 153.2L361.5 154.2L363.1 155L364.7 155.8L366.3 156.4L367.9 157L369.6 157.4L371.2 157.8L372.8 158L374.4 158.2L376.1 158.3L377.7 158.2L379.3 158.1L380.9 158L382.6 157.7L384.2 157.4L385.8 157L387.4 156.6L389 156.1L390.7 155.6L392.3 155L393.9 154.4L395.5 153.9L397.2 153.3L398.8 152.7L400.4 152.1L402 151.5L403.7 150.9L405.3 150.3L406.9 149.8L408.5 149.3L410.1 148.8L411.8 148.4L413.4 148L415 147.6L416.6 147.3L418.3 147L419.9 146.8L421.5 146.6L423.1 146.5L424.7 146.4L426.4 146.3L428 146.3L429.6 146.3L431.2 146.3L432.9 146.4L434.5 146.5L436.1 146.7L437.7 146.8L439.4 147L441 147.2L442.6 147.4L444.2 147.7L445.8 147.9L447.5 148.2L449.1 148.4L450.7 148.7L452.3 149L454 149.2L455.6 149.5L457.2 149.7L458.8 150L460.4 150.2L462.1 150.4L463.7 150.6L465.3 150.8L466.9 150.9L468.6 151.1L470.2 151.2L471.8 151.3L473.4 151.4L475.1 151.5L476.7 151.6L478.3 151.6L479.9 151.7L481.5 151.7L483.2 151.7L484.8 151.7L486.4 151.6L488 151.6L489.7 151.5L491.3 151.5L492.9 151.4L494.5 151.3L496.2 151.2L497.8 151.1L499.4 151L501 150.9L502.6 150.8L504.3 150.6L505.9 150.5L507.5 150.4L509.1 150.3L510.8 150.2L512.4 150.1L514 150L515.6 149.9L517.2 149.8L518.9 149.7L520.5 149.6L522.1 149.5L523.7 149.4L525.4 149.4L527 149.3L528.6 149.3L530.2 149.2L531.9 149.2L533.5 149.2L535.1 149.2L536.7 149.2L538.3 149.2L540 149.2L541.6 149.2L543.2 149.2L544.8 149.2L546.5 149.3L548.1 149.3L549.7 149.4L551.3 149.4L552.9 149.5L554.6 149.5L556.2 149.6L557.8 149.6L559.4 149.7L561.1 149.7L562.7 149.8L564.3 149.9L565.9 149.9L567.6 150L569.2 150L570.8 150.1L572.4 150.1L574 150.2L575.7 150.2L577.3 150.3L578.9 150.3L580.5 150.3L582.2 150.4L583.8 150.4L585.4 150.4L587 150.4L588.7 150.4L590.3 150.5L591.9 150.5L593.5 150.5L595.1 150.5L596.8 150.4L598.4 150.4L600 150.4L601.6 150.4L603.3 150.4L604.9 150.4L606.5 150.3L608.1 150.3L609.7 150.3L611.4 150.2L613 150.2L614.6 150.2L616.2 150.1L617.9 150.1L619.5 150.1L621.1 150L622.7 150L624.4 150L626 150L627.6 149.9L629.2 149.9L630.8 149.9L632.5 149.9L634.1 149.8L635.7 149.8L637.3 149.8L639 149.8L640.6 149.8L642.2 149.8L643.8 149.8L645.4 149.8L647.1 149.7L648.7 149.7L650.3 149.7L651.9 149.8L653.6 149.8L655.2 149.8L656.8 149.8L658.4 149.8L660.1 149.8L661.7 149.8L663.3 149.8L664.9 149.8L666.5 149.9L668.2 149.9L669.8 149.9L671.4 149.9L673 149.9L674.7 149.9L676.3 150L677.9 150L679.5 150L681.2 150L682.8 150L684.4 150L686 150L687.6 150.1L689.3 150.1L690.9 150.1L692.5 150.1L694.1 150.1L695.8 150.1L697.4 150.1L699 150.1L700.6 150.1L702.2 150.1L703.9 150.1L705.5 150.1L707.1 150.1L708.7 150.1L710.4 150.1L712 150.1L713.6 150.1L715.2 150.1L716.9 150.1L718.5 150.1L720.1 150.1L721.7 150.1L723.3 150.1L725 150.1L726.6 150.1L728.2 150.1L729.8 150.1L731.5 150.1L733.1 150L734.7 150L736.3 150L737.9 150L739.6 150L741.2 150L742.8 150L744.4 150L746.1 150L747.7 150L749.3 150L750.9 149.9L752.6 149.9L754.2 149.9L755.8 149.9L757.4 149.9L759 149.9L760.7 149.9L762.3 149.9L763.9 149.9L765.5 149.9L767.2 149.9L768.8 149.9" fill="none" stroke="#35a86b" stroke-width="2" stroke-linejoin="round"/>
-<text x="770" y="122" fill="#35a86b" fill-opacity="1" font-size="13" text-anchor="end">Linear: a faint echo starts before the hit</text>
-<path d="M30 238L770 238" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.2"/>
-<path d="M30.4 238L32 238L33.7 238L35.3 238L36.9 238L38.5 238L40.1 238L41.8 238L43.4 238L45 238L46.6 238L48.3 238L49.9 238L51.5 238L53.1 238L54.7 238L56.4 238L58 238L59.6 238L61.2 238L62.9 238L64.5 238L66.1 238L67.7 238L69.4 238L71 238L72.6 238L74.2 238L75.8 238L77.5 238L79.1 238L80.7 238L82.3 238L84 238L85.6 238L87.2 238L88.8 238L90.4 238L92.1 238L93.7 238L95.3 238L96.9 238L98.6 238L100.2 238L101.8 238L103.4 238L105.1 238L106.7 238L108.3 238L109.9 238L111.5 238L113.2 238L114.8 238L116.4 238L118 238L119.7 238L121.3 238L122.9 238L124.5 238L126.2 238L127.8 238L129.4 238L131 238L132.6 238L134.3 238L135.9 238L137.5 238L139.1 238L140.8 238L142.4 238L144 238L145.6 238L147.2 238L148.9 238L150.5 238L152.1 238L153.7 238L155.4 238L157 238L158.6 238L160.2 238L161.9 238L163.5 238L165.1 238L166.7 238L168.3 238L170 238L171.6 238L173.2 238L174.8 238L176.5 238L178.1 238L179.7 238L181.3 238L182.9 238L184.6 238L186.2 238L187.8 238L189.4 238L191.1 238L192.7 238L194.3 238L195.9 238L197.6 238L199.2 238L200.8 238L202.4 238L204 238L205.7 238L207.3 238L208.9 238L210.5 238L212.2 238L213.8 238L215.4 238L217 238L218.7 238L220.3 238L221.9 238L223.5 238L225.1 238L226.8 238L228.4 238L230 238L231.6 238L233.3 238L234.9 238L236.5 238L238.1 238L239.7 238L241.4 238L243 238L244.6 238L246.2 238L247.9 238L249.5 238L251.1 238L252.7 238L254.4 238L256 238L257.6 238L259.2 238L260.8 238L262.5 238L264.1 238L265.7 238L267.3 238L269 238L270.6 238L272.2 238L273.8 238L275.4 238L277.1 238L278.7 238L280.3 238L281.9 238L283.6 238L285.2 238L286.8 238L288.4 238L290.1 238L291.7 238L293.3 238L294.9 238L296.5 238L298.2 238L299.8 238L301.4 238L303 236.9L304.7 233.4L306.3 231.2L307.9 230.1L309.5 229.8L311.2 230.3L312.8 231.3L314.4 232.7L316 234.3L317.6 236.1L319.3 238L320.9 239.8L322.5 241.6L324.1 243.2L325.8 244.6L327.4 245.8L329 246.7L330.6 247.4L332.2 247.8L333.9 247.9L335.5 247.8L337.1 247.4L338.7 246.8L340.4 246L342 245L343.6 243.8L345.2 242.5L346.9 241L348.5 239.5L350.1 238L351.7 236.4L353.3 234.8L355 233.2L356.6 231.7L358.2 230.2L359.8 228.8L361.5 227.6L363.1 226.4L364.7 225.4L366.3 224.5L367.9 223.7L369.6 223.1L371.2 222.7L372.8 222.4L374.4 222.2L376.1 222.3L377.7 222.4L379.3 222.7L380.9 223.1L382.6 223.7L384.2 224.4L385.8 225.1L387.4 226L389 227L390.7 228L392.3 229.1L393.9 230.2L395.5 231.3L397.2 232.5L398.8 233.7L400.4 234.9L402 236.1L403.7 237.2L405.3 238.3L406.9 239.4L408.5 240.4L410.1 241.4L411.8 242.3L413.4 243.1L415 243.9L416.6 244.6L418.3 245.2L419.9 245.7L421.5 246.1L423.1 246.4L424.7 246.7L426.4 246.9L428 247L429.6 247L431.2 246.9L432.9 246.8L434.5 246.5L436.1 246.3L437.7 245.9L439.4 245.5L441 245.1L442.6 244.6L444.2 244.1L445.8 243.6L447.5 243L449.1 242.4L450.7 241.8L452.3 241.2L454 240.5L455.6 239.9L457.2 239.3L458.8 238.7L460.4 238.2L462.1 237.6L463.7 237.1L465.3 236.6L466.9 236.1L468.6 235.7L470.2 235.3L471.8 234.9L473.4 234.6L475.1 234.3L476.7 234.1L478.3 233.9L479.9 233.7L481.5 233.6L483.2 233.6L484.8 233.5L486.4 233.5L488 233.6L489.7 233.7L491.3 233.8L492.9 233.9L494.5 234.1L496.2 234.3L497.8 234.5L499.4 234.7L501 235L502.6 235.3L504.3 235.5L505.9 235.8L507.5 236.1L509.1 236.4L510.8 236.7L512.4 237L514 237.3L515.6 237.6L517.2 237.9L518.9 238.1L520.5 238.4L522.1 238.6L523.7 238.9L525.4 239.1L527 239.3L528.6 239.4L530.2 239.6L531.9 239.7L533.5 239.8L535.1 239.9L536.7 240L538.3 240.1L540 240.1L541.6 240.1L543.2 240.1L544.8 240.1L546.5 240.1L548.1 240L549.7 240L551.3 239.9L552.9 239.8L554.6 239.7L556.2 239.6L557.8 239.5L559.4 239.3L561.1 239.2L562.7 239.1L564.3 238.9L565.9 238.8L567.6 238.6L569.2 238.5L570.8 238.4L572.4 238.2L574 238.1L575.7 238L577.3 237.9L578.9 237.7L580.5 237.6L582.2 237.5L583.8 237.4L585.4 237.4L587 237.3L588.7 237.2L590.3 237.2L591.9 237.1L593.5 237.1L595.1 237L596.8 237L598.4 237L600 237L601.6 237L603.3 237L604.9 237.1L606.5 237.1L608.1 237.1L609.7 237.2L611.4 237.2L613 237.2L614.6 237.3L616.2 237.4L617.9 237.4L619.5 237.5L621.1 237.5L622.7 237.6L624.4 237.7L626 237.7L627.6 237.8L629.2 237.9L630.8 237.9L632.5 238L634.1 238.1L635.7 238.1L637.3 238.2L639 238.2L640.6 238.2L642.2 238.3L643.8 238.3L645.4 238.4L647.1 238.4L648.7 238.4L650.3 238.4L651.9 238.4L653.6 238.5L655.2 238.5L656.8 238.5L658.4 238.5L660.1 238.5L661.7 238.4L663.3 238.4L664.9 238.4L666.5 238.4L668.2 238.4L669.8 238.4L671.4 238.3L673 238.3L674.7 238.3L676.3 238.2L677.9 238.2L679.5 238.2L681.2 238.2L682.8 238.1L684.4 238.1L686 238.1L687.6 238L689.3 238L690.9 238L692.5 238L694.1 237.9L695.8 237.9L697.4 237.9L699 237.9L700.6 237.9L702.2 237.8L703.9 237.8L705.5 237.8L707.1 237.8L708.7 237.8L710.4 237.8L712 237.8L713.6 237.8L715.2 237.8L716.9 237.8L718.5 237.8L720.1 237.8L721.7 237.8L723.3 237.8L725 237.8L726.6 237.8L728.2 237.8L729.8 237.9L731.5 237.9L733.1 237.9L734.7 237.9L736.3 237.9L737.9 237.9L739.6 237.9L741.2 238L742.8 238L744.4 238L746.1 238L747.7 238L749.3 238L750.9 238L752.6 238L754.2 238L755.8 238.1L757.4 238.1L759 238.1L760.7 238.1L762.3 238.1L763.9 238.1L765.5 238.1L767.2 238.1L768.8 238.1" fill="none" stroke="#e0803a" stroke-width="2" stroke-linejoin="round"/>
-<text x="770" y="210" fill="#e0803a" fill-opacity="1" font-size="13" text-anchor="end">Minimum: nothing before the hit, a longer tail after it</text>
-<path d="M302.6 15L302.6 280" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.6" stroke-dasharray="4 4"/>
-<text x="294.6" y="275" fill="currentColor" fill-opacity="0.8" font-size="12" text-anchor="end">Before the hit</text>
-<text x="310.6" y="275" fill="currentColor" fill-opacity="0.8" font-size="12" text-anchor="start">After the hit</text>
-</svg>
-<figcaption>A low hit with the band below 200 Hz cut by 12 dB. Linear can ring before and after the hit, Minimum only after it.</figcaption>
-</figure>
-<h3 id="how-the-bands-recombine">How the bands recombine</h3>
-<p>With no band edits, the ordinary crossover paths sum to unit magnitude, apart from rounding.
-That does not mean they preserve the waveform in both modes.
-Changing the gain or polarity of just one band also changes how its overlap with its neighbours adds up.</p>
+<h2 id="crossover-design">Crossover design</h2>
+<h3 id="how-the-bands-fit-back-together">How the bands fit back together</h3>
+<p>Set a crossover to 500 Hz. A steady 500 Hz tone comes through <strong>both</strong> bands, even if you solo them one at a time.
+In Minimum mode each band carries half the tone's amplitude at the split, about 6 dB below the original.
+The two halves rise and fall together, so you get the full level back when you listen to both.
+Invert both channels of just one band and the halves now work against each other. You'll hear a dip around 500 Hz.</p>
+<p>With all bands at their original levels and polarity, the filters together keep each frequency at its original level,
+apart from rounding. That doesn't mean the waveform stays the same.
+The first graph shows how far the combined signal shifts within each cycle once you account for the common delay.
+The second shows how much of each frequency you hear in the low band alone.</p>
 <figure>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 280" role="img" aria-label="The phase shift of the joined bands around a 500 Hz crossover" font-family="system-ui, sans-serif">
 <path d="M60 40L60 230" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.15"/>
@@ -1980,7 +2186,7 @@ Changing the gain or polarity of just one band also changes how its overlap with
 <path d="M90 194L120 194" fill="none" stroke="#3b8fd9" stroke-width="3" stroke-opacity="1"/>
 <text x="128" y="199" fill="currentColor" fill-opacity="1" font-size="13" text-anchor="start">Minimum, 48 dB/oct</text>
 </svg>
-<figcaption>Phase of the sum at a 500 Hz crossover, with the common delay removed.</figcaption>
+<figcaption>At a 500 Hz split, Minimum changes the timing of some frequencies more than others. Linear keeps their relative timing.</figcaption>
 </figure>
 <figure>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 280" role="img" aria-label="The low band of a 500 Hz crossover in decibels with each slope" font-family="system-ui, sans-serif">
@@ -2027,61 +2233,57 @@ Changing the gain or polarity of just one band also changes how its overlap with
 <path d="M545 114L575 114" fill="none" stroke="#35a86b" stroke-width="3" stroke-opacity="1"/>
 <text x="583" y="119" fill="currentColor" fill-opacity="1" font-size="13" text-anchor="start">Linear, one octave wide</text>
 </svg>
-<figcaption>Low-pass responses at 500 Hz. Linear targets a one-octave transition.</figcaption>
+<figcaption>Follow the lines to the right of 500 Hz. The steeper the line, the less treble you hear in the low band.</figcaption>
 </figure>
 <h3 id="linear-phase-crossovers">Linear-phase crossovers</h3>
-<p>For frequency <math><mi>f</mi></math> and crossover <math><msub><mi>f</mi><mi>c</mi></msub></math>, both positive and in Hz, let <math><mi>u</mi></math> be the distance in octaves from the crossover.
-The target low-pass amplitude <math><mi>A</mi></math> falls from one to zero across the octave centred on the crossover.
-Within that transition, from <math><mi>u</mi><mo>=</mo><mo lspace="0" rspace="0">−</mo><mn>0.5</mn></math> to <math><mi>u</mi><mo>=</mo><mn>0.5</mn></math>,</p>
+<p>The low band fades out across roughly one octave. At a 500 Hz crossover, the intended fade starts near 354 Hz,
+reaches half amplitude at 500 Hz and ends near 707 Hz. Real filters have a limited number of samples to work with,
+so the curve is an approximation, especially in the lowest bass.</p>
+<p>Here's how to find a point on that curve. Compare the tone's frequency <math><mi>f</mi></math> with the crossover frequency <math><msub><mi>f</mi><mi>c</mi></msub></math>,
+both in Hz. The base-two logarithm <math><msub><mrow><mspace/><mi>log</mi></mrow><mn>2</mn></msub></math> turns their ratio into a distance <math><mi>u</mi></math> in octaves.
+Doubling the frequency adds one octave. Halving it subtracts one.
+Between half an octave below the split and half an octave above it, the target fraction of amplitude <math><mi>A</mi></math> is</p>
 <p><span class="formula"><math display="block"><mi>u</mi><mo>=</mo><mrow><msub><mrow><mspace/><mi>log</mi></mrow><mn>2</mn></msub><mo>&ApplyFunction;</mo><mrow><mo stretchy="false">(</mo><mi>f</mi><mo lspace="0" rspace="0">/</mo><msub><mi>f</mi><mi>c</mi></msub><mo stretchy="false">)</mo></mrow></mrow><mo>,</mo><mspace width="2em"/><mi>A</mi><mo stretchy="false">(</mo><mi>u</mi><mo stretchy="false">)</mo><mo>=</mo><mfrac><mrow><mn>1</mn><mo>−</mo><mrow><mrow><mspace/><mi>sin</mi></mrow><mo>&ApplyFunction;</mo><mrow><mo stretchy="false">(</mo><mi>π</mi><mi>u</mi><mo stretchy="false">)</mo></mrow></mrow></mrow><mn>2</mn></mfrac></math></span></p>
-<p>The base-two logarithm <math><msub><mrow><mspace/><mi>log</mi></mrow><mn>2</mn></msub></math> counts doublings of frequency. One octave below the crossover gives −1.
-The sine function <math><mrow><mspace/><mi>sin</mi></mrow></math> takes an angle in radians, with <math><mi>π</mi></math> (about 3.1416) radians in a half cycle.
-At the crossover the ratio is 1, so the logarithm and sine are zero and the target is half amplitude.
-Below the transition, including DC, the target is one. Above it the target is zero.
-The finite, windowed filter only approximates this shape, particularly at low frequencies.
-For four bands, let <math><msub><mi>F</mi><mn>1</mn></msub><mo>,</mo><msub><mi>F</mi><mn>2</mn></msub><mo>,</mo><msub><mi>F</mi><mn>3</mn></msub></math> be the low-pass outputs in ascending crossover order,
-<math><msub><mi>x</mi><mi>d</mi></msub></math> the input delayed to match them, and <math><msub><mi>B</mi><mn>1</mn></msub></math> through <math><msub><mi>B</mi><mn>4</mn></msub></math> the band signals from low to high:</p>
+<p>The sine function <math><mrow><mspace/><mi>sin</mi></mrow></math> rounds off the ends of the fade.
+Its angle is in radians, with <math><mi>π</mi></math> (about 3.1416) in half a turn.
+At the split, <math><mi>u</mi><mo>=</mo><mn>0</mn></math> and the sine is zero, leaving half the amplitude.
+Below the fade (<math><mi>u</mi><mo>≤</mo><mo lspace="0" rspace="0">−</mo><mn>0.5</mn></math>), the low band keeps the whole signal, including a constant offset at 0 Hz.
+Above it (<math><mi>u</mi><mo>≥</mo><mn>0.5</mn></math>), the target is silence. Use the logarithm only for positive frequencies.</p>
+<p><strong>Building four bands.</strong> Each low-pass filter keeps the sound below its own crossover.
+Number the three filtered signals <math><msub><mi>F</mi><mn>1</mn></msub></math>, <math><msub><mi>F</mi><mn>2</mn></msub></math> and <math><msub><mi>F</mi><mn>3</mn></msub></math> from the lowest crossover to the highest.
+The second already contains the bass from the first. Subtract the first to leave just the low mids.
+The same idea gives all four bands <math><msub><mi>B</mi><mn>1</mn></msub></math> to <math><msub><mi>B</mi><mn>4</mn></msub></math>, using a copy of the input <math><msub><mi>x</mi><mi>d</mi></msub></math> delayed to match the filters:</p>
 <p><span class="formula"><math display="block"><msub><mi>B</mi><mn>1</mn></msub><mo>=</mo><msub><mi>F</mi><mn>1</mn></msub><mo>,</mo><mspace width="1em"/><msub><mi>B</mi><mn>2</mn></msub><mo>=</mo><msub><mi>F</mi><mn>2</mn></msub><mo>−</mo><msub><mi>F</mi><mn>1</mn></msub><mo>,</mo><mspace width="1em"/><msub><mi>B</mi><mn>3</mn></msub><mo>=</mo><msub><mi>F</mi><mn>3</mn></msub><mo>−</mo><msub><mi>F</mi><mn>2</mn></msub><mo>,</mo><mspace width="1em"/><msub><mi>B</mi><mn>4</mn></msub><mo>=</mo><msub><mi>x</mi><mi>d</mi></msub><mo>−</mo><msub><mi>F</mi><mn>3</mn></msub></math></span></p>
-<p>The intermediate terms cancel when added.
-With fewer bands, subtract the last active low-pass output from the delayed input for the top band.</p>
-<p>For a filter of <math><mi>N</mi></math> taps, partition size <math><mi>P</mi></math> in samples and sample rate <math><msub><mi>f</mi><mi>s</mi></msub></math> in Hz,
-the latency <math><mi>T</mi></math> in seconds is the filter's group delay plus one partition, divided by the sample rate:</p>
+<p>Add the bands back together and every filtered signal appears once with a plus sign and once with a minus sign.
+Only the delayed input remains.
+With fewer bands, the top band is the delayed input minus the last low-pass signal in use.</p>
+<p><strong>Where the delay comes from.</strong> A symmetric filter uses the same weights on either side of its middle sample.
+For <math><mi>N</mi></math> weights, also called taps, the middle sits <math><mo stretchy="false">(</mo><mi>N</mi><mo>−</mo><mn>1</mn><mo stretchy="false">)</mo><mo lspace="0" rspace="0">/</mo><mn>2</mn></math> samples from the start.
+Processing in blocks adds another <math><mi>P</mi></math> samples.
+Divide the total by the sample rate <math><msub><mi>f</mi><mi>s</mi></msub></math> in Hz for the delay <math><mi>T</mi></math> in seconds:</p>
 <p><span class="formula"><math display="block"><mi>T</mi><mo>=</mo><mfrac><mrow><mo stretchy="false">(</mo><mi>N</mi><mo>−</mo><mn>1</mn><mo stretchy="false">)</mo><mo lspace="0" rspace="0">/</mo><mn>2</mn><mo>+</mo><mi>P</mi></mrow><msub><mi>f</mi><mi>s</mi></msub></mfrac></math></span></p>
-<p>At 48 kHz, 8193 taps and a 256-sample partition give 4352 samples, or about 90.7 ms.
-The filter half-length increases in steps at higher sample rates.</p>
+<p>At 48 kHz, 8193 taps put the middle at 4096 samples. Add a 256-sample processing block and you get 4352 samples,
+or about 90.7 ms. The filter grows in steps at higher sample rates.</p>
 <h3 id="minimum-phase-crossovers">Minimum-phase crossovers</h3>
-<p>Each Linkwitz–Riley split cascades two identical Butterworth low-pass filters in one branch
-and two matching high-pass filters in the other.
-For frequency <math><mi>f</mi></math> and cutoff <math><msub><mi>f</mi><mi>c</mi></msub></math> between zero and half the sample rate <math><msub><mi>f</mi><mi>s</mi></msub></math> (all in Hz),
-<math><mi>s</mi></math> is the normalized digital frequency variable and <math><mi>j</mi></math> the imaginary unit:</p>
+<p>A <strong>Linkwitz–Riley</strong> crossover sends the same sound down two paths.
+One keeps the lows, the other the highs. Each path runs through its own Butterworth filter twice.
+The two paths shift phase by the same amount, so the parts they share add together rather than cancelling.</p>
+<p>To calculate how each path treats a tone, use its frequency <math><mi>f</mi></math>,
+the crossover <math><msub><mi>f</mi><mi>c</mi></msub></math> and the sample rate <math><msub><mi>f</mi><mi>s</mi></msub></math>, all in Hz.
+Both frequencies must be above zero and below half the sample rate.
+The tangent function <math><mrow><mspace/><mi>tan</mi></mrow></math> converts them to the scale the digital filter uses.
+The ratio equals one at the split. Multiplying it by the imaginary unit <math><mi>j</mi></math>, where <math><msup><mi>j</mi><mn>2</mn></msup><mo>=</mo><mo lspace="0" rspace="0">−</mo><mn>1</mn></math>, gives <math><mi>s</mi></math>:</p>
 <p><span class="formula"><math display="block"><mi>s</mi><mo>=</mo><mi>j</mi><mspace width="0.16666667em"/><mfrac><mrow><mrow><mspace/><mi>tan</mi></mrow><mo>&ApplyFunction;</mo><mrow><mo stretchy="false">(</mo><mi>π</mi><mi>f</mi><mo lspace="0" rspace="0">/</mo><msub><mi>f</mi><mi>s</mi></msub><mo stretchy="false">)</mo></mrow></mrow><mrow><mrow><mspace/><mi>tan</mi></mrow><mo>&ApplyFunction;</mo><mrow><mo stretchy="false">(</mo><mi>π</mi><msub><mi>f</mi><mi>c</mi></msub><mo lspace="0" rspace="0">/</mo><msub><mi>f</mi><mi>s</mi></msub><mo stretchy="false">)</mo></mrow></mrow></mfrac></math></span></p>
-<p>The tangent function <math><mrow><mspace/><mi>tan</mi></mrow></math> maps each frequency to the filter's design scale.
-The imaginary unit satisfies <math><msup><mi>j</mi><mn>2</mn></msup><mo>=</mo><mo lspace="0" rspace="0">−</mo><mn>1</mn></math>. Complex responses describe both amplitude and phase.
-At 24 dB/oct, the complex low-pass and high-pass responses <math><msub><mi>H</mi><mi>L</mi></msub></math> and <math><msub><mi>H</mi><mi>H</mi></msub></math> use the common denominator <math><mi>D</mi></math>:</p>
+<p>For <strong>24 dB/oct</strong>, the low-pass response <math><msub><mi>H</mi><mi>L</mi></msub></math> and high-pass response <math><msub><mi>H</mi><mi>H</mi></msub></math> share the same term <math><mi>D</mi></math>.
+Each response is a complex number. Its magnitude tells you how much of the tone gets through,
+and its angle tells you how far the wave shifts in its cycle.</p>
 <p><span class="formula"><math display="block"><mi>D</mi><mo>=</mo><msup><mi>s</mi><mn>2</mn></msup><mo>+</mo><msqrt><mn>2</mn></msqrt><mspace width="0.16666667em"/><mi>s</mi><mo>+</mo><mn>1</mn><mo>,</mo><mspace width="2em"/><msub><mi>H</mi><mi>L</mi></msub><mo>=</mo><mn>1</mn><mo lspace="0" rspace="0">/</mo><msup><mi>D</mi><mn>2</mn></msup><mo>,</mo><mspace width="2em"/><msub><mi>H</mi><mi>H</mi></msub><mo>=</mo><msup><mi>s</mi><mn>4</mn></msup><mo lspace="0" rspace="0">/</mo><msup><mi>D</mi><mn>2</mn></msup></math></span></p>
-<p>At 48 dB/oct each Butterworth filter is fourth order rather than second order.
-In either case the two branches have matching phase and each has half amplitude (−6.02 dB) at the cutoff.
-The sum has unit magnitude but rotates by 180° at the cutoff for 24 dB/oct,
-or 360° for 48 dB/oct, counting continuously from DC.
-Each further crossover splits the upper branch
-and applies its matching allpass response to the lower bands to keep them aligned.</p>
-<h2 id="glossary">Glossary</h2>
-<div class="table"><table><thead><tr><th>Term</th><th>Meaning</th></tr></thead><tbody>
-<tr><td>Band</td><td>A range of frequencies. Adjacent bands share part of their range near a crossover.</td></tr>
-<tr><td>Bin</td><td>One frequency slot in a spectrum. A fast Fourier transform (FFT) computes many such slots together.</td></tr>
-<tr><td>Complex conjugate</td><td>A spectrum value with the same magnitude and opposite phase. Multiplying by it compares phases by subtraction.</td></tr>
-<tr><td>dB</td><td>Decibels express a ratio. A gain of 0 dB leaves the level unchanged.</td></tr>
-<tr><td>dBFS</td><td>Decibels relative to digital full scale, not the sound pressure at your ears.</td></tr>
-<tr><td>dB/oct</td><td>Change in decibels per doubling of frequency. A filter's stated slope describes its roll-off away from the crossover.</td></tr>
-<tr><td>DC</td><td>The constant component of a signal, measured by its average over time.</td></tr>
-<tr><td>Headroom</td><td>The level increase available before reaching a specified limit.</td></tr>
-<tr><td>Hz</td><td>Hertz, cycles per second. One kHz is 1000 Hz.</td></tr>
-<tr><td>Latency</td><td>Processing delay, often reported to the host in samples. One millisecond (ms) is a thousandth of a second.</td></tr>
-<tr><td>Quadrature</td><td>A quarter-cycle phase difference between corresponding frequency components.</td></tr>
-<tr><td>RMS</td><td>Root mean square, a measure of typical signal amplitude rather than its highest peak.</td></tr>
-<tr><td>Unity</td><td>An amplitude multiplier of 1, equivalent to 0 dB gain.</td></tr>
-</tbody></table>
-</div>
+<p>At the split, both paths pass half the amplitude (−6.02 dB). Together they keep the level but shift phase by 180°.
+At <strong>48 dB/oct</strong> each Butterworth filter is fourth order instead of second order.
+The levels at the split are the same, but the phase shift reaches 360° there when counted continuously from 0 Hz.
+That's a full turn at this frequency, not a full turn at every frequency.</p>
+<p>Each further crossover splits the upper band again. The lower bands pass through a matching <strong>allpass</strong> filter.
+It changes their phase without changing their levels, so they still line up when the bands rejoin.</p>
 </main>
 </body>
 </html>
