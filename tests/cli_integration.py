@@ -694,6 +694,32 @@ class CliIntegration(unittest.TestCase):
         records = json.loads(result.stdout)
         assert [record["name"] for record in records] == sorted([first.name, second.name], key=str.casefold)
         assert {record["path"] for record in records} == {str(first), str(second)}
+        # Hidden folders are skipped with everything below them, and every spelling of the WAV extension is found.
+        self.copy_fixture(destination=".hidden/C hidden.wav")
+        self.copy_fixture(destination="nested/.trash/deeper/D hidden.wav")
+        third = self.copy_fixture(destination="nested/E long extension.wave")
+        result = self.invoke("--recurse", "--sort", "path", "--output", "json", ".")
+        paths = [record["path"] for record in json.loads(result.stdout)]
+        assert paths == [str(first), str(second), str(third)]
+        # A hidden folder that is named explicitly is read like any other.
+        assert [record["name"] for record in self.analyze(".hidden")] == ["C hidden.wav"]
+
+    def test_symbolic_links_have_the_size_of_their_target(self) -> None:
+        """A link to an audio file is analyzed and cached like the file, and one without a target is skipped."""
+        target = self.copy_fixture(destination="target/tone.wav")
+        link = self.audio / "link.wav"
+        try:
+            link.symlink_to(target)
+            (self.audio / "dangling.wav").symlink_to(self.audio / "missing.wav")
+        except OSError as error:
+            self.skipTest(f"This host cannot create symbolic links: {error}")
+        records = self.analyze()
+        assert [(record["path"], record["status"]) for record in records] == [(str(link), "analyzed")]
+        assert self.database_row(link)["file_size"] == target.stat().st_size
+        assert self.analyze()[0]["status"] == "cached"
+        # A changed target makes the cached result stale.
+        target.write_bytes((FIXTURES / "sine_mono_24000_16.wav").read_bytes())
+        assert self.analyze()[0]["status"] == "analyzed"
 
     def test_restart_cache_reuse_identity_invalidation_and_refresh(self) -> None:
         """Separate processes reuse cached measurements and replace them only when required."""

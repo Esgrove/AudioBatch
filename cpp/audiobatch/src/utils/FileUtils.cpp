@@ -823,6 +823,25 @@ bool isHiddenFile(const juce::File& file)
     return file.isHidden() || file.getFileName().startsWithChar('.');
 }
 
+/// Returns true when the file or a folder between it and the root has a name starting with a dot.
+/// The directory iterator of JUCE leaves such folders out only on macOS, where the system hides them.
+/// The name of the root itself does not count, because the user chose it.
+bool isHiddenBelow(const juce::File& root, const juce::File& file)
+{
+    const auto separator = juce::File::getSeparatorString();
+    // Only the path of a drive root ends with a separator, so one is added in front of the rest.
+    const auto relativePath = separator + file.getFullPathName().substring(root.getFullPathName().length());
+    return relativePath.contains(separator + ".");
+}
+
+/// Returns true for an existing file, or a symbolic link to one.
+/// On Windows, juce::File::existsAsFile is also true for a link whose target is missing.
+bool isRegularFile(const juce::File& file)
+{
+    std::error_code error;
+    return std::filesystem::is_regular_file(nativePath(file), error);
+}
+
 /// Returns true for an MP3 file.
 bool isMp3File(const juce::File& file)
 {

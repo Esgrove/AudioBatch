@@ -110,8 +110,10 @@ int revealFilesInFileManager(const juce::Array<juce::File>& files);
 [[nodiscard]] bool deleteFile(const juce::File& file);
 [[nodiscard]] bool disposeOfCopy(juce::File file, const FileDisposer& disposeFile);
 bool isAiffFile(const juce::File& file);
+bool isHiddenBelow(const juce::File& root, const juce::File& file);
 bool isHiddenFile(const juce::File& file);
 bool isMp3File(const juce::File& file);
+bool isRegularFile(const juce::File& file);
 bool isWavFile(const juce::File& file);
 bool trashFile(const juce::File& file);
 

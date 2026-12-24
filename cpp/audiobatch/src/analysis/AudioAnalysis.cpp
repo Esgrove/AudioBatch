@@ -251,7 +251,7 @@ juce::String sourceFormatName(const juce::AudioFormatReader& reader, const juce:
 /// Returns true when the path is a supported audio file for analysis.
 bool isSupportedAudioFile(const juce::File& file)
 {
-    if (!file.existsAsFile()) {
+    if (!utils::isRegularFile(file)) {
         return false;
     }
 
@@ -306,7 +306,9 @@ juce::Array<juce::File> collectInputFiles(
                     break;
                 }
 
-                addFile(entry.getFile());
+                if (const auto& file = entry.getFile(); !utils::isHiddenBelow(inputPath, file)) {
+                    addFile(file);
+                }
             }
         } else {
             addFile(inputPath);
