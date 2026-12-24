@@ -529,6 +529,8 @@ flowchart LR
   and only while the chain is on and has at least one enabled plugin.
 - **Latency pre-roll.** With compensation on, `PluginPreviewSource` runs the chain silently for the chain latency
   after every start and seek, so the audio lines up with the waveform position.
+  With compensation off, that part of the output is played,
+  and the position waits for the chain latency, so it shows the audible position in both cases.
 - **Tail drain.** Rendering continues past the end of the file for the latency and the tails,
   with the position held at the end, and stopping or seeking discards the old tail.
 - **Fades.** A start fades in over 64 samples, and a stop fades out over 64 samples.

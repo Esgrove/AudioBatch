@@ -458,6 +458,8 @@ Instruments are listed by scans but cannot be added to the chain.
   The output of a mono file is folded back to mono, so it sounds like the processed file.
   With Options > Compensate Preview Plugin Latency, each start and seek first fills the chain's latency in silence,
   so what is heard lines up with the waveform.
+  Without compensation, the delay of the plugins is heard after each start and seek.
+  The playhead waits for that delay as well, so it always shows the position that is heard.
   At the end of a file the plugins' tails keep playing, up to 20 seconds each, while the playhead waits at the end.
   A plugin that cannot be prepared or fails to process turns the preview off with its name and error,
   and output that is not finite stops playback.

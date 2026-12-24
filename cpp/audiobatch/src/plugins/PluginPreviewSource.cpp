@@ -190,6 +190,7 @@ double PluginPreviewSource::getCurrentPosition() const noexcept
 }
 
 /// Copies main-bus output, applies transition ramps, and advances the audible clock.
+/// Without compensation the output starts with the latency of the chain, during which no file audio is heard yet.
 void PluginPreviewSource::copyOutput(
     const juce::AudioSourceChannelInfo& info,
     const int offset,
@@ -217,7 +218,8 @@ void PluginPreviewSource::copyOutput(
         transitionSamples += rampSamples;
     }
     emittedSamples += samples;
-    position = juce::jmin(duration, static_cast<double>(startSample + emittedSamples) / processingRate);
+    const auto audibleSamples = juce::jmax<juce::int64>(0, emittedSamples - (compensation ? 0 : latencySamples));
+    position = juce::jmin(duration, static_cast<double>(startSample + audibleSamples) / processingRate);
     if (stopRequested) {
         info.buffer->applyGainRamp(
             info.startSample + offset,

@@ -195,7 +195,9 @@ Plugins may report different latency or sound different when batch processing in
 Latency compensation aligns processed audio with the waveform's file position.
 High-latency chains need a preparation pause after starting, seeking, or switching the chain.
 The pause primes the effects without permanently delaying dry playback.
-Turn **Compensate Preview Plugin Latency** off to hear the plugins' natural uncompensated delay instead.
+Turn **Compensate Preview Plugin Latency** off to skip the pause.
+Without compensation, the delay of the plugins is heard after each start and seek.
+The playhead waits for that delay as well, so it always shows the position that is heard.
 Changing a latency-affecting plugin setting updates the readouts and may re-prime playback.
 
 At the end of a file, preview drains the delayed final audio and the reported effect tails,

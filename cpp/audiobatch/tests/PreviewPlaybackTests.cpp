@@ -290,10 +290,12 @@ void PreviewPlaybackTests::runTest()
     testEditorPositions();
 }
 
-/// Holds the audible clock during non-block-aligned priming, unlike uncompensated input time.
+/// Holds the audible clock while the chain delays the file, at latencies that are no multiple of the block size.
+/// The delay is silent priming with compensation, and part of the output without it.
+/// The Rust `swaps_and_compensation_changes_rebuffer_from_the_audible_cursor` test expects the same waiting playhead.
 void PreviewPlaybackTests::testCursor()
 {
-    beginTest("Only compensated playback freezes its logical cursor during pre-roll");
+    beginTest("The cursor waits for the latency of the chain with and without compensation");
     for (const bool compensate : {false, true}) {
         juce::AudioBuffer<float> audio(2, 512);
         audio.clear();
@@ -309,11 +311,19 @@ void PreviewPlaybackTests::testCursor()
         juce::AudioBuffer<float> output(2, PREVIEW_TEST_BLOCK_SIZE);
         source.getNextAudioBlock({&output, 0, PREVIEW_TEST_BLOCK_SIZE});
         source.getNextAudioBlock({&output, 0, PREVIEW_TEST_BLOCK_SIZE});
-        expectWithinAbsoluteError(source.getCurrentPosition(), compensate ? 0.0 : 128.0 / PREVIEW_TEST_RATE, 0.000001);
+        expectWithinAbsoluteError(source.getCurrentPosition(), 0.0, 0.000001);
         source.getNextAudioBlock({&output, 0, PREVIEW_TEST_BLOCK_SIZE});
-        expectWithinAbsoluteError(
-            source.getCurrentPosition(), (compensate ? 61.0 : 192.0) / PREVIEW_TEST_RATE, 0.000001
-        );
+        expectWithinAbsoluteError(source.getCurrentPosition(), 61.0 / PREVIEW_TEST_RATE, 0.000001);
+
+        // A seek starts the wait again from its target.
+        input.setNextReadPosition(100);
+        source.setPosition(100.0 / PREVIEW_TEST_RATE);
+        source.start();
+        source.getNextAudioBlock({&output, 0, PREVIEW_TEST_BLOCK_SIZE});
+        source.getNextAudioBlock({&output, 0, PREVIEW_TEST_BLOCK_SIZE});
+        expectWithinAbsoluteError(source.getCurrentPosition(), 100.0 / PREVIEW_TEST_RATE, 0.000001);
+        source.getNextAudioBlock({&output, 0, PREVIEW_TEST_BLOCK_SIZE});
+        expectWithinAbsoluteError(source.getCurrentPosition(), 161.0 / PREVIEW_TEST_RATE, 0.000001);
         source.stop();
         expect(!source.isPlaying());
     }
