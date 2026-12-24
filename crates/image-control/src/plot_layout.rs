@@ -9,8 +9,9 @@ use super::layout::PLOT_INSETS;
 const MAXIMIZED_INSET: f32 = 2.0;
 /// Width of the position profile on the mel axis.
 const MEL_PROFILE_WIDTH: f32 = 56.0;
-/// Lowest frequency that the particles reach.
-const LOWEST_ANALYZED_FREQUENCY: f64 = 20.0;
+/// Highest frequency that the position profile covers on the logarithmic axis.
+/// The profile starts at the left end of the axis, and overlaps the lowest analyzed content a little.
+const PROFILE_MAX_FREQUENCY: f64 = 24.0;
 
 /// View choices that decide where the plot sits, shared by the particles, the guides, and the pointer.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -46,12 +47,12 @@ impl PlotLayout {
     }
 
     /// Returns the place of the position profile over the left end of the plot, or nothing without room for it.
-    /// On the logarithmic axis it covers the frequencies below the analyzed ones, which hold no particles.
+    /// On the logarithmic axis it covers the lowest frequencies, up to `PROFILE_MAX_FREQUENCY`.
     /// The mel axis has hardly any room there, so the profile covers a fixed width.
     pub(super) fn profile(self, section: Rectangle, scale: FrequencyScale) -> Option<Rectangle> {
         let plot = self.plot(section);
         let width = match scale {
-            FrequencyScale::Logarithmic => scale.normalized(LOWEST_ANALYZED_FREQUENCY) as f32 * plot.width,
+            FrequencyScale::Logarithmic => scale.normalized(PROFILE_MAX_FREQUENCY) as f32 * plot.width,
             FrequencyScale::Mel => MEL_PROFILE_WIDTH.min(plot.width),
         };
         (width > 0.0 && plot.height > 0.0).then_some(Rectangle { width, ..plot })
@@ -64,15 +65,15 @@ mod tests {
 
     use super::*;
 
-    /// The profile covers the left end of the plot at its full height: the octave below 20 Hz, or 56 units on mel.
+    /// The profile covers the left end of the plot at its full height: 16 to 24 Hz, or 56 units on mel.
     #[test]
     fn the_profile_lies_over_the_left_end_of_the_plot() {
         let section = Rectangle::new(Point::new(8.0, 40.0), Size::new(932.0, 340.0));
         for maximized in [false, true] {
             let layout = PlotLayout { maximized };
             let plot = layout.plot(section);
-            let octave = plot.width / 2000.0_f32.log2();
-            for (scale, width) in [(FrequencyScale::Logarithmic, octave), (FrequencyScale::Mel, 56.0)] {
+            let lowest = plot.width * 1.5_f32.ln() / 1250.0_f32.ln();
+            for (scale, width) in [(FrequencyScale::Logarithmic, lowest), (FrequencyScale::Mel, 56.0)] {
                 let profile = layout.profile(section, scale).expect("room for the profile");
                 assert_eq!((profile.x, profile.y, profile.height), (plot.x, plot.y, plot.height));
                 assert!((profile.width - width).abs() < 1.0e-3, "{scale:?}");

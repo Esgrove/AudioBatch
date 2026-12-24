@@ -236,13 +236,13 @@ fn maximized_plot_uses_shader_padding_and_keeps_axes_inside() {
     assert_eq!(grid_frequencies(FrequencyScale::Mel), MEL_GRID_FREQUENCIES);
 }
 
-/// The axis starts an octave below the lowest crossover, which a pointer at the left edge still gives.
+/// The axis starts at 16 Hz, below the lowest crossover, which a pointer at the left edge still gives.
 #[test]
 fn the_axis_leaves_room_below_the_lowest_crossover() {
     let bounds = Rectangle::new(Point::new(28.0, 10.0), Size::new(900.0, 300.0));
     for (scale, room) in [
-        (FrequencyScale::Logarithmic, 900.0 / 2000.0_f32.log2()),
-        (FrequencyScale::Mel, 3.732),
+        (FrequencyScale::Logarithmic, 900.0 * 1.25_f32.ln() / 1250.0_f32.ln()),
+        (FrequencyScale::Mel, 1.490),
     ] {
         let lowest = frequency_x(MIN_FREQUENCY, bounds, scale) - bounds.x;
         assert!((lowest - room).abs() < 0.01, "{lowest}");

@@ -28,7 +28,7 @@ use input::Interaction;
 #[path = "plot_widget_tests.rs"]
 mod widget_tests;
 
-/// Bounds shared by the grid, hit testing, and DSP crossover controls. The axis itself starts an octave lower.
+/// Bounds shared by the grid, hit testing, and DSP crossover controls. The axis itself starts lower.
 const MIN_FREQUENCY: f64 = 20.0;
 const MAX_FREQUENCY: f64 = 20_000.0;
 const GRAB_DISTANCE: f32 = 6.0;

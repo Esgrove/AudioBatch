@@ -52,12 +52,12 @@ fn settings_and_observations_reject_invalid_inputs_before_projection() {
 #[test]
 fn logarithmic_and_htk_mel_projection_match_independent_equations() {
     for scale in [FrequencyScale::Logarithmic, FrequencyScale::Mel] {
-        for frequency in [10.0_f64, 20.0, 80.0, 1000.0, 4000.0, 20_000.0] {
+        for frequency in [16.0_f64, 20.0, 80.0, 1000.0, 4000.0, 20_000.0] {
             let expected = match scale {
-                FrequencyScale::Logarithmic => (frequency.log10() - 1.0) / 2000.0_f64.log10(),
+                FrequencyScale::Logarithmic => (frequency / 16.0).log10() / 1250.0_f64.log10(),
                 FrequencyScale::Mel => {
                     let mel = |value: f64| 2595.0 * (1.0 + value / 700.0).log10();
-                    (mel(frequency) - mel(10.0)) / (mel(20_000.0) - mel(10.0))
+                    (mel(frequency) - mel(16.0)) / (mel(20_000.0) - mel(16.0))
                 }
             };
             assert!((frequency_to_share(frequency, scale) - expected).abs() < 1.0e-14);
@@ -85,10 +85,27 @@ fn logarithmic_and_htk_mel_projection_match_independent_equations() {
     }
 }
 
+/// Both axes run from 16 Hz to 20 kHz without a step back, and every place gives its frequency again.
+#[test]
+fn both_axes_rise_and_invert_over_their_whole_range() {
+    for scale in [FrequencyScale::Logarithmic, FrequencyScale::Mel] {
+        assert!((share_to_frequency(0.0, scale) - 16.0).abs() < 1.0e-9);
+        assert!((share_to_frequency(1.0, scale) - 20_000.0).abs() < 1.0e-6);
+        let mut previous = 0.0;
+        for step in 0..=1000 {
+            let share = f64::from(step) / 1000.0;
+            let frequency = share_to_frequency(share, scale);
+            assert!(frequency > previous, "{scale:?} at {share}");
+            assert!((frequency_to_share(frequency, scale) - share).abs() < 1.0e-12);
+            previous = frequency;
+        }
+    }
+}
+
 /// The colors span the analyzed frequencies from 20 Hz to 20 kHz, whatever the axis shows below them.
 #[test]
 fn frequency_colors_start_at_the_lowest_analyzed_frequency() {
-    for (frequency, share) in [(10.0, 0.0), (20.0, 0.0), (200.0, 1.0 / 3.0), (20_000.0, 1.0)] {
+    for (frequency, share) in [(16.0, 0.0), (20.0, 0.0), (200.0, 1.0 / 3.0), (20_000.0, 1.0)] {
         assert!(
             (frequency_color_share(frequency) - share).abs() < 1.0e-14,
             "{frequency}"

@@ -346,8 +346,9 @@ while one is open.
 
 [`plot_layout.rs`](src/plot_layout.rs) places the spectrogram, its guides, the pointer mapping,
 and the position profile over the left end of the plot.
-The frequency axis starts at 10 Hz, an octave below the lowest analyzed frequency.
-On the logarithmic axis the profile covers that octave, and on the mel axis, which has hardly any room there, 56 units.
+The frequency axis runs from 16 Hz, a little below the lowest analyzed 20 Hz, to 20 kHz.
+On the logarithmic axis the profile covers 16 to 24 Hz, so it overlaps the lowest content a little,
+and on the mel axis, which has hardly any room there, 56 units.
 Maximizing the plot uses a two-unit panel inset with inside-axis labels,
 without changing control visibility or window dimensions.
 [`plot_overlay.rs`](src/plot_overlay.rs) draws antialiased vector guides and the under-curve fills.

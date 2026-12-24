@@ -7,8 +7,9 @@ pub const MAXIMUM_PARTICLES: usize = 65_536;
 /// Maximum copied observations per tier and deadline, including externally supplied frames.
 pub const MAXIMUM_FRAME_POINTS: usize = 65_536;
 /// Lowest frequency of the horizontal axis, in Hz.
-/// It lies below the lowest analyzed frequency, which leaves room for the position profile at the left of the plot.
-pub const AXIS_MIN_FREQUENCY: f64 = 10.0;
+/// It lies a little below the lowest analyzed frequency,
+/// which leaves room for the position profile at the left of the plot.
+pub const AXIS_MIN_FREQUENCY: f64 = 16.0;
 /// Lowest analyzed frequency, in Hz, where the frequency colors start.
 const MIN_FREQUENCY: f64 = 20.0;
 /// Highest analyzed frequency, in Hz, where the axis and the frequency colors end.
@@ -417,7 +418,7 @@ impl ParticleBuilder {
 }
 
 impl FrequencyScale {
-    /// Projects a finite positive frequency onto the 10 Hz through 20 kHz axis without clamping.
+    /// Projects a finite positive frequency onto the 16 Hz through 20 kHz axis without clamping.
     /// This pure helper is shared by worker particles, editor overlays, and input geometry.
     #[must_use]
     pub fn normalized(self, frequency: f64) -> f64 {
