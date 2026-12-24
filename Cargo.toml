@@ -143,8 +143,8 @@ clack-plugin = { git = "https://github.com/Esgrove/clack", rev = "56835d8476511e
 # The Esgrove/Symphonia fork is the upstream main branch, whose decoder fixes are not released yet,
 # with overflow checks for malformed WAV formats and CAF fields.
 # Keep the revision equal to the one in fuzz/Cargo.toml.
-symphonia = { git = "https://github.com/Esgrove/Symphonia", rev = "8d1ba893fbf60b6457755da60038e7204b8e8c5c" }
-symphonia-common = { git = "https://github.com/Esgrove/Symphonia", rev = "8d1ba893fbf60b6457755da60038e7204b8e8c5c" }
+symphonia = { git = "https://github.com/Esgrove/Symphonia", rev = "63e88fc06017366ba5bb54c066b4964fe0056c6c" }
+symphonia-common = { git = "https://github.com/Esgrove/Symphonia", rev = "63e88fc06017366ba5bb54c066b4964fe0056c6c" }
 
 [profile.dev]
 incremental = true

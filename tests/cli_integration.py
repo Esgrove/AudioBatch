@@ -1073,6 +1073,14 @@ class CliIntegration(unittest.TestCase):
             "The audio ended at sample 33860 of the 44100 the file states",
         )
 
+    def test_flac_with_data_after_the_audio_keeps_its_last_frame(self) -> None:
+        """Tags of other formats behind the audio do not belong to the last frame."""
+        tone = (FIXTURES / "sine_stereo_44100_16.flac").read_bytes()
+        id3v1 = b"TAG" + b"Title".ljust(125, b"\0")
+        ape = b"APETAGEX" + struct.pack("<IIII", 2000, 32, 0, 0) + bytes(8)
+        for name, trailing in [("id3v1.flac", id3v1), ("ape.flac", ape + id3v1), ("other.flac", b"\xff" * 5000)]:
+            self.check_damaged_source(name, tone + trailing, 44100, None)
+
     def test_mp3_length_counts_the_frames_that_are_present(self) -> None:
         """MPEG-2 frames hold half as many samples, and a cut file ends at its last complete frame."""
         for name, frames in [
