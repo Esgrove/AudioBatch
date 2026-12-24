@@ -16,6 +16,7 @@ use plugin_shared_ui::interface::interface_section;
 use plugin_shared_ui::meters::{CorrelationMeter, CorrelationPublication, CorrelationSource};
 use plugin_shared_ui::sound_editor::ControlMessage;
 use plugin_shared_ui::theme::ColorRole;
+use plugin_shared_ui::user_guide::user_guide_row;
 
 use super::choices::{crossover_choices, display_choices, display_toggles, editor_choices};
 use super::{EditorState, Message, layout, theme};
@@ -187,6 +188,8 @@ pub(super) fn settings(state: &EditorState) -> Element<'static, Message> {
             "Open the keyboard and pointer shortcuts submenu. F1.",
             tooltip::Position::Top,
         ))
+        .push(footer_gap())
+        .push(user_guide_row(Message::UserGuide, state.guide_error.as_deref()))
         .push(footer_gap())
         .push(build_info_row(
             crate::PLUGIN_NAME,

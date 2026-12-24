@@ -305,6 +305,11 @@ A missing, malformed, or oversized file selects the dark theme.
 When the file cannot be written, the chosen theme stays for the process.
 [`theme_file.rs`](src/theme_file.rs) owns the text format, without a GUI dependency.
 
+[`user_guide.rs`](../plugin-ui/src/user_guide.rs) opens the user guide.
+Each plugin embeds the page of `docs/user-guide/html/` that its C++ version embeds too.
+A click writes it to the temporary directory and opens it in the default browser,
+and Settings shows the path when that fails.
+
 ## Host adapters
 
 The VST3 adapter implements its interfaces on one COM object, and the CLAP adapter uses Clack.
@@ -382,7 +387,7 @@ The editor answers with a [`ContextMenu`](../plugin-ui/src/menu/mod.rs) of its r
 which the [overlay](../plugin-ui/src/menu/overlay.rs) draws above the whole editor.
 [`sections.rs`](../plugin-ui/src/menu/sections.rs) holds the rows that several elements share.
 A slider offers its reset and "Edit value", a button its reset, the peak meters their held peak and range,
-and every menu ends with the theme, the editor scale, and the way to Settings.
+and every menu ends with the theme, the editor scale, and the ways to Settings and the user guide.
 Items of the host follow the parameter's own rows.
 
 ### Keys

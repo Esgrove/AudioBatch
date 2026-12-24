@@ -8,6 +8,7 @@ use plugin_shared_ui::controls::{
 };
 use plugin_shared_ui::interface::interface_section;
 use plugin_shared_ui::theme;
+use plugin_shared_ui::user_guide::user_guide_row;
 
 use super::choices::{crossover_choices, editor_choices, pan_law_choice};
 use super::scope::options::{ScopeChoices, ScopeToggles, persistence_message};
@@ -22,6 +23,8 @@ const PADDING: f32 = 12.0;
 const TOP_PADDING: f32 = 4.0;
 /// Gap between two sections.
 const SECTION_GAP: f32 = 12.0;
+/// Gap between the button and the line of the footer.
+const FOOTER_GAP: f32 = 8.0;
 
 /// Builds the callout with its sections.
 pub fn settings(state: &EditorState) -> Element<'static, Message> {
@@ -34,6 +37,8 @@ pub fn settings(state: &EditorState) -> Element<'static, Message> {
         .push(Space::new().height(SECTION_GAP))
         .push(interface_section(editor_choices(state)))
         .push(Space::new().height(SECTION_GAP))
+        .push(user_guide_row(Message::UserGuide, state.guide_error.as_deref()))
+        .push(Space::new().height(FOOTER_GAP))
         .push(build_info_row(
             crate::PLUGIN_NAME,
             crate::PLUGIN_VERSION,

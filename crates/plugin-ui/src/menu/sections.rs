@@ -5,6 +5,7 @@ use plugin_shared_framework::ParameterSpec;
 use super::MenuItem;
 use crate::interface::InterfaceChoices;
 use crate::sound_editor::ControlMessage;
+use crate::user_guide::USER_GUIDE_LABEL;
 
 /// Label of the row that restores a parameter's default.
 const RESET_LABEL: &str = "Reset to default";
@@ -36,13 +37,18 @@ pub fn meter_items<Message>(reset: Message, choices: InterfaceChoices<Message>) 
     ]
 }
 
-/// Returns the rows that end every menu: the theme, the editor scale, and the way to Settings.
+/// Returns the rows that end every menu: the theme, the editor scale, and the ways to Settings and the user guide.
 #[must_use]
-pub fn general_items<Message>(choices: InterfaceChoices<Message>, settings: Message) -> Vec<MenuItem<Message>> {
+pub fn general_items<Message>(
+    choices: InterfaceChoices<Message>,
+    settings: Message,
+    user_guide: Message,
+) -> Vec<MenuItem<Message>> {
     vec![
         MenuItem::Separator,
         MenuItem::choice(choices.theme),
         MenuItem::choice(choices.scale),
         MenuItem::action("Settings...", settings),
+        MenuItem::action(USER_GUIDE_LABEL, user_guide),
     ]
 }

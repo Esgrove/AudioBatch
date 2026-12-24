@@ -5,7 +5,7 @@ use iced::widget::Space;
 use plugin_shared_framework::{EditorScale, MeterRange};
 use plugin_shared_ui::controls::{Chrome, Symbol, control_input};
 use plugin_shared_ui::meters::{CorrelationSource, PeakMeterWidget, PeakSignal};
-use plugin_shared_ui::test_support::EventRenderer;
+use plugin_shared_ui::test_support::{EventRenderer, missing_from_guide};
 use plugin_shared_ui::theme_preference::EditorTheme;
 
 // The radio row test needs debug assertions, so release test builds leave `radio_row` unused.
@@ -777,4 +777,32 @@ fn the_position_profile_is_a_saved_editor_choice() {
     assert!(state.parameters.restore(crate::params::Snapshot::default()));
     let _ = state.update(Message::Refresh);
     assert!(!state.position_profile_shown);
+}
+/// The user guide names every parameter and every setting, so a new one needs its description.
+#[test]
+fn the_user_guide_names_every_control() {
+    let (state, _) = editor();
+    let choices = display_choices(state.shared.display_preferences());
+    let toggles = display_toggles(&state);
+    let settings = [
+        choices.colour.caption,
+        choices.frequency_scale.caption,
+        choices.rendering.caption,
+        choices.history_span.caption,
+        choices.history_traces.caption,
+        choices.profile_range.caption,
+        toggles.band_correlation.label,
+        toggles.smooth_correlation.label,
+        toggles.history.label,
+        toggles.full_band_panel.label,
+        toggles.full_band_history.label,
+        toggles.maximize_spectrogram.label,
+        toggles.position_profile.label,
+        toggles.hide_spectrogram.label,
+        toggles.stop_analysis.label,
+        toggles.frame_rate.label,
+    ];
+    let parameters = crate::params::SOUND_SCHEMA.parameters.iter().map(|spec| spec.title);
+    let missing = missing_from_guide(&crate::USER_GUIDE, parameters.chain(settings));
+    assert!(missing.is_empty(), "{missing:?}");
 }

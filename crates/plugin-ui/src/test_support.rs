@@ -11,6 +11,7 @@ use iced::{Color, Element, Event, Font, Pixels, Point, Rectangle, Size, Theme, m
 use iced_baseview as iced;
 
 use crate::theme;
+use crate::user_guide::UserGuide;
 
 /// Runs real native widget layout and event dispatch without a GPU, native window, or pixel assertions.
 pub struct EventRenderer;
@@ -177,4 +178,20 @@ impl<Message: 'static> Driver<Message> {
             .operate(&EventRenderer, &mut operation::black_box(&mut operation));
         matches!(operation.finish(), operation::Outcome::Some(true))
     }
+}
+
+/// Returns the names that a user guide does not mention, in any case.
+/// Numbers only tell which one of several controls it is, so "Band 2 Width" looks for "Width".
+#[must_use]
+pub fn missing_from_guide<'a>(guide: &UserGuide, names: impl IntoIterator<Item = &'a str>) -> Vec<&'a str> {
+    let page = guide.page.replace("&amp;", "&").to_lowercase();
+    names
+        .into_iter()
+        .filter_map(|name| {
+            name.rsplit(|character: char| character.is_ascii_digit() || character == ':')
+                .map(str::trim)
+                .find(|part| !part.is_empty())
+        })
+        .filter(|name| !page.contains(&name.to_lowercase()))
+        .collect()
 }

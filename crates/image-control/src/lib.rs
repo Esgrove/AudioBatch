@@ -29,6 +29,8 @@ mod state;
 mod stereo_history;
 
 use plugin_shared_framework::vst3_adapter::factory::Factory;
+#[cfg(feature = "editor")]
+use plugin_shared_ui::user_guide::UserGuide;
 use vst3::Steinberg::{IPluginFactory, TUID};
 use vst3::{ComPtr, uid};
 
@@ -52,6 +54,13 @@ pub const BUNDLE_ID: &str = "com.esgrove.imagecontrol-rs-own";
 pub const PLUGIN_VENDOR: &str = "Esgrove";
 /// Plugin version from the authoritative package metadata.
 pub const PLUGIN_VERSION: &str = env!("CARGO_PKG_VERSION");
+/// User guide that the editor opens, shared with the C++ plugin and built by `cargo xtask guides`.
+#[cfg(feature = "editor")]
+pub const USER_GUIDE: UserGuide = UserGuide {
+    name: PLUGIN_NAME,
+    version: PLUGIN_VERSION,
+    page: include_str!("../../../docs/user-guide/html/ImageControl-User-Guide.html"),
+};
 
 /// Creates an owned in-process factory without loading a native module.
 #[must_use]

@@ -56,7 +56,11 @@ impl EditorState {
             return;
         }
         let mut items = self.menu_items(target, opening);
-        items.extend(general_items(editor_choices(self), Message::Settings));
+        items.extend(general_items(
+            editor_choices(self),
+            Message::Settings,
+            Message::UserGuide,
+        ));
         self.menu = ContextMenu::new(items, opening.anchor);
     }
 

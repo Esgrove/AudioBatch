@@ -53,7 +53,11 @@ impl EditorState {
         }
         self.show_menu(opening.anchor, |state| {
             let mut items = state.menu_items(target);
-            items.extend(general_items(editor_choices(state), Message::Settings));
+            items.extend(general_items(
+                editor_choices(state),
+                Message::Settings,
+                Message::UserGuide,
+            ));
             items
         });
     }

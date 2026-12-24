@@ -32,6 +32,7 @@ mod test_schema;
 pub mod test_support;
 pub mod theme;
 pub mod theme_preference;
+pub mod user_guide;
 
 pub use bridge::{Editor, EditorError, EditorProgram, ProgramContext};
 pub use keys::{SharedShortcutState, ShortcutState};

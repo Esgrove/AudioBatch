@@ -124,6 +124,8 @@ pub struct EditorState {
     analysis_stopped: bool,
     /// Whether the shortcut help is shown.
     shortcuts_shown: bool,
+    /// Why the user guide could not be opened the last time.
+    guide_error: Option<String>,
     /// Open context menu.
     menu: Option<ContextMenu<Message>>,
     /// Band under the pointer in the plot.
@@ -206,6 +208,7 @@ pub enum Message {
     HistoryTraces(image_control_dsp::HistoryTraces),
     ProfileRange(f32),
     Settings,
+    UserGuide,
     Tap(AnalysisTap),
     Persistence(f32),
     Contrast(f32),
@@ -290,6 +293,7 @@ impl EditorState {
             position_profile_shown: preferences.position_profile_shown,
             analysis_stopped: preferences.analysis_stopped,
             shortcuts_shown: false,
+            guide_error: None,
             menu: None,
             plot_band: None,
             plot_gain: None,
@@ -340,6 +344,7 @@ impl EditorState {
             | Message::FullBandHistory
             | Message::History
             | Message::Settings
+            | Message::UserGuide
             | Message::Tap(_) => self.update_layout(&message),
             Message::Plot(event) => self.update_plot(event),
             Message::Shortcut(command) => {

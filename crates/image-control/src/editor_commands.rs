@@ -115,6 +115,14 @@ impl EditorState {
                 }
                 self.sound.settings_shown = !self.sound.settings_shown;
             }
+            Message::UserGuide => {
+                self.guide_error = crate::USER_GUIDE.open().err();
+                if self.guide_error.is_some() {
+                    // Settings shows the message below its User guide button.
+                    self.shortcuts_shown = false;
+                    self.sound.settings_shown = true;
+                }
+            }
             Message::Tap(tap) if self.shared.analysis_tap() != tap => {
                 self.shared.set_analysis_tap(tap);
                 self.binding.mark_dirty();

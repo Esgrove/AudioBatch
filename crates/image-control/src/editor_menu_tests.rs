@@ -87,7 +87,7 @@ fn open(state: &mut EditorState, target: MenuTarget, opening: MenuOpening) -> Ve
             MenuItem::Title(label) | MenuItem::Action { label, .. } | MenuItem::Submenu { label, .. } => label.clone(),
         })
         .collect();
-    let general = ["Theme", "Editor scale", "Settings..."];
+    let general = ["Theme", "Editor scale", "Settings...", "User guide"];
     assert!(labels.ends_with(&general.map(str::to_owned)), "{labels:?}");
     let mut own = labels[..labels.len() - general.len()].to_vec();
     assert_eq!(own.last().map(String::as_str), (!own.is_empty()).then_some("-"));

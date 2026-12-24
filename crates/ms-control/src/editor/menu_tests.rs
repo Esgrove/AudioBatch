@@ -22,7 +22,7 @@ use crate::params::{
 };
 
 /// Rows that end every menu.
-const GENERAL_ROWS: [&str; 3] = ["Theme", "Editor scale", "Settings..."];
+const GENERAL_ROWS: [&str; 4] = ["Theme", "Editor scale", "Settings...", "User guide"];
 /// Rows of the scope.
 const SCOPE_ROWS: [&str; 12] = [
     "Scope layout",

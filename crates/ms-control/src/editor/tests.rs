@@ -4,8 +4,11 @@ use std::cell::{Cell, RefCell};
 
 use ms_control_dsp::{StripLayout, StripProcessor};
 use plugin_shared_framework::{EditorGeometry, HostMenuAction, HostMenuItem, LogicalSize};
+use plugin_shared_ui::test_support::missing_from_guide;
 
+use super::scope::options::{ScopeChoices, ScopeToggles};
 use super::*;
+use crate::editor_preferences::ScopePreferences;
 use crate::params::{
     BAND_COUNT_PARAMETER, BYPASS_PARAMETER, MID_PARAMETER, PAN_PARAMETER, PHASE_PARAMETER, SOUND_SCHEMA,
 };
@@ -363,4 +366,27 @@ fn a_restore_ends_the_held_edit() {
     editor.restore(|_| {});
     editor.send(Message::Control(ControlMessage::Change(MID_PARAMETER, 0.3)));
     assert_eq!(editor.state.sound.normalized(MID_PARAMETER), default);
+}
+/// The user guide names every parameter and every setting, so a new one needs its description.
+#[test]
+fn the_user_guide_names_every_control() {
+    let choices = ScopeChoices::new(&ScopePreferences::default(), 0);
+    let toggles = ScopeToggles::new(&ScopePreferences::default());
+    let settings = [
+        choices.layout.caption,
+        choices.placement.caption,
+        choices.display.caption,
+        choices.rendering.caption,
+        choices.colors.caption,
+        choices.trace.caption,
+        choices.persistence.caption,
+        choices.gain.caption,
+        choices.history_span.caption,
+        toggles.shown.label,
+        toggles.paused.label,
+        toggles.frame_rate.label,
+    ];
+    let parameters = SOUND_SCHEMA.parameters.iter().map(|spec| spec.title);
+    let missing = missing_from_guide(&crate::USER_GUIDE, parameters.chain(settings));
+    assert!(missing.is_empty(), "{missing:?}");
 }

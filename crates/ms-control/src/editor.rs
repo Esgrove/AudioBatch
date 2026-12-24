@@ -84,6 +84,8 @@ pub struct EditorState {
     meters: OutputMeterFeed,
     /// Stereo scope of the output.
     scope: Scope,
+    /// Why the user guide could not be opened the last time.
+    guide_error: Option<String>,
     /// Open menu.
     menu: Option<ContextMenu<Message>>,
 }
@@ -116,6 +118,8 @@ pub enum Message {
     Delta,
     /// Opens or closes Settings.
     Settings,
+    /// Opens the user guide.
+    UserGuide,
     /// Closes Settings or the presets.
     CloseDialog,
     /// Changes a setting of the editor itself.
@@ -277,6 +281,7 @@ impl EditorState {
             window_size,
             notifier,
             scope: Scope::default(),
+            guide_error: None,
             menu: None,
         };
         state.follow_scope();
@@ -307,6 +312,7 @@ impl EditorState {
             Message::FocusNext(backwards) => return self.focus_next(backwards),
             Message::Delta => self.toggle_delta(),
             Message::Settings => self.toggle_settings(),
+            Message::UserGuide => self.open_user_guide(),
             Message::CloseDialog => self.close_dialog(),
             Message::Interface(change) => self.change_interface(change),
             Message::Scope(message) => self.update_scope(message),
@@ -360,6 +366,12 @@ impl EditorState {
         } else if !self.sound.presets.shown && self.sound.prepare_command().is_some() {
             self.sound.settings_shown = true;
         }
+    }
+
+    /// Opens the user guide, or shows in Settings why that failed.
+    fn open_user_guide(&mut self) {
+        self.guide_error = crate::USER_GUIDE.open().err();
+        self.sound.settings_shown |= self.guide_error.is_some();
     }
 
     /// Closes the callout over the controls.
