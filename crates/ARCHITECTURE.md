@@ -202,7 +202,8 @@ Any framework teardown errors remain visible in the log.
 `mod.rs` holds its state, and each other module adds one concern in an `impl AppView` block:
 `startup.rs` opens the cache, the coordinators, the player, and the plugin host,
 `analysis.rs`, `normalize.rs`, and `process.rs` the runs, `selection.rs` the selection, `gain.rs` the per-file gain,
-`actions.rs` the menu and transport actions, `plugins.rs` the chain and its windows, `preview.rs` the live preview,
+`actions.rs` the menu and transport actions, with the user guide that `../user_guide.rs` opens in the browser,
+`plugins.rs` the chain and its windows, `preview.rs` the live preview,
 `preferences.rs` the settings, `tags.rs` the tags of the selected file, `artwork.rs` its album artwork,
 `cue_start.rs` the deferred play or seek intent that waits for matching cue metadata and source duration,
 and `render.rs` the layout.

@@ -84,6 +84,7 @@ Interrupted commands return 130.
 `MainWindow` is the top level `DocumentWindow` with the File, Plugins, Options, and Help menus,
 whose items and keyboard shortcuts call the same main-view operations.
 The Columns submenu reads the table header, and the Output Device submenu lists device and backend pairs.
+`UserGuide` writes the embedded page of the user guide to a temporary file and opens it in the browser.
 The Folder column formats its text with `AudioAnalysisFormatting` and sorts by the absolute parent path.
 It owns `AudioBatchComponent`, the main view, which owns everything else and wires the parts together:
 
