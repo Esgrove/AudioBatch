@@ -25,6 +25,12 @@
 #include <string>
 #include <vector>
 
+#if JUCE_WINDOWS
+#include <cstdio>
+#include <fcntl.h>
+#include <io.h>
+#endif
+
 namespace audiobatch::cli
 {
 namespace
@@ -232,6 +238,17 @@ void printResultRow(const AudioAnalysisRecord& record, const juce::String& track
         formattedIntegratedLoudnessColumn(record),
         trackLabel
     );
+}
+
+/// Prints JSON or CSV to stdout with the same bytes on every platform.
+void printMachineReadable(const juce::String& text)
+{
+#if JUCE_WINDOWS
+    // Text mode would turn the line feeds of redirected output into carriage return and line feed pairs.
+    std::fflush(stdout);
+    _setmode(_fileno(stdout), _O_BINARY);
+#endif
+    fmt::print("{}", text);
 }
 
 /// Picks the most informative path available for a normalized record,
@@ -450,11 +467,11 @@ void printRecords(
             break;
 
         case AudioAnalysisOutputFormat::csv:
-            fmt::print("{}", formatRecordsAsCsv(records));
+            printMachineReadable(formatRecordsAsCsv(records));
             break;
 
         case AudioAnalysisOutputFormat::json:
-            fmt::print("{}", formatRecordsAsJson(records));
+            printMachineReadable(formatRecordsAsJson(records));
             break;
     }
 }

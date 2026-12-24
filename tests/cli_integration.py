@@ -205,15 +205,8 @@ class CliIntegration(unittest.TestCase):
         shutil.copyfile(FIXTURES / name, output)
         return output
 
-    def invoke(
-        self,
-        *arguments: str | Path,
-        expected: int = 0,
-        cwd: Path | None = None,
-        data_root: str | None = None,
-        delete: str = "0",
-    ) -> subprocess.CompletedProcess[str]:
-        """Run a bounded child with isolated storage and capture both streams separately."""
+    def environment(self, data_root: str | None = None, delete: str = "0") -> dict[str, str]:
+        """Return the variables of a child process with isolated storage and plain output."""
         environment = os.environ.copy()
         environment.update(
             AUDIOBATCH_DATA_ROOT=str(self.storage) if data_root is None else data_root,
@@ -223,6 +216,17 @@ class CliIntegration(unittest.TestCase):
             CLICOLOR_FORCE="0",
             TERM="dumb",
         )
+        return environment
+
+    def invoke(
+        self,
+        *arguments: str | Path,
+        expected: int = 0,
+        cwd: Path | None = None,
+        data_root: str | None = None,
+        delete: str = "0",
+    ) -> subprocess.CompletedProcess[str]:
+        """Run a bounded child with isolated storage and capture both streams separately."""
         command = [str(self.executable), *(str(argument) for argument in arguments)]
         entry: dict[str, object] = {"command": command, "cwd": str(cwd or self.audio)}
         self.invocations.append(entry)
@@ -230,7 +234,7 @@ class CliIntegration(unittest.TestCase):
             result = subprocess.run(  # noqa: S603
                 command,
                 cwd=cwd or self.audio,
-                env=environment,
+                env=self.environment(data_root, delete),
                 capture_output=True,
                 encoding="utf-8",
                 errors="strict",
@@ -675,6 +679,22 @@ class CliIntegration(unittest.TestCase):
             for field in ("durationSeconds", "peakDbfs", "truePeakDbtp", "stereoCorrelation"):
                 assert row[field] == serde_number(record[field]), (field, row[field])
             assert row["dcOffsets"] == "[" + ",".join(serde_number(value) for value in record["dcOffsets"]) + "]"
+
+    def test_machine_output_ends_lines_with_line_feeds(self) -> None:
+        """Redirected JSON and CSV hold the same bytes on every platform, which text decoding would hide."""
+        source = self.copy_fixture()
+        for output_format in ("json", "csv"):
+            with self.subTest(output_format=output_format):
+                result = subprocess.run(  # noqa: S603
+                    [str(self.executable), "--output", output_format, str(source)],
+                    cwd=self.audio,
+                    env=self.environment(),
+                    capture_output=True,
+                    timeout=TIMEOUT_SECONDS,
+                    check=True,
+                )
+                assert result.stdout.endswith(b"\n")
+                assert b"\r" not in result.stdout, result.stdout
 
     def test_structured_mixed_results_and_exit_status(self) -> None:
         """Successful and failed files survive JSON/CSV output with diagnostics on stderr."""
