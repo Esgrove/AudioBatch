@@ -1206,11 +1206,11 @@ class CliIntegration(unittest.TestCase):
         assert str(tags["TIT2"]) == "Salvaged Title"
         assert str(tags["TPE1"]) == "Salvaged Artist"
 
-    def long_source(self) -> Path:
-        """Create a sparse thirty-second PCM input so cancellation cannot race a one-second decode."""
+    def long_source(self, seconds: int = 30) -> Path:
+        """Create a sparse PCM input that is long enough for cancellation not to race its decoding."""
         source = self.audio / "interrupt.wav"
         rate = 96_000
-        frames = rate * 30
+        frames = rate * seconds
         size = frames * 4
         with source.open("wb") as audio:
             audio.write(
@@ -1337,7 +1337,8 @@ class CliIntegration(unittest.TestCase):
 
     def test_ctrl_c_analysis_cancels_cleanly(self) -> None:
         """The first interrupt drains analysis without touching the input or printing partial JSON."""
-        source = self.long_source()
+        # An optimized build measures half a minute of audio before a busy host lists its open files.
+        source = self.long_source(seconds=300)
         original = source.stat().st_size
         stdout, _ = self.interrupt_run(source, normalize=False)
         assert stdout == ""
@@ -1346,7 +1347,8 @@ class CliIntegration(unittest.TestCase):
 
     def test_repeated_ctrl_c_exits_with_interrupted_status(self) -> None:
         """Repeated interrupts cannot hang shutdown or turn cancellation into a crash status."""
-        source = self.long_source()
+        # An optimized build measures half a minute of audio before a busy host lists its open files.
+        source = self.long_source(seconds=300)
         self.interrupt_run(source, normalize=False, twice=True)
         assert source.exists()
 
