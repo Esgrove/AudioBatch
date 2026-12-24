@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 
 use crate::aiff::{AiffError, AiffWriter, SUPPORTED_BIT_DEPTHS};
 use crate::analysis::{analyze_file, record_from_meter};
+use crate::cache::path_spelling::composed;
 use crate::decode::{AudioFileDecoder, DEFAULT_LOSSY_BITS_PER_SAMPLE, DecodeError, StreamInfo, is_mp3_path};
 use crate::format::{format_error_chain, gain_to_decibels};
 use crate::metadata::copy_metadata;
@@ -578,9 +579,13 @@ fn resolved_output_key(path: &Path) -> String {
 }
 
 /// Returns the path as a comparison key, lowercased on platforms whose file systems usually ignore case.
+///
+/// The macOS file systems also ignore how an accented letter is composed.
 fn path_key(path: &Path) -> String {
     let text = path.to_string_lossy();
-    if cfg!(any(target_os = "macos", target_os = "windows")) {
+    if cfg!(target_os = "macos") {
+        composed(&text).to_lowercase()
+    } else if cfg!(target_os = "windows") {
         text.to_lowercase()
     } else {
         text.into_owned()
@@ -856,6 +861,16 @@ mod test_output_files {
         assert_eq!(
             find_batch_output_conflicts(&records),
             HashSet::from([PathBuf::from("/music/song.wav")])
+        );
+    }
+
+    /// The macOS file systems take an accented letter and a letter with an accent of its own for the same.
+    #[test]
+    fn names_that_differ_only_in_composition_conflict_on_macos() {
+        let records = [record("/music/Caf\u{e9}.wav"), record("/music/Cafe\u{301}.flac")];
+        assert_eq!(
+            find_batch_output_conflicts(&records).len(),
+            usize::from(cfg!(target_os = "macos"))
         );
     }
 
