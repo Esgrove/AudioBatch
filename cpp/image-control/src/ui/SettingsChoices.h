@@ -23,6 +23,8 @@ struct DisplayChoices {
     plugin_shared::SettingsChoice rendering;
     /// Span of the history graphs.
     plugin_shared::SettingsChoice historySpan;
+    /// Level range of the position profile, in dB below its peak.
+    plugin_shared::SettingsChoice positionProfileRange;
     /// Readings the history graphs plot.
     plugin_shared::SettingsChoice historyTraces;
     /// A few values of the shared Persistence, for a menu. Settings offers the whole range.

@@ -7,6 +7,8 @@
 #include "plugin-shared/ParameterSupport.h"
 #include "ui/SpectrogramParticles.h"
 
+#include <juce_core/juce_core.h>
+
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -14,13 +16,22 @@
 #include <cstdint>
 #include <functional>
 #include <span>
+#include <vector>
 
 namespace esgrove::image_control
 {
 namespace
 {
-/// Level range below the profile's peak that is drawn, in dB.
-constexpr float PROFILE_RANGE_DB {36.0F};
+/// Distance between two level ticks, in dB.
+constexpr double TICK_STEP_DB {12.0};
+/// Distance between two level ticks where the smaller step would crowd them, in dB.
+constexpr double WIDE_TICK_STEP_DB {24.0};
+/// Largest range that uses the smaller tick step, in dB.
+constexpr double MAX_FINE_TICK_RANGE_DB {48.0};
+/// Smallest distance between two ticks, in pixels.
+constexpr float MIN_TICK_DISTANCE {8.0F};
+/// Smallest distance between two labelled ticks, in pixels.
+constexpr float MIN_LABEL_DISTANCE {22.0F};
 /// Decibels per decade of a power level.
 constexpr float DECIBELS_PER_POWER_DECADE {10.0F};
 /// Reach of the smoothing to each side, in bins.
@@ -81,10 +92,10 @@ double positionProfileBinPosition(const std::size_t bin)
 }
 
 /// Returns how far each bin of the smoothed profile reaches, from 0 to 1,
-/// in dB relative to its peak over PROFILE_RANGE_DB.
+/// in dB relative to its peak over the given range.
 /// A profile whose peak is below the quietest level the spectrogram displays draws nothing,
 /// so what is left of a signal that ended does not stay on screen.
-PositionProfile positionProfileShares(const PositionProfile& profile)
+PositionProfile positionProfileShares(const PositionProfile& profile, const double rangeDecibels)
 {
     PositionProfile shares {};
     const auto levels = smoothed(profile);
@@ -92,14 +103,42 @@ PositionProfile positionProfileShares(const PositionProfile& profile)
     if (peak < MIN_DISPLAY_LEVEL) {
         return shares;
     }
-    std::ranges::transform(levels, shares.begin(), [peak](const float level) {
-        if (level <= 0.0F) {
-            return 0.0F;
+    std::ranges::transform(
+        levels, shares.begin(), [peak, range = static_cast<float>(rangeDecibels)](const float level) {
+            if (level <= 0.0F) {
+                return 0.0F;
+            }
+            const float decibels = DECIBELS_PER_POWER_DECADE * std::log10(level / peak);
+            return std::clamp(1.0F + decibels / range, 0.0F, 1.0F);
         }
-        const float decibels = DECIBELS_PER_POWER_DECADE * std::log10(level / peak);
-        return std::clamp(1.0F + decibels / PROFILE_RANGE_DB, 0.0F, 1.0F);
-    });
+    );
     return shares;
+}
+
+/// Returns the levels to mark across a profile of a width in pixels, from the peak down.
+/// The peak and the end of the range are the edges of the profile, so they have no tick.
+std::vector<PositionProfileTick> positionProfileTicks(const double rangeDecibels, const float width)
+{
+    const auto distance = [rangeDecibels, width](const double decibels) {
+        return static_cast<float>(decibels / rangeDecibels) * width;
+    };
+    const bool fine = rangeDecibels <= MAX_FINE_TICK_RANGE_DB && distance(TICK_STEP_DB) >= MIN_TICK_DISTANCE;
+    const double step = fine ? TICK_STEP_DB : WIDE_TICK_STEP_DB;
+    std::vector<PositionProfileTick> ticks;
+    if (distance(step) < MIN_TICK_DISTANCE) {
+        return ticks;
+    }
+    // Crowded labels keep to the round steps, unless the range has none.
+    const bool everyLabel = distance(step) >= MIN_LABEL_DISTANCE || rangeDecibels <= WIDE_TICK_STEP_DB;
+    for (int index = 1; index * step < rangeDecibels; ++index) {
+        const double level = index * step;
+        ticks.push_back({
+            .decibels = -level,
+            .share = static_cast<float>(1.0 - level / rangeDecibels),
+            .labelled = everyLabel || juce::exactlyEqual(std::fmod(level, WIDE_TICK_STEP_DB), 0.0),
+        });
+    }
+    return ticks;
 }
 
 /// Returns the slope of a smooth curve through the shares at each bin, per bin.

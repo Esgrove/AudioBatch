@@ -139,6 +139,12 @@ constexpr auto HIDE_SPECTROGRAM_PROPERTY {"hideSpectrogram"};
 constexpr auto MAXIMIZE_SPECTROGRAM_PROPERTY {"maximizeSpectrogram"};
 /// Name of the editor setting that shows the energy at each stereo position in a strip beside the spectrogram.
 constexpr auto SHOW_POSITION_PROFILE_PROPERTY {"showPositionProfile"};
+/// Name of the editor setting that holds the level range of the position profile, in dB below its peak.
+constexpr auto POSITION_PROFILE_RANGE_PROPERTY {"positionProfileRange"};
+/// Selectable level ranges of the position profile, in dB below its peak.
+constexpr std::array<double, 4> POSITION_PROFILE_RANGE_CHOICES {24.0, 36.0, 48.0, 60.0};
+/// Level range of the position profile for new instances, states without one, and the appearance reset, in dB.
+constexpr double DEFAULT_POSITION_PROFILE_RANGE_DB {36.0};
 /// Name of the editor setting that shows the second toolbar row with A/B comparison and user presets.
 constexpr auto SHOW_PROCESSING_TOOLBAR_PROPERTY {"showProcessingToolbar"};
 /// Name of the editor setting that replaces full band strips with compact Mid, Side, Width, and Pan values.
@@ -202,6 +208,7 @@ enum class HistoryTraces : std::uint8_t {
 [[nodiscard]] bool sameCrossovers(const Crossovers& first, const Crossovers& second);
 
 [[nodiscard]] double historySpanSetting(const juce::ValueTree& editorState);
+[[nodiscard]] double positionProfileRangeSetting(const juce::ValueTree& editorState);
 [[nodiscard]] HistoryTraces historyTracesSetting(const juce::ValueTree& editorState);
 [[nodiscard]] juce::String historyTracesName(HistoryTraces traces);
 

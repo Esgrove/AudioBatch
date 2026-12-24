@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <vector>
 
 namespace esgrove::image_control
 {
@@ -20,6 +21,16 @@ constexpr std::size_t POSITION_PROFILE_BINS {128};
 
 /// Mean power at each position bin, on the scale of the analyzed points' levels. All zeros draw nothing.
 using PositionProfile = std::array<float, POSITION_PROFILE_BINS>;
+
+/// Level below the profile's peak that a line marks.
+struct PositionProfileTick {
+    /// Level relative to the peak, in dB, below 0.
+    double decibels {0.0};
+    /// How far the level reaches across the profile, from 0 to 1.
+    float share {0.0F};
+    /// Whether the line has room for its label.
+    bool labelled {false};
+};
 
 /// Averages the level of the analyzed points at each stereo position over the Persistence time.
 /// Not thread safe. The analysis worker owns it.
@@ -68,6 +79,7 @@ private:
 };
 
 [[nodiscard]] double positionProfileBinPosition(std::size_t bin);
-[[nodiscard]] PositionProfile positionProfileShares(const PositionProfile& profile);
+[[nodiscard]] PositionProfile positionProfileShares(const PositionProfile& profile, double rangeDecibels);
+[[nodiscard]] std::vector<PositionProfileTick> positionProfileTicks(double rangeDecibels, float width);
 [[nodiscard]] PositionProfile positionProfileSlopes(const PositionProfile& shares);
 }  // namespace esgrove::image_control

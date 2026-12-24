@@ -91,6 +91,8 @@ private:
     juce::Label historySpanLabel;
     /// History traces choice caption.
     juce::Label historyTracesLabel;
+    /// Position profile range choice caption.
+    juce::Label positionProfileRangeLabel;
     /// Pan-edge slider caption.
     juce::Label panEdgeLabel;
     /// Pan-midpoint slider caption.
@@ -103,6 +105,8 @@ private:
     juce::Label stereoPositionLabel;
     /// Selects the span of the history graphs.
     juce::ComboBox historySpanChoice;
+    /// Selects the level range of the position profile.
+    juce::ComboBox positionProfileRangeChoice;
 
     /// Selects frequency or phase-coherence colours.
     plugin_shared::RadioChoice colourChoice {plugin_shared::settingsOptionLabels(choices.colour)};

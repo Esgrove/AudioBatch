@@ -270,6 +270,7 @@ TEST(SettingsControls, DescriptorsRoundTripEveryOption)
              &display.rendering,
              &display.historySpan,
              &display.historyTraces,
+             &display.positionProfileRange,
          })
     {
         SCOPED_TRACE(choice->title.toStdString());
@@ -292,6 +293,7 @@ TEST(SettingsControls, DescriptorsRoundTripEveryOption)
     EXPECT_TRUE(booleanSetting(state, MEL_SCALE_PROPERTY));
     EXPECT_TRUE(booleanSetting(state, SOLID_RENDERING_PROPERTY));
     EXPECT_DOUBLE_EQ(historySpanSetting(state), 60.0);
+    EXPECT_DOUBLE_EQ(positionProfileRangeSetting(state), 60.0);
     EXPECT_EQ(historyTracesSetting(state), HistoryTraces::width);
 }
 
@@ -341,6 +343,7 @@ TEST(SettingsControls, DescriptorsSelectTheShownOptionForMissingAndUnknownValues
     unknown.setProperty(MEL_SCALE_PROPERTY, "maybe", nullptr);
     unknown.setProperty(SOLID_RENDERING_PROPERTY, "maybe", nullptr);
     unknown.setProperty(HISTORY_SECONDS_PROPERTY, 7.0, nullptr);
+    unknown.setProperty(POSITION_PROFILE_RANGE_PROPERTY, 40.0, nullptr);
     unknown.setProperty(HISTORY_TRACES_PROPERTY, "loudness", nullptr);
 
     for (auto* state : {&missing, &unknown}) {
@@ -353,7 +356,8 @@ TEST(SettingsControls, DescriptorsSelectTheShownOptionForMissingAndUnknownValues
         EXPECT_EQ(display.colour.selectedIndex(*state), 0U);
         EXPECT_EQ(display.frequencyScale.selectedIndex(*state), 0U);
         EXPECT_EQ(display.rendering.selectedIndex(*state), 0U);
-        // 10 s and both readings.
+        // 36 dB, 10 s, and both readings.
+        EXPECT_EQ(display.positionProfileRange.selectedIndex(*state), 1U);
         EXPECT_EQ(display.historySpan.selectedIndex(*state), 1U);
         EXPECT_EQ(display.historyTraces.selectedIndex(*state), 0U);
 
@@ -373,7 +377,9 @@ TEST(SettingsControls, DescriptorsSelectTheShownOptionForMissingAndUnknownValues
             ASSERT_NE(control, nullptr);
             EXPECT_EQ(control->selectedIndex(), choice->selectedIndex(*state));
         }
-        for (const auto* choice : {&shared.meterBottom, &shared.meterTop, &display.historySpan}) {
+        for (const auto* choice :
+             {&shared.meterBottom, &shared.meterTop, &display.historySpan, &display.positionProfileRange})
+        {
             SCOPED_TRACE(choice->title.toStdString());
             const auto* control = settingsControl<juce::ComboBox>(panel, choice->property);
             ASSERT_NE(control, nullptr);
@@ -406,6 +412,7 @@ TEST(SettingsControls, DisplayAppearanceResetsWithoutASettingsPanel)
     }
     state.setProperty(SMOOTH_CORRELATION_READOUT_PROPERTY, false, nullptr);
     state.setProperty(HISTORY_SECONDS_PROPERTY, 60.0, nullptr);
+    state.setProperty(POSITION_PROFILE_RANGE_PROPERTY, 60.0, nullptr);
     state.setProperty(HISTORY_TRACES_PROPERTY, "width", nullptr);
     state.setProperty(EDITOR_SCALE_PROPERTY, 150, nullptr);
 
@@ -421,6 +428,7 @@ TEST(SettingsControls, DisplayAppearanceResetsWithoutASettingsPanel)
     EXPECT_FALSE(booleanSetting(state, SHOW_FPS_PROPERTY));
     EXPECT_TRUE(booleanSetting(state, SMOOTH_CORRELATION_READOUT_PROPERTY));
     EXPECT_DOUBLE_EQ(historySpanSetting(state), 10.0);
+    EXPECT_DOUBLE_EQ(positionProfileRangeSetting(state), 36.0);
     EXPECT_EQ(state.getProperty(HISTORY_TRACES_PROPERTY).toString(), "both");
     EXPECT_TRUE(booleanSetting(state, HIDE_SPECTROGRAM_PROPERTY));
     EXPECT_TRUE(booleanSetting(state, SHOW_POSITION_PROFILE_PROPERTY));

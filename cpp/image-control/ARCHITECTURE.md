@@ -751,9 +751,12 @@ and the editor shows none while analysis is disabled.
 When no audio has arrived for 250 ms, such as after the host stops processing,
 the worker fades it in real time with the same time constant.
 `positionProfileShares` spreads each bin over its neighbours with a Gaussian of 1.5 bins,
-and returns the result in decibels below its peak over 36 dB.
+and returns the result in decibels below its peak over the `positionProfileRange` editor setting,
+24, 36, 48, or 60 dB with a default of 36.
 `SpatialSpectrogramView` paints it on the CPU as a translucent filled curve,
 whose slopes keep it monotone between two bins, with a line only where it holds energy.
+`positionProfileTicks` places level lines in the colour of the curve every 12 dB,
+or every 24 dB where the range or the width would crowd them.
 
 ### Message-thread refresh and overlays
 

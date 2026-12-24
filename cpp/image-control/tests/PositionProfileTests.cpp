@@ -12,6 +12,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <utility>
 #include <vector>
 
 namespace esgrove::image_control::test
@@ -28,7 +29,7 @@ PositionProfile reachOf(const std::vector<float>& positions)
     }
     PositionProfileAccumulator accumulator;
     accumulator.addFrame(points, {.tierIndex = 0, .frameSeconds = 0.1});
-    return positionProfileShares(accumulator.profile());
+    return positionProfileShares(accumulator.profile(), 36.0);
 }
 
 /// Returns the largest difference between two curves at any bin.
@@ -53,6 +54,27 @@ TEST(PositionProfile, OnePositionDrawsARoundedHill)
         EXPECT_FLOAT_EQ(std::ranges::max(reach), 1.0F);
         EXPECT_LE(std::ranges::count_if(reach, [](const float share) { return share > 0.0F; }), 14);
     }
+}
+
+/// Ticks stand 12 dB apart, or 24 dB where that crowds them, and labels keep to where they fit.
+TEST(PositionProfile, TicksDivideTheRangeAndLabelWhereThereIsRoom)
+{
+    using Levels = std::vector<std::pair<double, bool>>;
+    const auto levels = [](const double range, const float width) {
+        Levels result;
+        for (const auto& tick : positionProfileTicks(range, width)) {
+            EXPECT_NEAR(tick.share, 1.0 + tick.decibels / range, 1.0e-6);
+            result.emplace_back(tick.decibels, tick.labelled);
+        }
+        return result;
+    };
+    EXPECT_EQ(levels(24.0, 54.0F), (Levels {{-12.0, true}}));
+    EXPECT_EQ(levels(36.0, 54.0F), (Levels {{-12.0, false}, {-24.0, true}}));
+    EXPECT_EQ(levels(36.0, 90.0F), (Levels {{-12.0, true}, {-24.0, true}}));
+    EXPECT_EQ(levels(48.0, 54.0F), (Levels {{-12.0, false}, {-24.0, true}, {-36.0, false}}));
+    EXPECT_EQ(levels(60.0, 54.0F), (Levels {{-24.0, true}, {-48.0, true}}));
+    EXPECT_EQ(levels(48.0, 24.0F), (Levels {{-24.0, true}}));
+    EXPECT_TRUE(levels(60.0, 12.0F).empty());
 }
 
 /// The curve through any shares stays between the values of the neighbouring bins, so it cannot overshoot.

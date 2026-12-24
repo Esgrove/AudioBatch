@@ -203,7 +203,8 @@ Pre shows the input and Post the processed output, including the difference sign
 `Show position profile` in Settings, or `Position profile` in the spectrogram's menu,
 draws a curve over the left end of the plot, over 16 to 24 Hz of the frequency axis.
 It shows how the signal's energy spreads between left and right, at the same heights as the plot,
-as a curve in decibels below its peak over a 36 dB range.
+as a curve in decibels below its peak, with lines every 12 or 24 dB.
+`Profile range` sets how far down it reaches, from 24 to 60 dB.
 `Persistence` sets how long it averages.
 The profile starts off, hides with the spectrogram, and empties when the analysis stops or its source changes.
 

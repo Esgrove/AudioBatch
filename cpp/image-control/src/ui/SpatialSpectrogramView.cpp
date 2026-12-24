@@ -52,6 +52,10 @@ constexpr float POSITION_PROFILE_FILL_ALPHA {0.3F};
 constexpr float POSITION_PROFILE_LINE_ALPHA {0.8F};
 /// Thickness of the position profile's curve, in pixels.
 constexpr float POSITION_PROFILE_LINE_THICKNESS {1.0F};
+/// Opacity of the level lines of the position profile.
+constexpr float POSITION_PROFILE_TICK_ALPHA {0.35F};
+/// Font height of the levels of the position profile.
+constexpr float POSITION_PROFILE_TICK_FONT_HEIGHT {10.0F};
 /// Height of the frequency labels at the bottom, in pixels.
 constexpr float FREQUENCY_GUTTER {18.0F};
 /// Horizontal distance within which a click grabs a crossover line, in pixels.
@@ -472,7 +476,8 @@ void SpatialSpectrogramView::setPositionCurve(const plugin_shared::StereoPositio
 /// A decaying profile keeps its shape, so it repaints nothing until it fades out.
 void SpatialSpectrogramView::setPositionProfile(const PositionProfile& profile)
 {
-    const PositionProfile reach = positionProfileShares(profile);
+    positionProfile = profile;
+    const PositionProfile reach = positionProfileShares(profile, positionProfileRange);
     if (std::ranges::equal(
             reach,
             positionProfileReach,
@@ -483,6 +488,19 @@ void SpatialSpectrogramView::setPositionProfile(const PositionProfile& profile)
     }
     positionProfileReach = reach;
     positionProfileSlopes = image_control::positionProfileSlopes(reach);
+    if (positionProfileShown) {
+        repaint(getPositionProfileBounds().getSmallestIntegerContainer());
+    }
+}
+
+/// Sets the level range of the position profile in dB below its peak, and draws the newest profile over it.
+void SpatialSpectrogramView::setPositionProfileRange(const double decibels)
+{
+    if (juce::approximatelyEqual(positionProfileRange, decibels)) {
+        return;
+    }
+    positionProfileRange = decibels;
+    setPositionProfile(PositionProfile {positionProfile});
     if (positionProfileShown) {
         repaint(getPositionProfileBounds().getSmallestIntegerContainer());
     }
@@ -1063,12 +1081,42 @@ void SpatialSpectrogramView::paintRenderingStatus(juce::Graphics& graphics) cons
     graphics.drawText(text, getPlotBounds(), juce::Justification::centred);
 }
 
+/// Paints the levels of the position profile as faint lines in its own colour, which tells them from the grid,
+/// with their distance from the peak in dB at the bottom.
+void SpatialSpectrogramView::paintPositionProfileTicks(juce::Graphics& graphics) const
+{
+    const auto area = getPositionProfileBounds();
+    const auto accent = juce::Colour(plugin_shared::PLOT_PALETTE.accent);
+    const auto font = plugin_shared::textFont(POSITION_PROFILE_TICK_FONT_HEIGHT);
+    graphics.setFont(font);
+    // The maximized plot has the R label in its lower left corner.
+    const float bottom = (maximized ? positionAxisLabelBounds(-1.0).getY() : area.getBottom()) - LABEL_INSET;
+    for (const auto& tick : positionProfileTicks(positionProfileRange, area.getWidth())) {
+        const float x = area.getX() + tick.share * area.getWidth();
+        graphics.setColour(accent.withAlpha(POSITION_PROFILE_TICK_ALPHA));
+        graphics.fillRect(juce::Rectangle<float> {std::round(x), area.getY(), 1.0F, area.getHeight()});
+        if (tick.labelled) {
+            const juce::String text(juce::roundToInt(tick.decibels));
+            const float width = std::ceil(juce::GlyphArrangement::getStringWidth(font, text));
+            const juce::Rectangle<float> label(width, POSITION_PROFILE_TICK_FONT_HEIGHT);
+            graphics.setColour(accent.withAlpha(POSITION_PROFILE_LINE_ALPHA));
+            graphics.drawText(
+                text,
+                label.withPosition(std::max(area.getX() + 1.0F, x - width - 1.0F), bottom - label.getHeight()),
+                juce::Justification::centred,
+                false
+            );
+        }
+    }
+}
+
 /// Paints the position profile as a translucent filled curve, so what lies under it stays visible.
 void SpatialSpectrogramView::paintPositionProfile(juce::Graphics& graphics) const
 {
     if (!positionProfileShown) {
         return;
     }
+    paintPositionProfileTicks(graphics);
     const auto accent = juce::Colour(plugin_shared::PLOT_PALETTE.accent);
     graphics.setColour(accent.withAlpha(POSITION_PROFILE_FILL_ALPHA));
     graphics.fillPath(positionProfilePath());

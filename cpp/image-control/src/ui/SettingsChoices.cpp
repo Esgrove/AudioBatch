@@ -52,30 +52,65 @@ plugin_shared::SettingsChoice booleanChoice(
     };
 }
 
-/// Describes the span of the history graphs, one option per entry of HISTORY_SPAN_CHOICES.
-plugin_shared::SettingsChoice historySpanChoice()
+/// Describes a choice between a few whole numbers of a unit, whose saved value a setting reader returns.
+/// The reader must return one of the values, which must outlive the choice.
+plugin_shared::SettingsChoice numberChoice(
+    const char* property,
+    const juce::String& caption,
+    const juce::String& tooltip,
+    const std::span<const double> values,
+    const juce::String& unit,
+    double (*setting)(const juce::ValueTree&)
+)
 {
     std::vector<plugin_shared::SettingsOption> options;
-    options.reserve(HISTORY_SPAN_CHOICES.size());
-    for (const double seconds : HISTORY_SPAN_CHOICES) {
-        options.push_back({.label = juce::String(juce::roundToInt(seconds)) + " s", .value = seconds});
+    options.reserve(values.size());
+    for (const double value : values) {
+        options.push_back({.label = juce::String(juce::roundToInt(value)) + unit, .value = value});
     }
     return {
-        .property = HISTORY_SECONDS_PROPERTY,
-        .caption = "History span",
-        .title = "History span",
-        .tooltip = "How many seconds of correlation and width the history graphs show.",
+        .property = property,
+        .caption = caption,
+        .title = caption,
+        .tooltip = tooltip,
         .options = options,
         .selectedIndex =
-            [](const juce::ValueTree& editorState) {
-                const double span = historySpanSetting(editorState);
-                const auto matches = [span](const double seconds) { return juce::approximatelyEqual(seconds, span); };
-                return static_cast<std::size_t>(std::ranges::distance(
-                    HISTORY_SPAN_CHOICES.begin(), std::ranges::find_if(HISTORY_SPAN_CHOICES, matches)
-                ));
+            [values, setting](const juce::ValueTree& editorState) {
+                const double selected = setting(editorState);
+                const auto matches
+                    = [selected](const double value) { return juce::approximatelyEqual(value, selected); };
+                return static_cast<std::size_t>(
+                    std::ranges::distance(values.begin(), std::ranges::find_if(values, matches))
+                );
             },
         .store = {},
     };
+}
+
+/// Describes the span of the history graphs, one option per entry of HISTORY_SPAN_CHOICES.
+plugin_shared::SettingsChoice historySpanChoice()
+{
+    return numberChoice(
+        HISTORY_SECONDS_PROPERTY,
+        "History span",
+        "How many seconds of correlation and width the history graphs show.",
+        HISTORY_SPAN_CHOICES,
+        " s",
+        historySpanSetting
+    );
+}
+
+/// Describes the level range of the position profile, one option per entry of POSITION_PROFILE_RANGE_CHOICES.
+plugin_shared::SettingsChoice positionProfileRangeChoice()
+{
+    return numberChoice(
+        POSITION_PROFILE_RANGE_PROPERTY,
+        "Profile range",
+        "How far below its peak the position profile reaches. A larger range shows quieter positions.",
+        POSITION_PROFILE_RANGE_CHOICES,
+        " dB",
+        positionProfileRangeSetting
+    );
 }
 
 /// Describes the readings the history graphs plot, saved by name.
@@ -135,6 +170,7 @@ DisplayChoices displayChoices()
             "Choose individual particles or stacked translucent solid layers with outlines."
         ),
         .historySpan = historySpanChoice(),
+        .positionProfileRange = positionProfileRangeChoice(),
         .historyTraces = historyTracesChoice(),
         .persistence = plugin_shared::presetValueChoice(
             PERSISTENCE_PROPERTY, "Persistence", PERSISTENCE_CHOICES, " s", DEFAULT_PERSISTENCE_SECONDS
@@ -194,8 +230,8 @@ DisplayToggles displayToggles()
         .positionProfile
         = {.property = SHOW_POSITION_PROFILE_PROPERTY,
            .label = "Show position profile",
-           .tooltip = "Show how the signal's energy spreads between left and right in a strip at the right edge of the "
-                      "spectrogram. Persistence sets how long it averages.",},
+           .tooltip = "Show how the signal's energy spreads between left and right in a strip at the left edge of the "
+                      "spectrogram, in dB below its peak. Persistence sets how long it averages.",},
     };
 }
 
@@ -235,6 +271,7 @@ void resetDisplayAppearance(juce::ValueTree& editorState)
     editorState.setProperty(SHOW_FPS_PROPERTY, false, nullptr);
     editorState.setProperty(SMOOTH_CORRELATION_READOUT_PROPERTY, true, nullptr);
     editorState.setProperty(HISTORY_SECONDS_PROPERTY, DEFAULT_HISTORY_SECONDS, nullptr);
+    editorState.setProperty(POSITION_PROFILE_RANGE_PROPERTY, DEFAULT_POSITION_PROFILE_RANGE_DB, nullptr);
     editorState.setProperty(HISTORY_TRACES_PROPERTY, historyTracesName(HistoryTraces::both), nullptr);
 }
 }  // namespace esgrove::image_control

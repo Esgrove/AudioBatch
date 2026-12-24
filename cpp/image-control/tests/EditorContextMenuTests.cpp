@@ -247,6 +247,10 @@ juce::StringArray spectrogramLines(juce::StringArray target)
             "Contrast/100%",
             "Maximize",
             "Position profile",
+            "Profile range/24 dB",
+            "Profile range/36 dB *",
+            "Profile range/48 dB",
+            "Profile range/60 dB",
             "Stop analysis",
             "Hide",
             "Reset appearance",
@@ -629,6 +633,7 @@ TEST(EditorContextMenu, SpectrogramDisplayItemsStoreWhatSettingsStore)
              "Rendering/Solid layers",
              "Persistence/2 s",
              "Contrast/80%",
+             "Profile range/48 dB",
          })
     {
         choose(menu(), path);

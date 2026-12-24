@@ -98,6 +98,9 @@ SettingsPanel::SettingsPanel(
     plugin_shared::configureSettingsLabel(
         historyTracesLabel, choices.historyTraces.caption, plugin_shared::SettingsLabelStyle::rowCaption
     );
+    plugin_shared::configureSettingsLabel(
+        positionProfileRangeLabel, choices.positionProfileRange.caption, plugin_shared::SettingsLabelStyle::rowCaption
+    );
     for (auto* label :
          {
              &appearanceLabel,
@@ -113,6 +116,7 @@ SettingsPanel::SettingsPanel(
              &renderingLabel,
              &historySpanLabel,
              &historyTracesLabel,
+             &positionProfileRangeLabel,
          })
     {
         content.addAndMakeVisible(*label);
@@ -135,7 +139,9 @@ SettingsPanel::SettingsPanel(
     plugin_shared::configureSettingsChoice(renderingChoice, choices.rendering, state);
     plugin_shared::configureSettingsChoice(historySpanChoice, choices.historySpan, state);
     plugin_shared::configureSettingsChoice(historyTracesChoice, choices.historyTraces, state);
+    plugin_shared::configureSettingsChoice(positionProfileRangeChoice, choices.positionProfileRange, state);
     content.addAndMakeVisible(historySpanChoice);
+    content.addAndMakeVisible(positionProfileRangeChoice);
     for (auto* choice : {&colourChoice, &frequencyChoice, &renderingChoice, &historyTracesChoice}) {
         content.addAndMakeVisible(*choice);
     }
@@ -190,7 +196,7 @@ SettingsPanel::SettingsPanel(
     plugin_shared::identifySettingsControl(resetAppearanceButton, "resetDisplayAppearance", "Reset display appearance");
     resetAppearanceButton.setTooltip(
         "Reset colours, frequency scale, rendering, contrast, display position, Persistence, "
-        "frame-rate readout, smooth correlation numbers, and history span and readings. "
+        "frame-rate readout, smooth correlation numbers, profile range, and history span and readings. "
         "Keep sound, Link, presets, visibility, layout, and stopped analysis."
     );
     resetAppearanceButton.onClick = [this] { resetDisplayAppearance(); };
@@ -233,6 +239,7 @@ SettingsPanel::~SettingsPanel()
     frequencyChoice.onChange = nullptr;
     renderingChoice.onChange = nullptr;
     historySpanChoice.onChange = nullptr;
+    positionProfileRangeChoice.onChange = nullptr;
     historyTracesChoice.onChange = nullptr;
     panMidpointSlider.onValueChange = nullptr;
     panEdgeSlider.onValueChange = nullptr;
@@ -312,6 +319,9 @@ void SettingsPanel::syncChoices()
     historySpanChoice.setSelectedId(
         static_cast<int>(choices.historySpan.selectedIndex(state)) + 1, juce::dontSendNotification
     );
+    positionProfileRangeChoice.setSelectedId(
+        static_cast<int>(choices.positionProfileRange.selectedIndex(state)) + 1, juce::dontSendNotification
+    );
 }
 
 /// Dims the Slope choice while linear-phase mode leaves the slope without effect.
@@ -327,7 +337,8 @@ void SettingsPanel::valueTreePropertyChanged(juce::ValueTree& /*tree*/, const ju
     if (property == juce::Identifier(PHASE_COLOURS_PROPERTY) || property == juce::Identifier(MEL_SCALE_PROPERTY)
         || property == juce::Identifier(SOLID_RENDERING_PROPERTY)
         || property == juce::Identifier(HISTORY_SECONDS_PROPERTY)
-        || property == juce::Identifier(HISTORY_TRACES_PROPERTY))
+        || property == juce::Identifier(HISTORY_TRACES_PROPERTY)
+        || property == juce::Identifier(POSITION_PROFILE_RANGE_PROPERTY))
     {
         syncChoices();
     }
@@ -411,6 +422,9 @@ void SettingsPanel::layoutPreferences(const int width)
     persistenceSlider.setBounds(takeRow(plugin_shared::SETTINGS_ROW_HEIGHT));
     maximizeSpectrogramButton.setBounds(takeRow(plugin_shared::SETTINGS_ROW_HEIGHT));
     positionProfileButton.setBounds(takeRow(plugin_shared::SETTINGS_ROW_HEIGHT));
+    auto profileRow = takeRow(plugin_shared::SETTINGS_ROW_HEIGHT).reduced(0, 2);
+    positionProfileRangeLabel.setBounds(profileRow.removeFromLeft(plugin_shared::SETTINGS_CHOICE_LABEL_WIDTH));
+    positionProfileRangeChoice.setBounds(profileRow);
     hideSpectrogramButton.setBounds(takeRow(plugin_shared::SETTINGS_ROW_HEIGHT));
     bypassRenderingButton.setBounds(takeRow(plugin_shared::SETTINGS_ROW_HEIGHT));
     showFpsButton.setBounds(takeRow(plugin_shared::SETTINGS_ROW_HEIGHT));

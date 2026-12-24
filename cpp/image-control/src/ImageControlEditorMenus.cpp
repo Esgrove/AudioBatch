@@ -132,6 +132,7 @@ void ImageControlEditor::configureContextMenus()
         const auto display = displayToggles();
         builder.addStateToggle(menuToggle(display.maximizeSpectrogram, "Maximize"));
         builder.addStateToggle(menuToggle(display.positionProfile, "Position profile"));
+        builder.addStateChoice(choices.positionProfileRange);
         builder.addStateToggle(menuToggle(display.bypassRendering, "Stop analysis"));
         builder.addStateToggle(menuToggle(display.hideSpectrogram, "Hide"));
         builder.addAction("Reset appearance", [&state] { resetDisplayAppearance(state); });

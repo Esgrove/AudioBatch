@@ -585,11 +585,14 @@ TEST(SpectrogramView, PositionProfileCurveUsesDecibelsBelowItsPeak)
     profile.at(0) = 1.0F;
     profile.at(32) = std::pow(10.0F, -1.8F);
     profile.at(64) = std::pow(10.0F, -4.0F);
-    const auto shares = positionProfileShares(profile);
+    const auto shares = positionProfileShares(profile, 36.0);
     EXPECT_FLOAT_EQ(shares.at(0), 1.0F);
     EXPECT_NEAR(shares.at(32), 0.5F, 1.0e-5F);
     EXPECT_FLOAT_EQ(shares.at(64), 0.0F);
     EXPECT_FLOAT_EQ(shares.at(96), 0.0F);
+    const auto wide = positionProfileShares(profile, 60.0);
+    EXPECT_NEAR(wide.at(32), 0.7F, 1.0e-5F);
+    EXPECT_NEAR(wide.at(64), 1.0F / 3.0F, 1.0e-5F);
 
     ImageControlProcessor processor;
     SpatialSpectrogramView view(processor.getParameters(), processor.getEditorState(), processor.getHistory());
@@ -600,6 +603,12 @@ TEST(SpectrogramView, PositionProfileCurveUsesDecibelsBelowItsPeak)
     const auto bounds = view.positionProfilePath().getBounds();
     EXPECT_TRUE(view.getPositionProfileBounds().expanded(0.5F).contains(bounds));
     EXPECT_FLOAT_EQ(bounds.getRight(), view.getPositionProfileBounds().getRight());
+    // Another range draws the newest profile again without waiting for the next one.
+    const auto outline = view.positionProfilePath();
+    view.setPositionProfileRange(60.0);
+    EXPECT_FALSE(view.positionProfilePath() == outline);
+    view.setPositionProfileRange(36.0);
+    EXPECT_TRUE(view.positionProfilePath() == outline);
     // The line follows the hills only, and leaves out the empty stretches along the left edge of the plot.
     PositionProfile centre {};
     centre.at(POSITION_PROFILE_BINS / 2) = 1.0F;

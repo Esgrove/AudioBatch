@@ -8,7 +8,7 @@
 /// a vertical drag or the mouse wheel over a band with Ctrl or Cmd changes its mid gain,
 /// and with Alt or Option, or the plain mouse wheel, its side gain.
 /// Bands that the solos mute are veiled.
-/// An optional strip at the right edge draws the position profile, the energy at each stereo position.
+/// An optional curve over the left end draws the position profile, the energy at each stereo position.
 
 #pragma once
 
@@ -146,6 +146,7 @@ public:
     void setMaximized(bool maximized);
     void setPositionCurve(const plugin_shared::StereoPositionCurve& curve);
     void setPositionProfile(const PositionProfile& profile);
+    void setPositionProfileRange(double decibels);
     void setPositionProfileShown(bool shown);
     void setRenderingBypassed(bool bypassed);
     void setPictureShown(bool shown);
@@ -207,6 +208,7 @@ private:
     void paintGrid(juce::Graphics& graphics) const;
     void paintPositionCurve(juce::Graphics& graphics) const;
     void paintPositionProfile(juce::Graphics& graphics) const;
+    void paintPositionProfileTicks(juce::Graphics& graphics) const;
     void paintRenderingStatus(juce::Graphics& graphics) const;
     void updateCursor(const juce::ModifierKeys& modifiers);
     void updateHover(juce::Point<float> position);
@@ -221,6 +223,8 @@ private:
     SpectrogramOverlayState shownOverlay;
     /// The stereo position curve the particles are placed with, which the curve overlay draws.
     plugin_shared::StereoPositionCurve positionCurve;
+    /// The newest position profile, which another range draws again.
+    PositionProfile positionProfile {};
     /// How far the position profile reaches across its strip at each position bin, from 0 to 1.
     PositionProfile positionProfileReach {};
     /// Slope of the profile's curve at each position bin, in reach per bin.
@@ -270,6 +274,8 @@ private:
     /// GPU time of one frame shown next to the refresh rate, in milliseconds, or empty when it is not measured.
     std::optional<double> gpuFrameMilliseconds;
 
+    /// Level range of the position profile, in dB below its peak.
+    double positionProfileRange {DEFAULT_POSITION_PROFILE_RANGE_DB};
     /// Seconds since the position curve last changed, which time the curve overlay.
     /// Infinite until the curve changes after it was first set, so opening the editor does not show the overlay.
     double positionCurveAge {std::numeric_limits<double>::infinity()};
@@ -296,7 +302,7 @@ private:
     bool pictureShown {false};
     /// Expands the plot to a thin panel inset and draws both axes as noninteractive overlays inside it.
     bool maximized {false};
-    /// Whether the position profile strip takes the right edge of the plot.
+    /// Whether the position profile lies over the left end of the plot.
     bool positionProfileShown {false};
 };
 }  // namespace esgrove::image_control

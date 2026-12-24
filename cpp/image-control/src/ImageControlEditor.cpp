@@ -466,6 +466,7 @@ void ImageControlEditor::applyChangedViewSettings(const juce::ValueTree& editorS
     analysisSettings.colours = phaseColours ? SpectrogramColours::phase : SpectrogramColours::frequency;
     analysisSettings.positionProfile = booleanSetting(editorState, SHOW_POSITION_PROFILE_PROPERTY);
     spectrogram.setPositionProfileShown(analysisSettings.positionProfile);
+    spectrogram.setPositionProfileRange(positionProfileRangeSetting(editorState));
     analysisSettingsDirty = true;
 }
 

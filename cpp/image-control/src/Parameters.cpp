@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <functional>
 #include <memory>
+#include <span>
 
 namespace esgrove::image_control
 {
@@ -60,6 +61,26 @@ std::unique_ptr<FiniteParameter> makeGainParameter(
 )
 {
     return plugin_shared::makeGainParameter(parameterId, name, minDecibels, maxDecibels, version);
+}
+
+/// Returns the number that a setting holds when it is one of the selectable choices, and the fallback otherwise,
+/// so a missing or hand-edited value never selects an unsupported one.
+double selectableSetting(
+    const juce::ValueTree& editorState,
+    const char* property,
+    const std::span<const double> choices,
+    const double fallback
+)
+{
+    const auto& value = editorState.getProperty(property);
+    if (value.isVoid()) {
+        return fallback;
+    }
+    const auto number = static_cast<double>(value);
+    const bool selectable = std::ranges::any_of(choices, [number](const double choice) {
+        return juce::approximatelyEqual(choice, number);
+    });
+    return selectable ? number : fallback;
 }
 }  // namespace
 
@@ -188,19 +209,18 @@ juce::Identifier linkPropertyName(const std::size_t band)
     return "link" + juce::String(band + 1);
 }
 
-/// Returns the saved history span when it is one of the selectable choices, and the default span otherwise,
-/// so a missing or hand-edited value never selects an unsupported span.
+/// Returns the saved history span.
 double historySpanSetting(const juce::ValueTree& editorState)
 {
-    const auto& value = editorState.getProperty(HISTORY_SECONDS_PROPERTY);
-    if (value.isVoid()) {
-        return DEFAULT_HISTORY_SECONDS;
-    }
-    const auto seconds = static_cast<double>(value);
-    const bool selectable = std::ranges::any_of(HISTORY_SPAN_CHOICES, [seconds](const double choice) {
-        return juce::approximatelyEqual(choice, seconds);
-    });
-    return selectable ? seconds : DEFAULT_HISTORY_SECONDS;
+    return selectableSetting(editorState, HISTORY_SECONDS_PROPERTY, HISTORY_SPAN_CHOICES, DEFAULT_HISTORY_SECONDS);
+}
+
+/// Returns the saved level range of the position profile, in dB.
+double positionProfileRangeSetting(const juce::ValueTree& editorState)
+{
+    return selectableSetting(
+        editorState, POSITION_PROFILE_RANGE_PROPERTY, POSITION_PROFILE_RANGE_CHOICES, DEFAULT_POSITION_PROFILE_RANGE_DB
+    );
 }
 
 /// Returns the readings the history graphs plot, both for a missing or unknown name,

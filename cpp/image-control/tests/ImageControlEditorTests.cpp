@@ -568,8 +568,9 @@ TEST(ImageControlEditor, SettingsCalloutUsesAnchorChromeAndNaturalContentHeight)
     const int border = callout->getBorderSize();
     const auto anchor = editor.getLocalArea(opener, opener->getLocalBounds());
     const int exactFitHeight = anchor.getBottom() + border * 2 + naturalHeight;
+    const int roomyHeight = exactFitHeight + 40;
     int previousHeight = 0;
-    for (const int height : {600, 680, exactFitHeight - 1, exactFitHeight, 1200, 600, 1200}) {
+    for (const int height : {600, 680, exactFitHeight - 1, exactFitHeight, roomyHeight, 600, roomyHeight}) {
         SCOPED_TRACE(height);
         editor.setSize(editor.getWidth(), height);
         const auto currentAnchor = editor.getLocalArea(opener, opener->getLocalBounds());
@@ -585,7 +586,7 @@ TEST(ImageControlEditor, SettingsCalloutUsesAnchorChromeAndNaturalContentHeight)
         if (height == 680) {
             EXPECT_GT(panel->getHeight(), previousHeight);
         }
-        if (height == 1200) {
+        if (height == roomyHeight) {
             EXPECT_GT(panel->getHeight(), 640);
             EXPECT_EQ(content->getWidth(), viewport->getWidth());
         }
@@ -601,7 +602,7 @@ TEST(ImageControlEditor, SettingsCalloutUsesAnchorChromeAndNaturalContentHeight)
     panel->showPreferences();
     EXPECT_TRUE(viewport->isVisible());
     EXPECT_TRUE(viewport->getVerticalScrollBar().isVisible());
-    editor.setSize(editor.getWidth(), 1200);
+    editor.setSize(editor.getWidth(), roomyHeight);
     EXPECT_EQ(panel->getHeight(), naturalHeight);
     EXPECT_FALSE(viewport->getVerticalScrollBar().isVisible());
     EXPECT_EQ(childOfType<juce::CallOutBox>(editor), callout);
