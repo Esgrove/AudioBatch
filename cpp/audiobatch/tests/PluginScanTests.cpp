@@ -576,6 +576,26 @@ void PluginScanTests::testUpdatedBundle()
     expect(knownPluginList.isListingUpToDate(bundle.getFullPathName(), format));
     expect(!scan(), "the removed class does not cause another scan");
 
+    beginTest("An update that only replaces files inside the bundle is found");
+    const auto folderTime = bundle.getLastModificationTime();
+    expect(moduleInfo.replaceWithText(makeModuleInfo({"Expander"})));
+    expect(moduleInfo.setLastModificationTime(folderTime + juce::RelativeTime::days(1)));
+    expect(bundle.getLastModificationTime() == folderTime);
+    expect(scan(), "a newer module description is read");
+    expect(
+        namesOf(knownPluginList) == juce::StringArray({"Elsewhere", "Expander"}),
+        namesOf(knownPluginList).joinIntoString(", ")
+    );
+    expect(!scan(), "the updated bundle is up to date");
+    const auto module = bundle.getChildFile("Contents/x86_64-win/Bundle.vst3");
+    expect(module.getParentDirectory().createDirectory());
+    expect(module.create());
+    expect(module.setLastModificationTime(folderTime + juce::RelativeTime::days(2)));
+    expect(scan(), "a newer module is read");
+    expect(!scan(), "the bundle with a newer module is up to date");
+    expect(moduleInfo.setLastModificationTime(folderTime));
+    expect(module.deleteFile());
+
     beginTest("A bundle that has no plugins left leaves the list");
     installVersion("3.0", {});
     expect(scan());
