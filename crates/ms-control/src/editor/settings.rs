@@ -61,6 +61,7 @@ fn scope_section(preferences: &ScopePreferences) -> Element<'static, Message> {
             choices.colors,
             choices.trace,
         ]))
+        .push(drop_down_row(choices.placement))
         .push(persistence_slider(
             choices.persistence.hint,
             preferences.persistence_seconds as f32,

@@ -20,7 +20,7 @@ use super::menus::MenuTarget;
 use super::scope::ScopeMessage;
 use super::scope::options::ScopeChange;
 use super::tests::Fixture;
-use crate::editor_preferences::{ScopeLayout, ScopeRendering};
+use crate::editor_preferences::{ScopeLayout, ScopePlacement, ScopeRendering};
 use crate::params::{
     BAND_COUNT_PARAMETER, BYPASS_PARAMETER, CROSSOVER_PARAMETERS, DELTA_PARAMETER, PAN_PARAMETER, Parameters,
     WIDTH_PARAMETER,
@@ -163,6 +163,23 @@ const SCENES: &[Scene] = &[
         prepare: |editor| {
             editor.resize(900.0, 900.0);
             editor.change(ScopeChange::Shown(true));
+        },
+    },
+    Scene {
+        name: "scope-left-smallest",
+        prepare: |editor| {
+            editor.resize(878.0, 512.0);
+            editor.change(ScopeChange::Shown(true));
+            editor.change(ScopeChange::Placement(ScopePlacement::Left));
+        },
+    },
+    Scene {
+        name: "scope-above-smallest",
+        prepare: |editor| {
+            editor.resize(740.0, 680.0);
+            editor.change(ScopeChange::Shown(true));
+            editor.change(ScopeChange::Placement(ScopePlacement::Above));
+            editor.change(ScopeChange::Layout(ScopeLayout::Grid));
         },
     },
     Scene {

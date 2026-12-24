@@ -9,7 +9,9 @@ use plugin_shared_framework::{
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
-/// Committed state of version 1.
+/// Committed state of version 1 with every field.
+const CURRENT: &[u8] = include_bytes!("../documents/state-v1-scope-placement.json");
+/// Committed state of version 1 from before the scope had a placement.
 const VERSION_ONE: &[u8] = include_bytes!("../documents/state-v1.json");
 /// Committed state of version 1 that also saves the width of the controls,
 /// which the size of the window supersedes.
@@ -32,9 +34,9 @@ fn restore(instance: &Instance, document: &Value) -> Result<(), StateError> {
 #[test]
 fn the_literal_document_saves_byte_for_byte() {
     let instance = Instance::new();
-    MsControl::restore_state(&instance, VERSION_ONE).expect("version-1 state");
+    MsControl::restore_state(&instance, CURRENT).expect("version-1 state");
     // The committed file is indented, and none of its strings contain whitespace.
-    let compact: Vec<u8> = VERSION_ONE
+    let compact: Vec<u8> = CURRENT
         .iter()
         .copied()
         .filter(|byte| !byte.is_ascii_whitespace())
@@ -58,7 +60,19 @@ fn documents_with_the_width_of_the_controls_stay_loadable() {
         .as_object_mut()
         .expect("editor")
         .remove("controls_width");
+    expected["editor"]["scope"]["placement"] = json!("Auto");
     assert_eq!(expected["geometry"], json!({"width": 1222.5, "height": 512.0}));
+    let saved: Value = serde_json::from_slice(&save(&instance)).expect("saved state");
+    assert_eq!(saved, expected);
+}
+
+/// A document from before the scope had a placement keeps everything else and opens the scope where Auto puts it.
+#[test]
+fn documents_without_a_placement_stay_loadable() {
+    let instance = Instance::new();
+    MsControl::restore_state(&instance, VERSION_ONE).expect("older state");
+    let mut expected: Value = serde_json::from_slice(VERSION_ONE).expect("document");
+    expected["editor"]["scope"]["placement"] = json!("Auto");
     let saved: Value = serde_json::from_slice(&save(&instance)).expect("saved state");
     assert_eq!(saved, expected);
 }
@@ -66,7 +80,7 @@ fn documents_with_the_width_of_the_controls_stay_loadable() {
 /// The committed document differs from a new instance in every field, so no field can go missing unnoticed.
 #[test]
 fn the_literal_document_has_no_default() {
-    let document: Value = serde_json::from_slice(VERSION_ONE).expect("document");
+    let document: Value = serde_json::from_slice(CURRENT).expect("document");
     let defaults: Value = serde_json::from_slice(&save(&Instance::new())).expect("defaults");
     assert_eq!(document["version"], defaults["version"]);
     for section in ["/parameters", "/editor/scope", "/geometry"] {

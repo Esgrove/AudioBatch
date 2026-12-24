@@ -40,6 +40,8 @@ pub struct ScopePreferences {
     pub paused: bool,
     /// Whether the plot shows one display or the grid.
     pub layout: ScopeLayout,
+    /// Side of the cards with the controls that the scope stands on.
+    pub placement: ScopePlacement,
     /// What the plot shows in the single layout.
     pub display: ScopeDisplay,
     /// What the quadrants of the grid layout show, from the top left to the bottom right.
@@ -82,6 +84,23 @@ pub enum ScopeLayout {
     Grid,
 }
 
+/// Side of the cards with the controls that the open scope stands on.
+/// Every side but `Auto` stays when the window changes its size.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub enum ScopePlacement {
+    /// The side where the scope is larger.
+    #[default]
+    Auto,
+    /// Right of the cards.
+    Right,
+    /// Left of the cards.
+    Left,
+    /// Below the cards.
+    Below,
+    /// Above the cards.
+    Above,
+}
+
 /// How the scope draws its picture.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub enum ScopeRendering {
@@ -101,12 +120,21 @@ impl EditorPreferences {
     }
 }
 
+impl ScopePreferences {
+    /// Returns the side of the open scope, or none while it is closed.
+    #[must_use]
+    pub fn open_placement(&self) -> Option<ScopePlacement> {
+        self.shown.then_some(self.placement)
+    }
+}
+
 impl Default for ScopePreferences {
     fn default() -> Self {
         Self {
             shown: false,
             paused: false,
             layout: ScopeLayout::default(),
+            placement: ScopePlacement::default(),
             display: ScopeDisplay::Lissajous,
             grid_displays: [
                 ScopeDisplay::Lissajous,
@@ -161,6 +189,7 @@ mod tests {
                 shown: true,
                 paused: true,
                 layout: ScopeLayout::Grid,
+                placement: ScopePlacement::Above,
                 display: ScopeDisplay::PolarSample,
                 grid_displays: [ScopeDisplay::MidSideHistory; SCOPE_QUADRANT_COUNT],
                 rendering: ScopeRendering::Solid,
@@ -222,6 +251,7 @@ mod tests {
             r#"{"scope":null}"#,
             r#"{"scope":{"unknown":1}}"#,
             r#"{"scope":{"display":"lissajous"}}"#,
+            r#"{"scope":{"placement":"Center"}}"#,
             r#"{"scope":{"grid_displays":["Lissajous"]}}"#,
             r#"{"scope":{"shown":1}}"#,
         ] {

@@ -9,6 +9,7 @@ use iced_baseview as iced;
 use ms_control_dsp::Listen;
 use plugin_shared_ui::controls::{Chrome, Dimmed, Direction, Symbol, at, control, hint};
 use plugin_shared_ui::particles::{ParticleStyle, particle_view};
+use plugin_shared_ui::setting::SettingChoice;
 use plugin_shared_ui::theme::ColorRole;
 
 use super::super::cards::panel;
@@ -68,7 +69,7 @@ impl EditorState {
             is_grid,
         )
         .id("scope-grid");
-        let content = filling_stack()
+        let mut content = filling_stack()
             .push(panel(layout.card))
             .push(icon_button(
                 Symbol::Arrow(Direction::Left),
@@ -99,30 +100,6 @@ impl EditorState {
             ))
             .push(at(
                 with_menu(
-                    MenuTarget::ScopeColors,
-                    value(
-                        colors_name(preferences.colors),
-                        stepped(&choices.colors, false),
-                        choices.colors.hint,
-                        layout.colors,
-                    ),
-                ),
-                layout.colors,
-            ))
-            .push(at(
-                with_menu(
-                    MenuTarget::ScopeRendering,
-                    value(
-                        rendering_name(preferences.rendering),
-                        stepped(&choices.rendering, false),
-                        choices.rendering.hint,
-                        layout.rendering,
-                    ),
-                ),
-                layout.rendering,
-            ))
-            .push(at(
-                with_menu(
                     MenuTarget::ScopePlot,
                     scope_plot(ScopePlot {
                         feed: Rc::clone(feed),
@@ -138,6 +115,25 @@ impl EditorState {
                 ),
                 layout.plot,
             ));
+        if let Some([colors, rendering]) = layout.looks {
+            let look = |target, name, choice: &SettingChoice<Message>, bounds| {
+                let button = value(name, stepped(choice, false), choice.hint, bounds);
+                at(with_menu(target, button), bounds)
+            };
+            content = content
+                .push(look(
+                    MenuTarget::ScopeColors,
+                    colors_name(preferences.colors),
+                    &choices.colors,
+                    colors,
+                ))
+                .push(look(
+                    MenuTarget::ScopeRendering,
+                    rendering_name(preferences.rendering),
+                    &choices.rendering,
+                    rendering,
+                ));
+        }
         let steps = StepMessages {
             left: previous,
             right: next,

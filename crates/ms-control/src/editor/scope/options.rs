@@ -7,12 +7,14 @@ use plugin_shared_ui::setting::{SettingChoice, SettingToggle, persistence_choice
 
 use super::super::Message;
 use super::ScopeMessage;
-use crate::editor_preferences::{ScopeLayout, ScopePreferences, ScopeRendering};
+use crate::editor_preferences::{ScopeLayout, ScopePlacement, ScopePreferences, ScopeRendering};
 
 /// Settings with several options, in the order of Settings and the context menus.
 pub struct ScopeChoices {
     /// One display or the grid.
     pub layout: SettingChoice<Message>,
+    /// Side of the cards that the scope stands on.
+    pub placement: SettingChoice<Message>,
     /// Display of the single layout or of one quadrant.
     pub display: SettingChoice<Message>,
     /// Particles or solid layers.
@@ -61,6 +63,8 @@ pub enum ScopeChange {
     FrameRate(bool),
     /// Arranges the plot.
     Layout(ScopeLayout),
+    /// Chooses the side of the cards.
+    Placement(ScopePlacement),
     /// Chooses the display of the single layout.
     Display(ScopeDisplay),
     /// Chooses the display of a quadrant of the grid.
@@ -93,6 +97,7 @@ impl ScopeChoices {
             )
             .title("Scope layout")
             .hint("Shows one display or four at once"),
+            placement: placement_choice(preferences.placement),
             display: display_choice(preferences, quadrant),
             rendering: SettingChoice::new(
                 "Rendering",
@@ -196,6 +201,7 @@ impl ScopeChange {
             Self::Paused(paused) => preferences.paused = paused,
             Self::FrameRate(shown) => preferences.show_fps = shown,
             Self::Layout(layout) => preferences.layout = layout,
+            Self::Placement(placement) => preferences.placement = placement,
             Self::Display(display) => preferences.display = display,
             Self::GridDisplay(quadrant, display) => {
                 if let Some(shown) = preferences.grid_displays.get_mut(quadrant) {
@@ -289,6 +295,27 @@ pub fn persistence_message(seconds: f32) -> Message {
     ScopeChange::Persistence((f64::from(seconds) * 100.0).round() / 100.0).message()
 }
 
+/// Describes the side of the cards that the scope stands on.
+fn placement_choice(selected: ScopePlacement) -> SettingChoice<Message> {
+    SettingChoice::new(
+        "Placement",
+        [
+            ("Auto", ScopePlacement::Auto),
+            ("Right", ScopePlacement::Right),
+            ("Left", ScopePlacement::Left),
+            ("Below", ScopePlacement::Below),
+            ("Above", ScopePlacement::Above),
+        ],
+        &selected,
+        |placement| ScopeChange::Placement(placement).message(),
+    )
+    .title("Scope placement")
+    .hint(
+        "Side of the controls that the scope stands on. Auto picks the larger place. \
+         In a window too small for both, the scope covers the controls",
+    )
+}
+
 /// Returns the text of a gain in whole decibels.
 fn gain_name(gain: ScopeGainChoice) -> Cow<'static, str> {
     gain.decibels()
@@ -323,6 +350,7 @@ mod tests {
     fn options_have_the_texts_of_the_editor() {
         let choices = ScopeChoices::new(&ScopePreferences::default(), 0);
         assert_eq!(labels(&choices.layout), ["Single", "Grid"]);
+        assert_eq!(labels(&choices.placement), ["Auto", "Right", "Left", "Below", "Above"]);
         assert_eq!(
             labels(&choices.display),
             [
@@ -351,8 +379,9 @@ mod tests {
     #[test]
     fn every_option_selects_itself() {
         type Select = fn(ScopeChoices) -> SettingChoice<Message>;
-        let settings: [Select; 8] = [
+        let settings: [Select; 9] = [
             |choices| choices.layout,
+            |choices| choices.placement,
             |choices| choices.display,
             |choices| choices.rendering,
             |choices| choices.colors,

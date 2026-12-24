@@ -11,7 +11,7 @@ use super::super::Message;
 use super::super::tests::Fixture;
 use super::options::{ScopeToggles, shown_display};
 use super::*;
-use crate::editor_preferences::{SCOPE_QUADRANT_COUNT, ScopePreferences, ScopeRendering};
+use crate::editor_preferences::{SCOPE_QUADRANT_COUNT, ScopePlacement, ScopePreferences, ScopeRendering};
 use crate::params::Parameters;
 
 impl Fixture {
@@ -59,6 +59,31 @@ fn every_switch_opens_the_same_card() {
     }
     editor.restore(|preferences| preferences.scope.shown = true);
     assert!(editor.state.content_layout().scope.is_some());
+}
+
+/// The setting moves the open scope at once and is saved, and a closed scope only remembers it.
+#[test]
+fn the_placement_moves_the_open_scope() {
+    let mut editor = Fixture::new(Parameters::new());
+    editor.resize(1080.0, 760.0);
+    editor.change(ScopeChange::Placement(ScopePlacement::Left));
+    assert_eq!(editor.state.content_layout().scope, None);
+    editor.change(ScopeChange::Shown(true));
+    let mut places = Vec::new();
+    for placement in [
+        ScopePlacement::Left,
+        ScopePlacement::Right,
+        ScopePlacement::Below,
+        ScopePlacement::Above,
+    ] {
+        editor.change(ScopeChange::Placement(placement));
+        assert_eq!(editor.scope_preferences().placement, placement);
+        let layout = editor.state.content_layout();
+        assert!(layout.controls.is_some());
+        let scope = layout.scope.expect("open scope");
+        assert!(!places.contains(&scope), "{placement:?}");
+        places.push(scope);
+    }
 }
 
 /// In the grid every command acts on the selected quadrant, and the others keep their displays.
@@ -149,7 +174,7 @@ fn the_card_fits_its_title_row() {
         let layout = ScopeCardLayout::new(card);
         assert!(layout.display.width >= 114.0);
         assert!(layout.plot.width >= 300.0 && layout.plot.height >= 190.0);
-        assert!(layout.plot.is_within(&card) && layout.rendering.is_within(&card));
+        assert!(layout.plot.is_within(&card) && layout.grid.is_within(&card));
     }
 }
 

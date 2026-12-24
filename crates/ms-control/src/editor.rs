@@ -460,7 +460,7 @@ impl EditorState {
                 size.height.max(smallest.height as f32),
             ),
             self.strip().band_count,
-            self.preferences().scope.shown,
+            self.preferences().scope.open_placement(),
         )
     }
 

@@ -7,7 +7,8 @@ use proptest::collection::vec;
 use proptest::prelude::*;
 
 /// Committed host states of every version.
-const STATES: [&[u8]; 2] = [
+const STATES: [&[u8]; 3] = [
+    include_bytes!("documents/state-v1-scope-placement.json"),
     include_bytes!("documents/state-v1.json"),
     include_bytes!("documents/state-v1-controls-width.json"),
 ];

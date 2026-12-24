@@ -139,6 +139,7 @@ impl EditorState {
     fn scope_items(&self) -> Vec<MenuItem<Message>> {
         let ScopeChoices {
             layout,
+            placement,
             display,
             rendering,
             colors,
@@ -150,6 +151,7 @@ impl EditorState {
         let ScopeToggles { paused, frame_rate, .. } = ScopeToggles::new(&self.preferences().scope);
         [
             layout,
+            placement,
             display,
             rendering,
             colors,

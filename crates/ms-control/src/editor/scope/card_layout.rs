@@ -3,7 +3,7 @@
 use iced::{Point, Rectangle, Size};
 use iced_baseview as iced;
 
-use super::super::layout::rectangle;
+use super::super::layout::{SCOPE_MIN_WIDTH, rectangle};
 use crate::editor_preferences::SCOPE_QUADRANT_COUNT;
 
 /// Space between the edge of the card and its contents.
@@ -36,23 +36,25 @@ pub struct ScopeCardLayout {
     pub next: Rectangle,
     /// Button of the grid.
     pub grid: Rectangle,
-    /// Button of the colors.
-    pub colors: Rectangle,
-    /// Button of the rendering.
-    pub rendering: Rectangle,
+    /// Buttons of the colors and of the rendering, which a card too narrow for the whole title row leaves out.
+    pub looks: Option<[Rectangle; 2]>,
     /// Plot below the title row.
     pub plot: Rectangle,
 }
 
 impl ScopeCardLayout {
     /// Places the title row above the plot, which takes the rest of the card.
+    /// Settings and the context menu also offer what a narrow card leaves out.
     #[must_use]
     pub fn new(card: Rectangle) -> Self {
         let content = card.shrink(PADDING);
         let button = |right: f32, width: f32| rectangle(right - width, content.y, width, TITLE_HEIGHT);
-        let rendering = button(content.x + content.width, CYCLE_WIDTH);
-        let colors = button(rendering.x - CONTROL_GAP, CYCLE_WIDTH);
-        let grid = button(colors.x - CONTROL_GAP, GRID_WIDTH);
+        let right = content.x + content.width;
+        let looks = (card.width >= SCOPE_MIN_WIDTH).then(|| {
+            let rendering = button(right, CYCLE_WIDTH);
+            [button(rendering.x - CONTROL_GAP, CYCLE_WIDTH), rendering]
+        });
+        let grid = button(looks.map_or(right, |[colors, _]| colors.x - CONTROL_GAP), GRID_WIDTH);
         let next = button(grid.x - CONTROL_GAP, STEP_WIDTH);
         let previous = button(content.x + STEP_WIDTH, STEP_WIDTH);
         let display = button(next.x, next.x - content.x - STEP_WIDTH);
@@ -63,8 +65,7 @@ impl ScopeCardLayout {
             display,
             next,
             grid,
-            colors,
-            rendering,
+            looks,
             plot: rectangle(content.x, content.y + title, content.width, content.height - title),
         }
     }
@@ -121,6 +122,7 @@ pub fn quadrant_area(plot: Rectangle, quadrant: usize) -> Rectangle {
 
 #[cfg(test)]
 mod tests {
+    use super::super::super::layout::CHOSEN_SCOPE_MIN_SIZE;
     use super::*;
 
     /// Positions of a small card, added up by hand from the C++ constants.
@@ -131,9 +133,23 @@ mod tests {
         assert_eq!(layout.display, rectangle(130.0, 58.0, 114.0, 24.0));
         assert_eq!(layout.next, rectangle(244.0, 58.0, 22.0, 24.0));
         assert_eq!(layout.grid, rectangle(270.0, 58.0, 24.0, 24.0));
-        assert_eq!(layout.colors, rectangle(298.0, 58.0, 74.0, 24.0));
-        assert_eq!(layout.rendering, rectangle(376.0, 58.0, 74.0, 24.0));
+        assert_eq!(
+            layout.looks,
+            Some([rectangle(298.0, 58.0, 74.0, 24.0), rectangle(376.0, 58.0, 74.0, 24.0)])
+        );
         assert_eq!(layout.plot, rectangle(108.0, 88.0, 342.0, 312.0));
+    }
+
+    /// The smallest card at a chosen side keeps the display with its arrows and the grid.
+    #[test]
+    fn a_narrow_card_has_a_short_title_row() {
+        let layout = ScopeCardLayout::new(Rectangle::with_size(CHOSEN_SCOPE_MIN_SIZE));
+        assert_eq!(layout.looks, None);
+        assert_eq!(layout.previous, rectangle(8.0, 8.0, 22.0, 24.0));
+        assert_eq!(layout.display, rectangle(30.0, 8.0, 122.0, 24.0));
+        assert_eq!(layout.next, rectangle(152.0, 8.0, 22.0, 24.0));
+        assert_eq!(layout.grid, rectangle(178.0, 8.0, 24.0, 24.0));
+        assert_eq!(layout.plot, rectangle(8.0, 38.0, 194.0, 114.0));
     }
 
     /// The quadrants cover the plot, and a press finds the one below it.

@@ -16,6 +16,8 @@ use crate::editor_preferences::{ScopeLayout, ScopePreferences};
 const LABEL_SIZE: Size = Size::new(36.0, 14.0);
 /// Distance of a label from the edge of its area.
 const LABEL_INSET: f32 = 4.0;
+/// Smallest number of labels that a small pane shows.
+const LEAST_LABELS: usize = 3;
 /// Distance from a guide line to the center of the label beside it.
 const LABEL_BESIDE: f32 = 14.0;
 /// Distance from a level guide to the center of the label below it.
@@ -109,7 +111,7 @@ impl PaneGeometry {
     /// Returns the labels of the pane, which all lie inside it:
     /// the names of the channels, of Mid and Side, and of the ends of the axes,
     /// and the levels of the guides that have room for them.
-    /// A label in a place that a readout covers is left out.
+    /// A label that touches another one or a shown readout is left out.
     #[must_use]
     pub fn labels(&self, range: MeterRange, history_seconds: f64, covered: &[Rectangle]) -> Vec<ScopeLabel> {
         let mut labels = match self.display {
@@ -130,6 +132,7 @@ impl PaneGeometry {
             }
             ScopeDisplay::PositionHistogram => self.position_labels(range),
         };
+        leave_out_touching(&mut labels);
         labels.retain(|label| covered.iter().all(|area| label.bounds.intersection(area).is_none()));
         labels
     }
@@ -320,6 +323,22 @@ fn labelled_levels(range: MeterRange, length: f32) -> impl Iterator<Item = i16> 
     guide_levels(range).filter(move |decibels| f32::from(decibels / LEVEL_GUIDE_DECIBELS) % step == 0.0)
 }
 
+/// Leaves out the labels that touch an earlier one, which happens in a small pane.
+/// A pane with room for only one or two has none, because they would explain nothing without the others.
+fn leave_out_touching(labels: &mut Vec<ScopeLabel>) {
+    let mut kept: Vec<Rectangle> = Vec::with_capacity(labels.len());
+    labels.retain(|label| {
+        let has_room = kept.iter().all(|other| other.intersection(&label.bounds).is_none());
+        if has_room {
+            kept.push(label.bounds);
+        }
+        has_room
+    });
+    if labels.len() < LEAST_LABELS {
+        labels.clear();
+    }
+}
+
 /// Returns the bottom left corner of an area.
 const fn bottom_left(area: Rectangle) -> Point {
     Point::new(area.x, area.y + area.height)
@@ -332,6 +351,7 @@ const fn bottom_right(area: Rectangle) -> Point {
 
 #[cfg(test)]
 mod tests {
+    use super::super::super::layout::CHOSEN_SCOPE_MIN_SIZE;
     use super::super::card_layout::{ScopeCardLayout, quadrant_area};
     use super::*;
     use crate::editor_preferences::SCOPE_QUADRANT_COUNT;
@@ -355,9 +375,10 @@ mod tests {
         PaneGeometry::new(panes.first().expect("one pane"), plot)
     }
 
-    /// Checks that every label of a display stays inside its pane, alone and in the grid.
-    fn check_labels(display: ScopeDisplay, plot: Rectangle) {
-        for layout in [ScopeLayout::Single, ScopeLayout::Grid] {
+    /// Checks that every label of a display stays inside its pane without touching another one,
+    /// alone and in the grid, whose quadrants show at least a number of them.
+    fn check_labels(display: ScopeDisplay, plot: Rectangle, least_in_grid: usize) {
+        for (layout, least) in [(ScopeLayout::Single, 3), (ScopeLayout::Grid, least_in_grid)] {
             let preferences = ScopePreferences {
                 layout,
                 grid_displays: [display; SCOPE_QUADRANT_COUNT],
@@ -367,7 +388,15 @@ mod tests {
                 for pane in panes(&preferences, plot.size()) {
                     let geometry = PaneGeometry::new(&pane, plot);
                     let labels = geometry.labels(range, 10.0, &[]);
-                    assert!(labels.len() >= 3, "{display:?}");
+                    assert!(labels.len() >= least, "{display:?} {layout:?}");
+                    for (index, label) in labels.iter().enumerate() {
+                        for other in labels.iter().skip(index + 1) {
+                            assert!(
+                                label.bounds.intersection(&other.bounds).is_none(),
+                                "{label:?} {other:?}"
+                            );
+                        }
+                    }
                     for label in labels {
                         assert!(
                             label.bounds.is_within(&geometry.area),
@@ -385,8 +414,13 @@ mod tests {
         for (width, height) in [(358.0, 414.0), (720.0, 334.0), (720.0, 240.0), (2020.0, 240.0)] {
             let plot = ScopeCardLayout::new(rectangle(0.0, 0.0, width, height)).plot;
             for display in ScopeDisplay::ALL {
-                check_labels(display, plot);
+                check_labels(display, plot, 3);
             }
+        }
+        // A quadrant of the smallest scope at a chosen side has no room for the labels of some displays.
+        let smallest = ScopeCardLayout::new(Rectangle::with_size(CHOSEN_SCOPE_MIN_SIZE)).plot;
+        for display in ScopeDisplay::ALL {
+            check_labels(display, smallest, 0);
         }
     }
 

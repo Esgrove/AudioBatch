@@ -2,13 +2,15 @@
 //!
 //! The cards share the whole window, whose size the user chooses.
 //! The width goes to the sliders and the peak meters, and most of the height to the scope or the bands.
-//! The open scope stands beside the cards, below them, or in the place of the cards with the controls.
+//! The open scope stands at a side of the cards, or in the place of the cards with the controls.
 
 use iced::{Point, Rectangle, Size};
 use iced_baseview as iced;
 use ms_control_dsp::{MAX_BANDS, MIN_BANDS};
 use plugin_shared_ui::controls::TOOLBAR_HEIGHT;
 use plugin_shared_ui::meters::{CORRELATION_HEIGHT, MeterGeometry, peak_scale_bounds};
+
+use crate::editor_preferences::ScopePlacement;
 
 /// Number of cards with the main controls: Input, Levels, Image, and Output.
 pub const MAIN_CARD_COUNT: usize = 4;
@@ -110,10 +112,13 @@ const METERS_CARD_HEIGHT: f32 = CARD_PADDING.mul_add(2.0, CORRELATION_HEIGHT);
 const CARDS_MIN_HEIGHT: f32 = CARD_GAP.mul_add(2.0, MAIN_CARD_HEIGHT + BANDS_CARD_HEIGHT + METERS_CARD_HEIGHT);
 /// Smallest width of the cards beside the scope, which keeps the four sliders of a band row readable.
 const CARDS_MIN_WIDTH: f32 = 640.0;
-/// Smallest width of the scope beside the cards, which fits the longest display name in its title row.
-const SCOPE_MIN_WIDTH: f32 = 358.0;
-/// Smallest height of the scope below the cards.
+/// Smallest width that `Auto` gives the scope beside the cards, which fits its whole title row.
+pub const SCOPE_MIN_WIDTH: f32 = 358.0;
+/// Smallest height that `Auto` gives the scope below the cards.
 const SCOPE_MIN_HEIGHT: f32 = 240.0;
+/// Smallest size of the scope at a chosen side,
+/// whose width fits the longest display name in its short title row.
+pub const CHOSEN_SCOPE_MIN_SIZE: Size = Size::new(210.0, 160.0);
 /// Height that the main cards gain in a higher window.
 const MAIN_CARD_GROWTH: Growth = Growth {
     share: 0.3,
@@ -291,9 +296,9 @@ struct Growth {
 }
 
 impl ContentLayout {
-    /// Places everything in a window of a size.
+    /// Places everything in a window of a size, with the open scope at its side of the cards.
     #[must_use]
-    pub fn new(size: Size, band_count: usize, scope_open: bool) -> Self {
+    pub fn new(size: Size, band_count: usize, scope: Option<ScopePlacement>) -> Self {
         let mut area = Area(inset(Rectangle::with_size(size), MARGIN));
         let header = HeaderLayout::new(area.top(HEADER_HEIGHT));
         let toolbar = header.toolbar.unwrap_or_else(|| {
@@ -309,7 +314,7 @@ impl ContentLayout {
             rectangle(size.width - MARGIN, area.0.y, MARGIN, area.0.height),
             Size::new(MARGIN, SCOPE_HANDLE_LENGTH),
         );
-        let sections = Sections::new(area.0, scope_open);
+        let sections = Sections::new(area.0, scope);
         let mut cards = Area(sections.cards);
         let extra_height = cards.0.height - CARDS_MIN_HEIGHT;
         let (controls, meters) = if sections.shows_controls {
@@ -535,46 +540,50 @@ impl MetersLayout {
 impl Sections {
     /// Divides the area below the header.
     ///
-    /// Beside the cards, the scope shares the width that both have beyond their smallest ones, up to a square.
-    /// Below them, it takes the full width and all the height that the cards do not need.
-    /// Where both fit, it goes where its shorter side is longer.
-    /// Where neither fits, it takes the place of all cards but the Meters card.
-    fn new(area: Rectangle, scope_open: bool) -> Self {
-        if !scope_open {
-            return Self {
-                cards: area,
-                scope: None,
-                shows_controls: true,
-            };
-        }
-        let spare_width = area.width - CARDS_MIN_WIDTH - CARD_GAP - SCOPE_MIN_WIDTH;
-        let width_beside = spare_width.mul_add(0.5, SCOPE_MIN_WIDTH).floor().min(area.height);
-        let height_below = area.height - CARDS_MIN_HEIGHT - CARD_GAP;
-        let fits_beside = spare_width >= 0.0;
-        let fits_below = height_below >= SCOPE_MIN_HEIGHT;
+    /// A chosen side stays the same at every size.
+    /// Where the scope has no room there, it takes the place of all cards but the Meters card.
+    fn new(area: Rectangle, scope: Option<ScopePlacement>) -> Self {
         let mut rest = Area(area);
-        if fits_beside && (!fits_below || width_beside >= area.width.min(height_below)) {
-            let scope = rest.right(width_beside);
-            rest.skip_right(CARD_GAP);
-            return Self {
-                cards: rest.0,
-                scope: Some(scope),
-                shows_controls: true,
-            };
-        }
-        let cards = if fits_below {
-            let cards = rest.top(CARDS_MIN_HEIGHT);
-            rest.skip_top(CARD_GAP);
-            cards
-        } else {
-            let meters = rest.bottom(METERS_CARD_HEIGHT);
-            rest.skip_bottom(CARD_GAP);
-            meters
+        let width = width_beside(area.size());
+        let height = height_below(area.size());
+        let has_width = width >= CHOSEN_SCOPE_MIN_SIZE.width;
+        let has_height = height >= CHOSEN_SCOPE_MIN_SIZE.height;
+        let side = match scope {
+            Some(ScopePlacement::Auto) => automatic_side(area.size()),
+            side => side,
+        };
+        let (scope, shows_controls) = match side {
+            None if scope.is_none() => (None, true),
+            Some(ScopePlacement::Right) if has_width => {
+                let scope = rest.right(width);
+                rest.skip_right(CARD_GAP);
+                (Some(scope), true)
+            }
+            Some(ScopePlacement::Left) if has_width => {
+                let scope = rest.left(width);
+                rest.skip_left(CARD_GAP);
+                (Some(scope), true)
+            }
+            Some(ScopePlacement::Below) if has_height => {
+                let scope = rest.bottom(height);
+                rest.skip_bottom(CARD_GAP);
+                (Some(scope), true)
+            }
+            Some(ScopePlacement::Above) if has_height => {
+                let scope = rest.top(height);
+                rest.skip_top(CARD_GAP);
+                (Some(scope), true)
+            }
+            _ => {
+                let scope = rest.top(area.height - METERS_CARD_HEIGHT - CARD_GAP);
+                rest.skip_top(CARD_GAP);
+                (Some(scope), false)
+            }
         };
         Self {
-            cards,
-            scope: Some(rest.0),
-            shows_controls: fits_below,
+            cards: rest.0,
+            scope,
+            shows_controls,
         }
     }
 }
@@ -660,6 +669,34 @@ pub const fn rectangle(x: f32, y: f32, width: f32, height: f32) -> Rectangle {
     Rectangle::new(Point::new(x, y), Size::new(width, height))
 }
 
+/// Returns the side where the shorter side of the scope is longer, or none where no side has room for it.
+fn automatic_side(area: Size) -> Option<ScopePlacement> {
+    let (width, height) = (width_beside(area), height_below(area));
+    let fits_below = height >= SCOPE_MIN_HEIGHT;
+    if width >= SCOPE_MIN_WIDTH && (!fits_below || width >= area.width.min(height)) {
+        Some(ScopePlacement::Right)
+    } else {
+        fits_below.then_some(ScopePlacement::Below)
+    }
+}
+
+/// Returns the width that the scope has beside the cards in an area, which is negative where it has no room.
+/// It shares the width that both have beyond their smallest ones, up to a square,
+/// and gives up its own width first where that is missing.
+fn width_beside(area: Size) -> f32 {
+    let spare = area.width - CARDS_MIN_WIDTH - CARD_GAP - SCOPE_MIN_WIDTH;
+    if spare < 0.0 {
+        SCOPE_MIN_WIDTH + spare
+    } else {
+        spare.mul_add(0.5, SCOPE_MIN_WIDTH).floor().min(area.height)
+    }
+}
+
+/// Returns the height that the scope has below or above the cards in an area: all that they do not need.
+const fn height_below(area: Size) -> f32 {
+    area.height - CARDS_MIN_HEIGHT - CARD_GAP
+}
+
 /// Moves a band count into the supported range.
 const fn clamped_band_count(band_count: usize) -> usize {
     if band_count < MIN_BANDS {
@@ -711,9 +748,18 @@ mod tests {
     /// Lowest window whose main cards have the sizes worked out by hand below.
     const NARROW: Size = Size::new(800.0, 512.0);
 
+    /// Every choice of the side of the scope.
+    const PLACEMENTS: [ScopePlacement; 5] = [
+        ScopePlacement::Auto,
+        ScopePlacement::Right,
+        ScopePlacement::Left,
+        ScopePlacement::Below,
+        ScopePlacement::Above,
+    ];
+
     /// Returns the cards with the controls of a window with a closed scope.
     fn controls(size: Size, band_count: usize) -> ControlCards {
-        ContentLayout::new(size, band_count, false)
+        ContentLayout::new(size, band_count, None)
             .controls
             .expect("cards of a closed scope")
     }
@@ -779,7 +825,7 @@ mod tests {
             [sizes.minimum, sizes.default, sizes.maximum].map(size),
             [SMALLEST, DEFAULT, LARGEST]
         );
-        let layout = ContentLayout::new(SMALLEST, MAX_BANDS, false);
+        let layout = ContentLayout::new(SMALLEST, MAX_BANDS, None);
         assert_eq!(
             cards(&layout).iter().map(|card| card.height).sum::<f32>(),
             142.0_f32.mul_add(4.0, 184.0 + 72.0)
@@ -792,7 +838,7 @@ mod tests {
     /// Header positions of a narrow window, worked out by hand from both margins.
     #[test]
     fn the_header_starts_at_both_margins() {
-        let layout = ContentLayout::new(NARROW, 2, false);
+        let layout = ContentLayout::new(NARROW, 2, None);
         assert_eq!(
             layout.header,
             HeaderLayout {
@@ -824,7 +870,7 @@ mod tests {
             (1455.0, 254.0, rectangle(318.0, 10.0, 552.0, 32.0)),
         ] {
             let size = Size::new(width, 512.0);
-            let layout = ContentLayout::new(size, 2, false);
+            let layout = ContentLayout::new(size, 2, None);
             assert_eq!(layout.toolbar, toolbar, "{width}");
             assert_eq!(layout.header.toolbar.is_some(), toolbar.y < 40.0);
             assert_eq!([layout.header.undo.x, layout.header.redo.x], [undo, undo + 28.0]);
@@ -907,7 +953,7 @@ mod tests {
     /// The levels of the scale start and end with those of the bars above it.
     #[test]
     fn the_scale_spans_the_levels_of_the_meters() {
-        let meters = ContentLayout::new(NARROW, 2, false).meters;
+        let meters = ContentLayout::new(NARROW, 2, None).meters;
         assert_eq!(meters.card, rectangle(10.0, 430.0, 780.0, 72.0));
         assert_eq!(meters.mid, rectangle(22.0, 444.0, 456.0, 14.0));
         assert_eq!(meters.side, rectangle(22.0, 460.0, 456.0, 14.0));
@@ -918,7 +964,7 @@ mod tests {
         let levels = MeterGeometry::new(meters.mid, true).levels;
         assert_eq!(meters.scale.center_x(), levels.center_x());
         assert!(meters.scale.width > levels.width);
-        let wide = ContentLayout::new(LARGEST, 2, false).meters;
+        let wide = ContentLayout::new(LARGEST, 2, None).meters;
         assert_eq!(wide.correlation.width, 260.0);
     }
 
@@ -928,7 +974,7 @@ mod tests {
     fn a_higher_window_gives_its_height_to_the_bands() {
         let height = |card: Rectangle| card.height;
         for (extra, main, meters) in [(100.0, 30.0, 12.0), (30.0, 9.0, 6.0), (688.0, 60.0, 12.0)] {
-            let layout = ContentLayout::new(Size::new(800.0, 512.0 + extra), 4, false);
+            let layout = ContentLayout::new(Size::new(800.0, 512.0 + extra), 4, None);
             let cards = cards(&layout);
             assert_eq!(
                 cards.iter().copied().map(height).collect::<Vec<_>>(),
@@ -972,13 +1018,67 @@ mod tests {
                 (size(1080.0, 1200.0), rectangle(10.0, 472.0, 1060.0, 718.0), true),
                 (LARGEST, rectangle(1165.0, 50.0, 865.0, 1140.0), true),
             ] {
-                let layout = ContentLayout::new(window, bands, true);
+                let layout = ContentLayout::new(window, bands, Some(ScopePlacement::Auto));
                 assert_eq!(layout.scope, Some(scope), "{window:?}");
                 assert_eq!(layout.controls.is_some(), control_cards, "{window:?}");
-                let closed = ContentLayout::new(window, bands, false);
+                let closed = ContentLayout::new(window, bands, None);
                 assert_eq!((closed.scope, closed.controls.is_some()), (None, true));
                 assert_eq!(closed.header, layout.header);
                 assert_eq!(closed.scope_handle, layout.scope_handle);
+            }
+        }
+    }
+
+    /// A chosen side holds at every window size: the scope is there or in the place of the control cards.
+    /// It takes the side as soon as there is room for the smallest scope.
+    #[test]
+    fn a_chosen_side_holds_at_every_size() {
+        for placement in &PLACEMENTS[1..] {
+            let is_beside = matches!(placement, ScopePlacement::Right | ScopePlacement::Left);
+            for width in (720..=2020).step_by(4) {
+                for height in (414..=1140).step_by(6) {
+                    let area = rectangle(10.0, 88.0, width as f32, height as f32);
+                    let place = format!("{placement:?} in {width} by {height}");
+                    let Sections {
+                        cards,
+                        scope,
+                        shows_controls,
+                    } = Sections::new(area, Some(*placement));
+                    let scope = scope.expect("open scope");
+                    let has_room = if is_beside { width >= 858 } else { height >= 582 };
+                    assert_eq!(shows_controls, has_room, "{place}");
+                    assert!(cards.is_within(&area) && scope.is_within(&area), "{place}");
+                    let gap = CARD_GAP - 0.5;
+                    let reach = rectangle(
+                        cards.x - gap,
+                        cards.y - gap,
+                        gap.mul_add(2.0, cards.width),
+                        gap.mul_add(2.0, cards.height),
+                    );
+                    assert!(reach.intersection(&scope).is_none(), "{place}");
+                    if !has_room {
+                        assert_eq!(cards.height, METERS_CARD_HEIGHT, "{place}");
+                        assert!(scope.y < cards.y, "{place}");
+                        continue;
+                    }
+                    assert!(
+                        cards.width >= CARDS_MIN_WIDTH && cards.height >= CARDS_MIN_HEIGHT,
+                        "{place}"
+                    );
+                    let Size { width, height } = CHOSEN_SCOPE_MIN_SIZE;
+                    assert!(scope.width >= width && scope.height >= height, "{place}");
+                    let sides = [
+                        scope.x > cards.x,
+                        scope.x < cards.x,
+                        scope.y > cards.y,
+                        scope.y < cards.y,
+                    ];
+                    assert_eq!(
+                        sides,
+                        std::array::from_fn(|side| PLACEMENTS[side + 1] == *placement),
+                        "{place}"
+                    );
+                }
             }
         }
     }
@@ -992,11 +1092,11 @@ mod tests {
                 .is_some_and(|shared| shared.width >= 0.01 && shared.height >= 0.01)
         };
         for bands in MIN_BANDS..=MAX_BANDS {
-            for scope in [false, true] {
+            for scope in PLACEMENTS.map(Some).into_iter().chain([None]) {
                 for width in [
-                    740.0, 741.0, 800.4, 1025.0, 1026.0, 1029.5, 1030.0, 1080.0, 1600.3, 2040.0,
+                    740.0, 741.0, 800.4, 877.0, 878.0, 1025.0, 1026.0, 1029.5, 1030.0, 1080.0, 1600.3, 2040.0,
                 ] {
-                    for height in [512.0, 513.0, 600.6, 759.0, 760.0, 900.2, 1200.0] {
+                    for height in [512.0, 513.0, 600.6, 679.0, 680.0, 759.0, 760.0, 900.2, 1200.0] {
                         let size = Size::new(width, height);
                         let layout = ContentLayout::new(size, bands, scope);
                         let content = Rectangle::with_size(size);
