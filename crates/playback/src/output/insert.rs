@@ -259,9 +259,11 @@ impl InsertRenderer {
 
 impl InsertPlayback {
     /// Invalidates processing state and requests fresh input from the audible cursor if input was consumed.
+    /// Playback that ran to the end has no unheard input, and its generation stays so the next play starts over.
     /// Only the callback advances this generation, and the decoder reads the request without a callback-side lock.
     fn invalidate(&mut self, shared: &SharedState) {
-        if !self.needs_reset && self.start_position.is_some() && self.latency > 0 {
+        let has_ended = shared.ended_generation.load(Ordering::Acquire) == self.generation;
+        if !self.needs_reset && self.start_position.is_some() && self.latency > 0 && !has_ended {
             let next = self.generation.wrapping_add(1).max(1);
             if shared
                 .generation
@@ -1119,6 +1121,36 @@ mod test_insert_playback {
                 assert_close(sample, ramp(index as u64 + 100) * fade, "rebuffered frame");
             }
             assert_eq!(harness.position(), 200);
+        }
+    }
+
+    #[test]
+    fn a_chain_change_after_the_end_leaves_the_next_play_starting_over() {
+        for transition in ["swap", "removal", "latency", "compensation"] {
+            let ProbedInsert { insert, probe } = FakeInsert::with_probe(131, 0);
+            let mut harness = Harness::with_insert(insert);
+            harness.push(0, 200, ramp);
+            harness.shared.finished_generation.store(1, Ordering::Release);
+            harness.render(400);
+            assert!(harness.shared.ended.load(Ordering::Relaxed));
+            assert_eq!(harness.shared.restart_seconds(), Some(0.0));
+            match transition {
+                "swap" => {
+                    let ProbedInsert { insert: next, .. } = FakeInsert::with_probe(17, 0);
+                    harness.control.set(Some(next)).expect("room for replacement");
+                }
+                "removal" => harness.control.set(None).expect("room for removal"),
+                "latency" => probe.latency.store(17, Ordering::Relaxed),
+                _ => harness.shared.latency_compensation.store(false, Ordering::Relaxed),
+            }
+            harness.render(64);
+            assert_eq!(
+                harness.shared.restart_seconds(),
+                Some(0.0),
+                "{transition}: one play starts over"
+            );
+            assert_eq!(harness.shared.rebuffer_generation.load(Ordering::Acquire), 0);
+            assert_eq!(harness.position(), 200, "{transition}");
         }
     }
 
