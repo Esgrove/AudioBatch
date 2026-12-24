@@ -700,6 +700,8 @@ set(AUDIOBATCH_GUI_SOURCES
     "src/gui/components/PluginChainSlotRow.h"
     "src/gui/SecondarySortTableHeader.cpp"
     "src/gui/SecondarySortTableHeader.h"
+    "src/gui/UserGuide.cpp"
+    "src/gui/UserGuide.h"
     "src/gui/components/PreviewWorkspace.cpp"
     "src/gui/components/PreviewWorkspace.h"
     "src/gui/components/StatusBar.cpp"
@@ -764,6 +766,7 @@ juce_add_binary_data(
     Assets
     NAMESPACE BinaryData
     SOURCES "${AUDIOBATCH_ASSETS_DIR}/RobotoMono-Regular.ttf" "${AUDIOBATCH_ASSETS_DIR}/Roboto-Regular.ttf"
+            "${REPOSITORY_ROOT}/docs/user-guide/html/AudioBatch-User-Guide.html"
 )
 
 target_sources(AudioBatch PRIVATE ${AUDIOBATCH_GUI_SOURCES} "src/gui/Main.cpp")
@@ -1041,6 +1044,7 @@ if(BUILD_TESTING)
             "tests/TestHelpers.h"
             "tests/TestMain.cpp"
             "tests/TestSuites.h"
+            "tests/UserGuideTests.cpp"
             "tests/UtilsTests.cpp"
     )
 

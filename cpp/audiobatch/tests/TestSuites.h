@@ -89,6 +89,8 @@ std::unique_ptr<juce::UnitTest> createSpectrogramFixtureTests();
 std::unique_ptr<juce::UnitTest> createPlaybackStatusTests();
 /// Creates the suite that checks click-and-release seeking with the production preview transport.
 std::unique_ptr<juce::UnitTest> createPreviewSeekTests();
+/// Creates the suite that checks writing the embedded user guide.
+std::unique_ptr<juce::UnitTest> createUserGuideTests();
 /// Creates the suite that checks the shared file, format, string, cancellation, and decode failure helpers.
 std::unique_ptr<juce::UnitTest> createUtilsTests();
 }  // namespace audiobatch::tests

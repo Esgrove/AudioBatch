@@ -9,6 +9,7 @@
 #include "gui/components/CustomLookAndFeel.h"
 #include "gui/GuiLayout.h"
 #include "gui/LiveChain.h"
+#include "gui/UserGuide.h"
 #include "utils/AppInfo.h"
 #include "utils/FileUtils.h"
 #include "utils/GuiUtils.h"
@@ -36,6 +37,7 @@ enum class MenuItemId : std::uint8_t {
     clearFiles,
     reanalyzeSelected,
     supportedFormats,
+    userGuide,
     clearChain,
     scanPlugins,
     normalizeAll,
@@ -280,6 +282,7 @@ juce::PopupMenu MainWindow::getMenuForIndex(const int topLevelMenuIndex, const j
             appendOptionsMenuItems(menu);
             break;
         case 3:
+            addMenuItem(menu, MenuItemId::userGuide, "User Guide");
             addMenuItem(menu, MenuItemId::supportedFormats, "Normalization Format Support...");
             menu.addSeparator();
             addCommandItem(menu, commandManager, CommandId::about);
@@ -334,6 +337,9 @@ void MainWindow::menuItemSelected(const int menuItemID, int topLevelMenuIndex)
             break;
         case MenuItemId::supportedFormats:
             getAudioBatch().showSupportedNormalizationFormats();
+            break;
+        case MenuItemId::userGuide:
+            openUserGuide(getContentComponent());
             break;
         case MenuItemId::clearChain:
             getAudioBatch().getLiveChain().clearChain();
