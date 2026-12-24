@@ -497,7 +497,7 @@ Keep exceptions narrow, and revisit them when their technical constraints change
   Keep positional arguments and `--` passthrough intact.
   Common pairs include `-h/--help`, `-v/--verbose`, `-d/--debug`, `-c/--check` in checkers,
   `-c/--clean` in builders, `-j/--jobs`, `-t/--test`, `-V/--validate`, `-L/--validation-level`,
-  `-N/--no-build`, `-B/--build-only`, and `-A/--artifacts`.
+  `-N/--no-build`, `-B/--build-only`, `-A/--artifacts`, `-f/--fix`, and `-F/--fail-fast`.
   Parameter-taking shell entry points print useful help and exit successfully
   before builds, installations, required-tool checks, or other side effects.
   Use `REPO_ROOT` from root `common.sh` for repository-level paths.

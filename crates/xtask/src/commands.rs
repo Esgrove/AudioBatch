@@ -51,7 +51,7 @@ pub struct RunnerArguments {
     #[arg(short, long)]
     jobs: Option<usize>,
     /// Stop starting new tasks after the first failure
-    #[arg(short, long)]
+    #[arg(short = 'F', long)]
     fail_fast: bool,
     /// Print the commands without running them
     #[arg(short, long)]
@@ -155,7 +155,7 @@ pub struct FormatArguments {
 #[derive(Args, Clone, Debug)]
 pub struct LintArguments {
     /// Apply the fixes that Clippy and clang-tidy offer, also in a dirty working tree
-    #[arg(long)]
+    #[arg(short, long)]
     fix: bool,
     /// Lint only the C++ sources changed since the last commit, including new ones and the ones of changed headers
     #[arg(short = 'C', long, conflicts_with = "staged")]
@@ -182,7 +182,7 @@ pub struct PackageArguments {
     #[arg(short = 'P', long, value_enum, default_value_t)]
     plugin: PluginSelection,
     /// Plugin formats to include on macOS
-    #[arg(short = 'F', long, value_enum, default_value_t)]
+    #[arg(short, long, value_enum, default_value_t)]
     formats: Formats,
     /// Delete the distribution builds first
     #[arg(short, long, conflicts_with = "no_build")]
@@ -467,7 +467,7 @@ fn repository() -> Result<Project> {
 
 #[cfg(test)]
 mod test_command_line {
-    use clap::Parser as _;
+    use clap::{CommandFactory as _, Parser as _};
 
     use super::{Cli, Command, is_general_help};
 
@@ -485,6 +485,22 @@ mod test_command_line {
         }
         let help = Cli::try_parse_from(["audiobatch-xtask", "--help"]).expect_err("help is an error");
         assert!(is_general_help(&help));
+    }
+
+    #[test]
+    fn the_lint_options_separate_fixing_from_failing_fast() {
+        Cli::command().debug_assert();
+        for (option, fix, fail_fast) in [("-f", true, false), ("-F", false, true)] {
+            let cli = Cli::try_parse_from(["audiobatch-xtask", "lint", option]).expect("the option parses");
+            let Some(Command::Lint(arguments)) = cli.command else {
+                panic!("lint is a direct subcommand");
+            };
+            assert_eq!(
+                (arguments.fix, arguments.runner.fail_fast),
+                (fix, fail_fast),
+                "{option}"
+            );
+        }
     }
 
     #[test]
