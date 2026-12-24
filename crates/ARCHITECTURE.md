@@ -696,6 +696,7 @@ and the UI thread drops it after `take_retired_inserts` on its next plugin tick.
 The callback swaps only while the retire queue has room, so it never drops an insert itself.
 `InsertRenderer` in `crates/playback/src/output/insert.rs` applies the file's custom gain only in front of the insert.
 It resets the insert after a stop, seek, or insert change,
+at the position of the first decoded frame, because the playhead of a loading file is not known before that,
 and pre-rolls its latency in silence when latency compensation is on.
 Pausing preserves buffered input and plugin state, so resuming does not skip unheard frames or repeat the pre-roll.
 At the end of the file it feeds silence for the latency and the tail while the playhead waits.

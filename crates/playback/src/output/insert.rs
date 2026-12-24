@@ -179,7 +179,7 @@ impl InsertRenderer {
             playback.active = false;
             return;
         }
-        playback.follow_transport(insert, shared, generation, device.rate);
+        playback.follow_transport(insert, shared, frames, generation, device.rate);
         if !playback.active {
             drop_stale_frames(frames, generation);
             return;
@@ -323,19 +323,26 @@ impl InsertPlayback {
     }
 
     /// Follows the player's transport.
-    /// Playing after a stop, a seek, or an insert change resets the insert.
+    /// Playing after a stop, a seek, or an insert change resets the insert,
+    /// once the first frame to play has been decoded and tells where that is.
     /// Resuming preserves buffered audio, including a partially completed pre-roll.
     /// A pause fades out, except during the pre-roll, where nothing is heard yet, and after a seek.
     fn follow_transport(
         &mut self,
         insert: &mut dyn PreviewInsert,
         shared: &SharedState,
+        frames: &mut Consumer<Frame>,
         generation: u32,
         device_rate: u32,
     ) {
         if shared.playing.load(Ordering::Relaxed) {
             if self.needs_reset || self.generation != generation || (!self.active && !self.paused) {
-                let position = device_position(shared, device_rate);
+                let Some(position) = first_position(frames, shared, generation, device_rate) else {
+                    self.active = false;
+                    self.paused = false;
+                    shared.underruns.fetch_add(1, Ordering::Relaxed);
+                    return;
+                };
                 self.reset(
                     insert,
                     generation,
@@ -479,14 +486,27 @@ impl InsertPlayback {
     }
 }
 
-/// Returns the playhead converted from source frames to frames at the output rate.
-fn device_position(shared: &SharedState, device_rate: u32) -> u64 {
+/// Returns the position of the first frame to play in frames at the output rate, dropping stale frames before it.
+/// It is `None` until the decode thread has delivered the frame, and the playhead when the file has none left.
+/// The playhead of a loading file is unknown before that.
+fn first_position(
+    frames: &mut Consumer<Frame>,
+    shared: &SharedState,
+    generation: u32,
+    device_rate: u32,
+) -> Option<u64> {
+    let has_finished = shared.finished_generation.load(Ordering::Acquire) == generation;
+    drop_stale_frames(frames, generation);
+    let position = match frames.peek() {
+        Ok(frame) => frame.position,
+        Err(_) if has_finished => shared.position.load(Ordering::Relaxed),
+        Err(_) => return None,
+    };
     let source_rate = shared.source_rate.load(Ordering::Relaxed);
     if source_rate == 0 {
-        return 0;
+        return Some(0);
     }
-    let position = shared.position.load(Ordering::Relaxed);
-    (position as f64 * f64::from(device_rate) / f64::from(source_rate)).round() as u64
+    Some((position as f64 * f64::from(device_rate) / f64::from(source_rate)).round() as u64)
 }
 
 /// Replaces both channels with their average, the way processing writes the output of a mono file.
@@ -500,7 +520,7 @@ fn fold_to_mono(left: &mut [f32], right: &mut [f32]) {
 
 #[cfg(test)]
 mod test_insert_playback {
-    use std::sync::atomic::{AtomicBool, AtomicUsize};
+    use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize};
     use std::sync::{Arc, Barrier};
     use std::thread::{self, ThreadId};
 
@@ -521,6 +541,8 @@ mod test_insert_playback {
     struct Probe {
         processed: Arc<AtomicUsize>,
         resets: Arc<AtomicUsize>,
+        /// Position of the latest reset, in frames at the output rate.
+        reset_position: Arc<AtomicU64>,
         dropped: Arc<AtomicBool>,
         drop_count: Arc<AtomicUsize>,
         dropped_off_control_thread: Arc<AtomicBool>,
@@ -591,10 +613,11 @@ mod test_insert_playback {
             self.tail
         }
 
-        fn reset(&mut self, _position_frames: u64) {
+        fn reset(&mut self, position_frames: u64) {
             self.delay_left.fill(0.0);
             self.delay_right.fill(0.0);
             self.index = 0;
+            self.probe.reset_position.store(position_frames, Ordering::Relaxed);
             self.probe.resets.fetch_add(1, Ordering::Relaxed);
         }
 
@@ -1103,6 +1126,25 @@ mod test_insert_playback {
         assert!(output.iter().all(|sample| sample.abs() < f32::EPSILON));
         assert_eq!(harness.position(), 500);
         assert!(harness.shared.ended.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn a_file_loaded_at_a_position_resets_the_insert_there() {
+        const START: u32 = 12_000;
+        let ProbedInsert { insert, probe } = FakeInsert::with_probe(131, 0);
+        let mut harness = Harness::with_insert(insert);
+        // The player clears these for a load, and the decode thread publishes them with the opened file.
+        harness.shared.source_rate.store(0, Ordering::Relaxed);
+        harness.shared.position.store(0, Ordering::Relaxed);
+        harness.render(64);
+        // Half the output rate, so a source frame is two output frames.
+        harness.shared.source_rate.store(RATE / 2, Ordering::Relaxed);
+        harness.shared.position.store(u64::from(START), Ordering::Relaxed);
+        harness.push(u64::from(START), 200, |_| 0.5);
+        harness.render(64);
+        assert_eq!(probe.reset_position.load(Ordering::Relaxed), u64::from(START) * 2);
+        assert_eq!(probe.resets.load(Ordering::Relaxed), 1);
+        assert_eq!(harness.shared.underruns.load(Ordering::Relaxed), 1);
     }
 
     #[test]
