@@ -543,3 +543,27 @@ fn assembled_modal_excludes_background_native_focus_operations_but_retains_foreg
         [Message::Ignore]
     ));
 }
+
+/// A modifier that is released while a dialog covers a slider does not stay with the slider,
+/// so the next click moves it instead of resetting it.
+#[test]
+fn a_modifier_released_behind_a_modal_reaches_the_background() {
+    let mut driver = Driver::new(modal_view(false));
+    let position = Point::new(300.0, 13.0);
+    let cursor = mouse::Cursor::Available(position);
+    for (blocked, modifiers) in [(false, keyboard::Modifiers::COMMAND), (true, keyboard::Modifiers::NONE)] {
+        driver.rebuild(modal_view(blocked));
+        let event = Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers));
+        assert!(driver.send(event, cursor).is_empty());
+    }
+    driver.rebuild(modal_view(false));
+    let messages = driver.click(position);
+    assert!(
+        matches!(
+            messages.as_slice(),
+            [Message::Control(ControlMessage::Change(GAIN, value)), Message::Control(ControlMessage::EndGesture)]
+                if (*value - 0.75).abs() < f64::EPSILON
+        ),
+        "{messages:?}"
+    );
+}

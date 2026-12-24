@@ -328,6 +328,7 @@ impl<Message, Renderer: iced::advanced::Renderer> Widget<Message, Theme, Rendere
     }
 
     /// Rejects background input while forwarding frame and lifecycle events so live monitoring never freezes.
+    /// Changed modifiers pass too, because the controls keep them for the first input after the modal closes.
     fn update(
         &mut self,
         tree: &mut tree::Tree,
@@ -339,7 +340,11 @@ impl<Message, Renderer: iced::advanced::Renderer> Widget<Message, Theme, Rendere
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        if self.blocked && !matches!(event, Event::Window(_)) {
+        let is_forwarded = matches!(
+            event,
+            Event::Window(_) | Event::Keyboard(keyboard::Event::ModifiersChanged(_))
+        );
+        if self.blocked && !is_forwarded {
             return;
         }
         self.content.as_widget_mut().update(
