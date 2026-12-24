@@ -1,6 +1,6 @@
 //! Mixing of the split bands into the output, with the same arithmetic for both phase modes.
 
-use plugin_shared_dsp::{BankSample, StereoMoments};
+use plugin_shared_dsp::{BandSignal, BankSample, StereoMoments};
 
 use crate::controls::{BandLevels, MixLevels, MixRamps};
 
@@ -93,18 +93,33 @@ impl ProcessedBand {
         mid_gain *= levels.audible;
         side_gain *= levels.audible;
         recovery_gain *= levels.audible;
-        Self {
-            mid: mid_gain * band_sample(data.mid, dry.mid, band),
+        let source = BandSignal {
+            mid: band_sample(data.mid, dry.mid, band),
             side: if plan.stereo {
-                side_gain * band_sample(data.side, dry.side, band)
+                band_sample(data.side, dry.side, band)
             } else {
                 0.0
             },
-            recovered: if plan.recovering {
-                recovery_gain * band_sample(data.quadrature, data.quadrature_full, band)
+            quadrature: if plan.recovering {
+                band_sample(data.quadrature, data.quadrature_full, band)
             } else {
                 0.0
             },
+        };
+        let source = if plan.stereo {
+            let shifted_mid = if plan.recovering {
+                band_sample(data.quadrature_mid, data.quadrature_mid_full, band)
+            } else {
+                0.0
+            };
+            source.transform(shifted_mid, levels.channels)
+        } else {
+            source
+        };
+        Self {
+            mid: mid_gain * source.mid,
+            side: side_gain * source.side,
+            recovered: recovery_gain * source.quadrature,
         }
     }
 
@@ -160,7 +175,7 @@ pub fn mix_frame(levels: &MixLevels, ramps: &MixRamps, data: &BankSample<3>, pla
             right_sum += right;
         }
     }
-    let mut output = if plan.output_neutral && unsoloed && ramps.bands_neutral(plan.stereo) {
+    let mut output = if plan.output_neutral && unsoloed && levels.bands_neutral(plan.stereo) {
         exact_reference
     } else if !plan.stereo {
         // Mono input has no Side, so only the full-band Mid acts. Multiplying by its unity value is exact.

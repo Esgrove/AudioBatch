@@ -16,7 +16,7 @@ use plugin_shared_ui::snapshot::SnapshotRenderer;
 use plugin_shared_ui::theme_preference::EditorTheme;
 
 use super::menus::MenuTarget;
-use super::{EDITOR_SIZE, EditorState, Message};
+use super::{EDITOR_SIZE, EditorState, MIN_EDITOR_SIZE, Message};
 use crate::params::{GAIN_PARAMETER, Parameters};
 use crate::spectrogram::Spectrogram;
 
@@ -24,6 +24,8 @@ use crate::spectrogram::Spectrogram;
 struct Scene {
     /// File name of the picture without the theme.
     name: &'static str,
+    /// Logical size for both layout and rendering.
+    size: Size,
     /// Messages from the default editor to the layout.
     messages: Vec<Message>,
     /// Keys pressed in the shown layout.
@@ -54,13 +56,24 @@ const fn open_menu(target: MenuTarget, point: Point) -> Message {
 
 /// Returns the layouts to picture.
 fn scenes() -> Vec<Scene> {
+    let default = Size::new(EDITOR_SIZE.0, EDITOR_SIZE.1);
+    let minimum = Size::new(MIN_EDITOR_SIZE.0, MIN_EDITOR_SIZE.1);
     let scene = |name, messages: &[Message]| Scene {
         name,
+        size: default,
         messages: messages.to_vec(),
         keys: Vec::new(),
     };
     vec![
         scene("default", &[]),
+        Scene {
+            size: minimum,
+            ..scene("minimum", &[])
+        },
+        Scene {
+            size: minimum,
+            ..scene("compact-minimum", &[Message::CompactBands])
+        },
         scene(
             "panel",
             &[Message::FullBandPanel, Message::History, Message::PositionProfile],
@@ -74,6 +87,7 @@ fn scenes() -> Vec<Scene> {
         scene("shortcuts", &[Message::Shortcuts]),
         Scene {
             name: "menu",
+            size: default,
             messages: vec![open_menu(MenuTarget::Spectrogram, Point::new(200.0, 120.0))],
             keys: vec![Named::ArrowUp, Named::ArrowUp, Named::ArrowRight],
         },
@@ -105,8 +119,7 @@ fn write_editor_snapshots() {
                 let _ = state.update(message.clone());
             }
             let keys: Vec<Event> = scene.keys.iter().map(|&key| key_press(key)).collect();
-            let size = Size::new(EDITOR_SIZE.0, EDITOR_SIZE.1);
-            let picture = renderer.draw(state.view(), &theme.iced_theme(), size, 1.0, &keys);
+            let picture = renderer.draw(state.view_at(scene.size), &theme.iced_theme(), scene.size, 1.0, &keys);
             let path = directory.join(format!("{}-{theme:?}.png", scene.name).to_lowercase());
             let [width, height] = picture.size;
             image::save_buffer(path, &picture.pixels, width, height, image::ColorType::Rgba8).expect("picture");

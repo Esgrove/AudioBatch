@@ -30,7 +30,8 @@ pub const RESTORE_HEIGHT: f32 = 18.0;
 pub const SECTION_ACTION_SIZE: Size = Size::new(48.0, 16.0);
 #[cfg(test)]
 pub const BAND_HEIGHT: f32 = 304.0;
-pub const COMPACT_BAND_HEIGHT: f32 = 28.0;
+/// The 24-pixel value row and its padding sit below the channel switches.
+pub const COMPACT_BAND_HEIGHT: f32 = 28.0 + CHANNEL_GAP + CHANNEL_SIZE.height;
 pub const MIN_BAND_HEIGHT: f32 = 280.0;
 pub const MIN_PLOT_HEIGHT: f32 = 160.0;
 pub const BAND_INSET: f32 = 10.0;
@@ -43,6 +44,10 @@ pub const PROCESSING_TOOLBAR_FIXED_WIDTH: f32 = 232.0;
 pub const PROCESSING_TOOLBAR_MIN_WIDTH: f32 = PROCESSING_TOOLBAR_FIXED_WIDTH + PRESET_FIELD_MIN_WIDTH;
 pub const PROCESSING_TOOLBAR_MAX_WIDTH: f32 = PROCESSING_TOOLBAR_FIXED_WIDTH + PRESET_FIELD_MAX_WIDTH;
 pub const SLIDER_LABEL_HEIGHT: f32 = 18.0;
+/// The first slider caption shares its row with the band's channel switches.
+pub const CHANNEL_SIZE: Size = Size::new(22.0, SLIDER_LABEL_HEIGHT);
+/// Clear space between adjacent channel targets.
+pub const CHANNEL_GAP: f32 = 2.0;
 pub const SLIDER_HEIGHT: f32 = 26.0;
 pub const VALUE_WIDTH: f32 = 78.0;
 pub const PLOT_INSETS: [f32; 4] = [11.5, 16.0, 18.0, 16.0];
@@ -446,8 +451,8 @@ mod tests {
     #[test]
     fn compact_values_keep_window_dimensions_and_release_plot_space() {
         let compact = Sections::new(Size::new(1000.0, 764.0), true, true, 304.0, true);
-        assert_eq!(compact.bands, rect(8.0, 728.0, 932.0, 28.0));
-        assert_eq!(compact.plot, rect(8.0, 84.0, 932.0, 576.0));
+        assert_eq!(compact.bands, rect(8.0, 708.0, 932.0, 48.0));
+        assert_eq!(compact.plot, rect(8.0, 84.0, 932.0, 556.0));
         assert_eq!(FIELD_NAMES, ["Mid", "Side", "Width", "Recover", "Pan"]);
     }
 
@@ -524,6 +529,19 @@ mod tests {
             }
         }
         let width = text_width;
+        for open in [false, true] {
+            let sections = Sections::with_visibility(
+                Size::new(minimum_width(open), MIN_SIZE.1),
+                Visibility {
+                    full_band_open: open,
+                    ..Visibility::default()
+                },
+                MIN_BAND_HEIGHT,
+            );
+            let required = 3.0_f32.mul_add(CHANNEL_SIZE.width + CHANNEL_GAP, width("Mid", TEXT, LABEL_SIZE));
+            assert!(required <= BAND_INSET.mul_add(-2.0, sections.strip_width));
+            assert!(CHANNEL_SIZE.height + SLIDER_HEIGHT <= sections.band_row);
+        }
         assert!(width("ImageControl", BOLD, TITLE_SIZE) <= 112.0);
         for value in ["-60.0 dB", "12.0 dB", "-inf dB", "100%", "100L", "2.00"] {
             assert!(width(value, MONO, VALUE_SIZE) <= VALUE_WIDTH - 8.0, "{value}");

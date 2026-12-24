@@ -435,7 +435,7 @@ fn native_case(bundle: &Path, case: Case) -> Result<()> {
     application.verify_delegate()
 }
 
-/// Queues every stable normalized ID, including all six independent controls in every band
+/// Queues every stable normalized ID, including all nine independent controls in every band
 /// and the non-neutral full-band stage.
 fn queue_automation(ui: &UiThread, instance: &PluginInstance, stage: usize) -> Result<()> {
     for id in 0..u32::try_from(PARAMETER_COUNT)? {
@@ -485,6 +485,7 @@ fn queue_automation(ui: &UiThread, instance: &PluginInstance, stage: usize) -> R
             // The phase switch glides between both crossover kinds, and the slope changes while either one runs.
             34 => f64::from(stage % 4 >= 2),
             35 => f64::from(!stage.is_multiple_of(2)),
+            36..=47 => f64::from((stage + id as usize).is_multiple_of(3)),
             _ => {
                 if stage.is_multiple_of(2) {
                     0.3

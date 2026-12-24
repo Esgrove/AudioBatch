@@ -1,10 +1,10 @@
 //! Linear-phase processing of one sample at a time, behind the latency of the shared crossover bank.
 
-use plugin_shared_dsp::{BankRequest, BankSample, CrossoverError, LinearBank, PARTITION_SIZE};
+use plugin_shared_dsp::{BandSignal, BankRequest, BankSample, CrossoverError, LinearBank, PARTITION_SIZE};
 
 use crate::controls::{BandSet, StripControls, StripValues, is_unity, is_zero};
 use crate::parameters::{CROSSOVER_COUNT, MAX_BANDS};
-use crate::stages::{BandGains, BandSource, InputControls, MidSide, mono_output_stage, output_stage};
+use crate::stages::{BandGains, InputControls, MidSide, mono_output_stage, output_stage};
 
 /// The strip with the crossovers and the quadrature filter of the linear-phase bank.
 ///
@@ -45,6 +45,8 @@ struct BandUse {
     /// Whether any band of the audible splits is trimmed or muted, so the output needs the split.
     /// Untouched bands sum to the delayed input, which plays without them exactly.
     split: bool,
+    /// Bands in the widest split still contributing during a topology change.
+    band_count: usize,
     /// Whether the solos mute or fade any band of the audible splits.
     muted: bool,
 }
@@ -118,6 +120,7 @@ impl LinearPhaseStrip {
         self.computed = BankRequest {
             lowpasses: true,
             quadrature: true,
+            quadrature_mid: true,
         };
     }
 
@@ -133,6 +136,7 @@ impl LinearPhaseStrip {
         self.compute(BankRequest {
             lowpasses: used_bands.split,
             quadrature: !is_zero(values.recovery),
+            quadrature_mid: !self.computed.quadrature_mid && used_bands.needs_quadrature_mid(values),
         });
         let sample = self.sample();
         let delayed = self.delayed_frame();
@@ -150,7 +154,7 @@ impl LinearPhaseStrip {
             sample.dry
         } else {
             global
-                .apply(BandSource {
+                .apply(BandSignal {
                     mid: source.mid,
                     side: source.side,
                     quadrature: sample.quadrature_full,
@@ -171,6 +175,7 @@ impl LinearPhaseStrip {
         self.compute(BankRequest {
             lowpasses: used_bands.split,
             quadrature: false,
+            quadrature_mid: false,
         });
         let sample = self.sample();
         let delayed = self.delayed_frame();
@@ -211,11 +216,13 @@ impl LinearPhaseStrip {
         let missing = BankRequest {
             lowpasses: request.lowpasses && !self.computed.lowpasses,
             quadrature: request.quadrature && !self.computed.quadrature,
+            quadrature_mid: request.quadrature_mid && !self.computed.quadrature_mid,
         };
         if missing != BankRequest::default() {
             self.bank.compute(missing);
             self.computed.lowpasses |= missing.lowpasses;
             self.computed.quadrature |= missing.quadrature;
+            self.computed.quadrature_mid |= missing.quadrature_mid;
         }
     }
 
@@ -275,9 +282,25 @@ impl BandUse {
         let mut bands = values.bands.iter().take(band_count);
         let muted = bands.clone().any(|band| !is_unity(band.level));
         Self {
+            band_count,
             split: muted || bands.any(|band| !is_neutral(band)),
             muted,
         }
+    }
+
+    /// Test the gliding weights of this frame, not the block targets. A late request uses the same warm spectra.
+    #[inline]
+    fn needs_quadrature_mid(&self, values: &StripValues) -> bool {
+        self.split
+            && !is_zero(values.recovery)
+            && !is_zero(values.side_gain)
+            && values.bands.iter().take(self.band_count).any(|band| {
+                let [_, left, right] = band.channels;
+                !is_zero(right - left)
+                    && !is_zero(band.level)
+                    && !is_zero(band.side_gain)
+                    && values.width * band.width < 1.0
+            })
     }
 }
 
@@ -315,7 +338,7 @@ fn process_bands(
     let [unsplit, ..] = values.topologies;
     let mut sum = MidSide::default();
     if !is_zero(unsplit) {
-        let whole = BandSource {
+        let whole = BandSignal {
             mid: source.mid,
             side: source.side,
             quadrature: sample.quadrature_full,
@@ -325,17 +348,19 @@ fn process_bands(
     for (band_count, weight) in audible_splits(values) {
         let mids = split(source.mid, &sample.mid, band_count);
         let sides = split(source.side, &sample.side, band_count);
+        let shifted = split(sample.quadrature_mid_full, &sample.quadrature_mid, band_count);
         let quadratures = split(sample.quadrature_full, &sample.quadrature, band_count);
         let mut bands = MidSide::default();
-        for (((band, mid), side), quadrature) in values
+        for (((band, mid), side), (quadrature, shifted_mid)) in values
             .bands
             .iter()
             .zip(mids)
             .zip(sides)
-            .zip(quadratures)
+            .zip(quadratures.into_iter().zip(shifted))
             .take(band_count)
         {
-            let processed = BandGains::trimmed(values, band).apply(BandSource { mid, side, quadrature });
+            let processed = BandGains::trimmed(values, band)
+                .apply(BandSignal { mid, side, quadrature }.transform(shifted_mid, band.channels));
             bands.add(band.level, processed);
         }
         sum.add(weight, bands);
@@ -371,4 +396,62 @@ fn muted_bands(values: &StripValues, sample: &BankSample<CROSSOVER_COUNT>, sourc
         }
     }
     muted
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BankRequest, LinearPhaseStrip, PARTITION_SIZE, StripControls};
+    use crate::parameters::StripParameters;
+
+    /// Compare late Mid requests with an eager bank, including the first and last samples of a polarity glide.
+    #[test]
+    fn quadrature_mid_can_start_after_side_in_the_same_partition() {
+        let mut parameters = StripParameters {
+            width: 0.0,
+            recover_percent: 100.0,
+            ..StripParameters::default()
+        };
+        parameters.bands[0].swap = true;
+        let mut controls = StripControls::new();
+        controls.set_targets(&parameters);
+        controls.settle();
+        let mut lazy = LinearPhaseStrip::new(&controls, 48_000.0).expect("strip");
+        let mut eager = LinearPhaseStrip::new(&controls, 48_000.0).expect("strip");
+        let start = 24 * PARTITION_SIZE + 37;
+        let mut audible = false;
+        for index in 0..start + 2400 {
+            if index == start || index == start + 1100 {
+                parameters.bands[0].invert_right = index == start;
+                controls.set_targets(&parameters);
+            }
+            if index.is_multiple_of(PARTITION_SIZE) && index > 0 {
+                eager.bank.compute(BankRequest {
+                    lowpasses: true,
+                    quadrature: true,
+                    quadrature_mid: true,
+                });
+            }
+            controls.advance();
+            let frame = [(index as f32 * 0.01).sin(); 2];
+            let actual = lazy.process_stereo(&controls, frame);
+            let expected = eager.process_stereo(&controls, frame);
+            assert_eq!(actual.map(f32::to_bits), expected.map(f32::to_bits), "frame {index}");
+            if index == start - 1 {
+                assert!(lazy.computed.quadrature);
+                assert!(!lazy.computed.quadrature_mid);
+                assert!(
+                    lazy.bank
+                        .partition()
+                        .iter()
+                        .all(|sample| sample.quadrature_mid_full == 0.0)
+                );
+            }
+            if index == start || index == start + 1500 {
+                assert!(lazy.computed.quadrature_mid);
+            }
+            audible |= actual[0].abs() > 0.01;
+        }
+        assert!(audible);
+        assert!(!lazy.computed.quadrature_mid);
+    }
 }

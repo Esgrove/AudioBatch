@@ -9,6 +9,7 @@ use iced::widget::canvas::{Frame, LineCap, LineJoin, Path, Stroke, path};
 use iced::{Color, Element, Event, Length, Point, Rectangle, Size, Theme, Vector, keyboard, mouse};
 use iced_baseview as iced;
 
+use super::ChannelAction;
 use crate::drawing::{LineStyle, draw_line, mix};
 use crate::theme::{self, Palette};
 
@@ -49,7 +50,7 @@ pub struct Chrome<Message> {
     message: Option<Message>,
     /// Whether the control shows its selected state.
     active: bool,
-    /// Name of a hidden section, shown at the left of its disclosure.
+    /// Name exposed to text operations, also drawn for a hidden section.
     label: Option<&'static str>,
     /// Stable focus target.
     id: Id,
@@ -126,6 +127,8 @@ pub enum Symbol {
     Grid,
     /// Headphones of a band's Solo button.
     Headphones,
+    /// Channel swap or polarity switch.
+    Channel(ChannelAction),
     /// Always visible handle that hides or shows a section, pointing the way the edge of the section moves.
     Disclosure(Direction),
     /// Invisible drag target of the divider between the plot and the band controls.
@@ -165,7 +168,7 @@ impl<Message> Chrome<Message> {
         self
     }
 
-    /// Names the hidden section that a disclosure restores.
+    /// Names an icon or the hidden section that a disclosure restores.
     /// A disclosure too narrow for its chevron beside the label shows only the label.
     #[must_use]
     pub const fn label(mut self, label: &'static str) -> Self {
@@ -230,6 +233,9 @@ where
     }
     /// Registers the real retained focus state with Iced's focus and Tab traversal operations.
     fn operate(&mut self, tree: &mut tree::Tree, layout: Layout<'_>, _: &Renderer, operation: &mut dyn Operation) {
+        if let Some(label) = self.label {
+            operation.text(Some(&self.id), layout.bounds(), label);
+        }
         if self.focusable() {
             operation.focusable(
                 Some(&self.id),
@@ -397,6 +403,16 @@ where
                 3.0,
             );
         }
+        if matches!(self.symbol, Symbol::Channel(_)) {
+            let background = if self.active {
+                colors.accent.scale_alpha(if self.enabled() { 0.2 } else { 0.08 })
+            } else if self.enabled() && hovered {
+                colors.control
+            } else {
+                colors.field
+            };
+            quad(renderer, bounds, background, theme::CONTROL_RADIUS);
+        }
         if focused {
             renderer.fill_quad(
                 renderer::Quad {
@@ -415,7 +431,7 @@ where
             colors.text_secondary.scale_alpha(0.3)
         } else if self.active && matches!(self.symbol, Symbol::Headphones) {
             colors.caution
-        } else if self.active && matches!(self.symbol, Symbol::Grid) {
+        } else if self.active && matches!(self.symbol, Symbol::Grid | Symbol::Channel(_)) {
             colors.accent
         } else if hovered {
             colors.text_strong
@@ -592,6 +608,7 @@ impl Symbol {
             Self::Arrow(_) => "arrow",
             Self::Grid => "grid",
             Self::Headphones => "solo",
+            Self::Channel(action) => action.name(),
             Self::Disclosure(_) => "section-disclosure",
             Self::Divider => "split-divider",
             Self::Resize => "resize-grip",
@@ -663,6 +680,7 @@ fn draw_symbol<Renderer: geometry::Renderer>(
                 frame.fill_rectangle(corner, Size::new(side, side), color);
             }
         }
+        Symbol::Channel(action) => frame.stroke(&action.path(center), icon_stroke(color, 1.5)),
         Symbol::Headphones => {
             let radius = bounds.height * 0.29;
             let headband = Path::new(|path| {
@@ -829,6 +847,24 @@ mod tests {
 
     use super::*;
     use path::lyon_path::Event as PathEvent;
+
+    /// The icon paths and names distinguish the polarity controls even without a font.
+    #[test]
+    fn channel_icons_are_distinct_and_disabled_icons_skip_focus() {
+        let mut paths = Vec::new();
+        for (action, name) in ChannelAction::ALL
+            .into_iter()
+            .zip(["Swap L/R", "Invert Left", "Invert Right"])
+        {
+            assert_eq!(action.name(), name);
+            let path = action.path(Point::new(11.0, 9.0));
+            let events: Vec<_> = path.raw().iter().collect();
+            assert!(!events.is_empty() && !paths.contains(&events));
+            paths.push(events);
+            let icon = Chrome::<()>::new(Symbol::Channel(action), Size::new(22.0, 18.0), None, true);
+            assert!(!icon.focusable());
+        }
+    }
 
     /// Checks the continuous cubic path independently of renderer tessellation or pixels.
     #[test]

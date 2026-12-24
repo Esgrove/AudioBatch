@@ -7,7 +7,9 @@ mod support;
 use std::f64::consts::PI;
 use std::time::{Duration, Instant};
 
-use image_control_dsp::{BandControls, CrossoverSlope, MinimumPhaseSplit, MultibandImager, PhaseMode, PhaseSelection};
+use image_control_dsp::{
+    BandControls, ControlOffsets, CrossoverSlope, MinimumPhaseSplit, MultibandImager, PhaseMode, PhaseSelection,
+};
 use plugin_shared_dsp::{PARTITION_SIZE, same_crossovers};
 
 use noise::noise;
@@ -426,5 +428,76 @@ fn processing_stays_bounded_at_every_rate() {
                 }
             }
         }
+    }
+}
+
+/// Swapping and then inverting Left turns Mid into negative Side, including the signal Recover needs.
+#[test]
+fn band_switches_precede_trims_and_recovery_without_moving_delta_reference() {
+    for mode in [PhaseMode::Linear, PhaseMode::Minimum] {
+        let build = |enabled| {
+            let mut imager = MultibandImager::new(SAMPLE_RATE).expect("imager");
+            imager.set_phase(PhaseSelection { mode, slope: SLOPES[0] });
+            let mut controls = [BandControls::default(); 4];
+            controls[2] = BandControls::new(0.3, 0.8, 0.25, 1.0, 0.0, true)
+                .expect("controls")
+                .with_channels(enabled, enabled, false);
+            imager.set_controls(controls);
+            imager.reset();
+            imager
+        };
+        let mut actual = build(true);
+        let mut expected = build(false);
+        let mut dry = build(false);
+        let mut peak = 0.0_f32;
+        for index in 0..7000 {
+            let input = [(index as f32 * 0.25).sin(), (index as f32 * 0.4).cos()];
+            let output = actual.process_frame(input);
+            let reference = expected.process_frame([-input[1], input[0]]);
+            let _ = dry.process_frame(input);
+            assert_eq!(actual.dry_reference(), dry.dry_reference());
+            for (value, target) in output.into_iter().zip(reference) {
+                assert!((value - target).abs() < 1e-6);
+                peak = peak.max(value.abs());
+            }
+        }
+        assert!(peak > 0.1);
+    }
+}
+
+/// A pending switch must not leave the exact Delta null before the event, even within its partition.
+#[test]
+fn band_switches_glide_from_the_event_and_return_to_exact_delta_silence() {
+    for mode in [PhaseMode::Linear, PhaseMode::Minimum] {
+        let mut imager = MultibandImager::new(SAMPLE_RATE).expect("imager");
+        imager.set_phase(PhaseSelection { mode, slope: SLOPES[0] });
+        assert!(imager.set_output_controls(1.0, 1.0, true));
+        imager.reset();
+        let input = [0.375, -0.2];
+        for _ in 0..8192 {
+            let _ = imager.process_frame(input);
+        }
+        let offsets = ControlOffsets {
+            channels: [[73, 0, 0]; 4],
+            ..ControlOffsets::default()
+        };
+        imager.set_controls_at([BandControls::default().with_channels(true, false, false); 4], &offsets);
+        let start = 73 + if mode == PhaseMode::Linear { PARTITION_SIZE } else { 0 };
+        for frame in 0..start + 1000 {
+            let output = imager.process_frame(input);
+            if frame < start {
+                assert_eq!(output, [0.0; 2], "{mode:?} frame {frame}");
+            } else {
+                let [left, right] = imager.dry_reference();
+                let weight = (frame + 1 - start).min(960) as f32 / 960.0;
+                let change = (right - left) * weight;
+                assert!((output[0] - change).abs() < 1e-5 && (output[1] + change).abs() < 1e-5);
+            }
+        }
+        imager.set_controls([BandControls::default(); 4]);
+        for _ in 0..SETTLED_SAMPLES {
+            let _ = imager.process_frame(input);
+        }
+        assert_eq!(imager.process_frame(input), [0.0; 2]);
     }
 }

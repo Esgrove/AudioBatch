@@ -53,6 +53,7 @@ fn unchanged_controls_with_offsets_stay_exact() {
     reference.reset();
     let offsets = ControlOffsets {
         bands: [[37; 5]; 4],
+        channels: [[17; 3]; 4],
         solo: 91,
         gain: 13,
         width: 7,

@@ -1,12 +1,13 @@
 //! Minimum-phase processing of one sample at a time, with zero latency.
 
 use plugin_shared_dsp::{
-    AllpassPath, CrossoverSlope, LinkwitzRileySplitter, QuadratureDesign, SplitCoefficients, same_crossovers,
+    AllpassPath, BandSignal, CrossoverSlope, LinkwitzRileySplitter, QuadratureDesign, SplitCoefficients,
+    same_crossovers,
 };
 
 use crate::controls::{StripValues, is_unity, is_zero};
 use crate::parameters::{CROSSOVER_COUNT, DEFAULT_CROSSOVERS};
-use crate::stages::{BandGains, BandSource, InputControls, MidSide, blend, mono_output_stage, output_stage};
+use crate::stages::{BandGains, InputControls, MidSide, blend, mono_output_stage, output_stage};
 
 /// The strip with recursive filters: the allpass paths of recovery and the crossovers of the bands.
 pub struct MinimumPhaseStrip {
@@ -36,6 +37,17 @@ struct AllpassPaths {
     reference: ReferencePaths,
     /// Quadrature path of Side.
     quadrature: AllpassPath,
+    /// Quadrature Mid for bands with unequal polarities.
+    quadrature_mid: AllpassPath,
+}
+
+/// The ordinary and quadrature sources advance together, even while the bands are silent.
+#[derive(Clone, Copy)]
+struct FilteredSource {
+    /// Signal used by the unsplit path.
+    signal: BandSignal,
+    /// Additional quadrature source for the channel switches of split bands.
+    quadrature_mid: f32,
 }
 
 /// Paths that keep Mid and Side in phase with each other.
@@ -56,6 +68,8 @@ struct BandFilters<const COUNT: usize> {
     side: LinkwitzRileySplitter<COUNT>,
     /// Splitter of the quadrature Side.
     quadrature: LinkwitzRileySplitter<COUNT>,
+    /// Quadrature Mid for bands with unequal polarities.
+    quadrature_mid: LinkwitzRileySplitter<COUNT>,
     /// Splitter of the unprocessed Mid, or of the unprocessed mono signal, for Delta.
     dry_mid: LinkwitzRileySplitter<COUNT>,
     /// Splitter of the unprocessed Side, for Delta.
@@ -168,14 +182,14 @@ impl MinimumPhaseStrip {
 
     /// Applies the gains to the unsplit signal and to every audible split, and crossfades between them.
     #[inline]
-    fn process_bands(&mut self, values: &StripValues, global: BandGains, source: BandSource) -> MidSide {
+    fn process_bands(&mut self, values: &StripValues, global: BandGains, source: FilteredSource) -> MidSide {
         let [unsplit, two, three, four] = values.topologies;
         if is_unity(unsplit) {
-            return global.apply(source);
+            return global.apply(source.signal);
         }
         let mut sum = MidSide::default();
         if !is_zero(unsplit) {
-            sum.add(unsplit, global.apply(source));
+            sum.add(unsplit, global.apply(source.signal));
         }
         if !is_zero(two) {
             sum.add(two, self.two_bands.process(values, source));
@@ -274,17 +288,21 @@ impl AllpassPaths {
         Self {
             reference: ReferencePaths::new(design),
             quadrature: AllpassPath::new(design.quadrature.clone()),
+            quadrature_mid: AllpassPath::new(design.quadrature.clone()),
         }
     }
 
     /// Filters one sample, and returns the direct or the reference signals by the weight of the allpasses.
     #[inline]
-    fn process(&mut self, values: &StripValues, input: MidSide) -> BandSource {
+    fn process(&mut self, values: &StripValues, input: MidSide) -> FilteredSource {
         let MidSide { mid, side } = self.reference.process(values, input);
-        BandSource {
-            mid,
-            side,
-            quadrature: self.quadrature.process(f64::from(input.side)) as f32,
+        FilteredSource {
+            quadrature_mid: self.quadrature_mid.process(f64::from(input.mid)) as f32,
+            signal: BandSignal {
+                mid,
+                side,
+                quadrature: self.quadrature.process(f64::from(input.side)) as f32,
+            },
         }
     }
 
@@ -292,6 +310,7 @@ impl AllpassPaths {
     fn reset(&mut self) {
         self.reference.reset();
         self.quadrature.reset();
+        self.quadrature_mid.reset();
     }
 }
 
@@ -330,6 +349,7 @@ impl<const COUNT: usize> BandFilters<COUNT> {
             mid: LinkwitzRileySplitter::new(),
             side: LinkwitzRileySplitter::new(),
             quadrature: LinkwitzRileySplitter::new(),
+            quadrature_mid: LinkwitzRileySplitter::new(),
             dry_mid: LinkwitzRileySplitter::new(),
             dry_side: LinkwitzRileySplitter::new(),
             audible: false,
@@ -347,25 +367,33 @@ impl<const COUNT: usize> BandFilters<COUNT> {
 
     /// Splits one sample and sums its bands with their trims.
     #[inline]
-    fn process(&mut self, values: &StripValues, source: BandSource) -> MidSide {
+    fn process(&mut self, values: &StripValues, source: FilteredSource) -> MidSide {
+        let FilteredSource {
+            signal: source,
+            quadrature_mid: shifted_mid,
+        } = source;
         let mids = self.mid.process(f64::from(source.mid), &self.coefficients);
         let sides = self.side.process(f64::from(source.side), &self.coefficients);
+        let shifted = self.quadrature_mid.process(f64::from(shifted_mid), &self.coefficients);
         let quadratures = self
             .quadrature
             .process(f64::from(source.quadrature), &self.coefficients);
         let mut sum = MidSide::default();
-        for (((band, mid), side), quadrature) in values
+        for (((band, mid), side), (quadrature, shifted_mid)) in values
             .bands
             .iter()
             .zip(mids.iter())
             .zip(sides.iter())
-            .zip(quadratures.iter())
+            .zip(quadratures.iter().zip(shifted.iter()))
         {
-            let processed = BandGains::trimmed(values, band).apply(BandSource {
-                mid: mid as f32,
-                side: side as f32,
-                quadrature: quadrature as f32,
-            });
+            let processed = BandGains::trimmed(values, band).apply(
+                BandSignal {
+                    mid: mid as f32,
+                    side: side as f32,
+                    quadrature: quadrature as f32,
+                }
+                .transform(shifted_mid as f32, band.channels),
+            );
             sum.add(band.level, processed);
         }
         sum
@@ -414,6 +442,7 @@ impl<const COUNT: usize> BandFilters<COUNT> {
         self.mid.reset();
         self.side.reset();
         self.quadrature.reset();
+        self.quadrature_mid.reset();
         self.dry_mid.reset();
         self.dry_side.reset();
     }

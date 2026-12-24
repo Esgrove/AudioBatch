@@ -152,10 +152,10 @@ fn packaged_parameter_metadata_and_plain_conversions() -> Result<()> {
         ensure!(!has_gui, "headless CLAP must not advertise a native editor");
     }
     let params = handle.get_extension::<PluginParams>().context("CLAP params")?;
-    ensure!(params.count(&handle) == 36, "exact append-only 36-parameter contract");
+    ensure!(params.count(&handle) == 48, "exact append-only 48-parameter contract");
     let mut scratch = ParamInfoBuffer::new();
     let mut text = [0; 128];
-    for id in 0..36 {
+    for id in 0..48 {
         let info = params
             .get_info(&handle, id, &mut scratch)
             .context("parameter metadata")?;
@@ -224,11 +224,11 @@ fn packaged_parameter_metadata_and_plain_conversions() -> Result<()> {
         );
     }
     ensure!(
-        params.get_info(&handle, 36, &mut scratch).is_none(),
+        params.get_info(&handle, 48, &mut scratch).is_none(),
         "out-of-range metadata accepted"
     );
     ensure!(
-        params.get_value(&handle, ClapId::new(36)).is_none(),
+        params.get_value(&handle, ClapId::new(48)).is_none(),
         "out-of-range id accepted"
     );
     verify_plain_automation(&mut instance)?;
@@ -281,7 +281,7 @@ fn verify_plain_automation(instance: &mut host::Instance) -> Result<()> {
             (6, f64::INFINITY),
             (33, f64::NAN),
             (34, f64::NAN),
-            (36, 1.0),
+            (48, 1.0),
         ],
     )?;
     let handle = instance.plugin_handle();
@@ -498,7 +498,7 @@ fn packaged_state_partial_streams_and_transactional_rejection() -> Result<()> {
         vec![b' '; 16_385],
         b"{".to_vec(),
         br#"{"version":99,"parameters":{"gain":0.75}}"#.to_vec(),
-        br#"{"version":4,"parameters":{"gain":0.75}}"#.to_vec(),
+        br#"{"version":5,"parameters":{"gain":0.75}}"#.to_vec(),
         br#"{"version":2,"parameters":{"phase":1.0}}"#.to_vec(),
         br#"{"version":1,"parameters":{"full_band":{"side":0.5}}}"#.to_vec(),
         br#"{"version":2,"parameters":{"full_band":{"mid":1.5}}}"#.to_vec(),

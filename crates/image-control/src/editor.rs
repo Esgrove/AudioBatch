@@ -310,6 +310,12 @@ impl EditorState {
             return Task::none();
         }
         match message {
+            Message::Control(ControlMessage::Toggle(id) | ControlMessage::Reset(id))
+                if (crate::params::BAND_CHANNEL_START..crate::params::PARAMETER_COUNT as u32).contains(&id)
+                    && !self.shared.has_stereo_input() =>
+            {
+                return Task::none();
+            }
             Message::Control(control) => {
                 if matches!(control, ControlMessage::EndGesture) {
                     self.divider_drag = None;
@@ -848,6 +854,11 @@ fn plot_message(event: plot_overlay::PlotEvent) -> Message {
         plot_overlay::PlotEvent::End => Message::Control(ControlMessage::EndGesture),
         event => Message::Plot(event),
     }
+}
+
+/// Appended channel switches are separate from the original six fields of each band.
+fn band_channel_ids(band: usize) -> [u32; 3] {
+    std::array::from_fn(|offset| crate::params::BAND_CHANNEL_START + (3 * band + offset) as u32)
 }
 
 /// Routes uncaptured plugin commands, leaving ordinary text-input shortcuts with their focused field.

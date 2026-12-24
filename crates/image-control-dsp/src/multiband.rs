@@ -420,6 +420,7 @@ impl MultibandImager {
             self.bank.compute(BankRequest {
                 lowpasses: true,
                 quadrature: plan.recovering,
+                quadrature_mid: plan.recovering && self.ramps.needs_quadrature_mid(),
             });
         }
         if self.correlation_enabled {
@@ -462,5 +463,80 @@ impl MultibandImager {
                 *frame = mix_frame(&levels, &self.ramps, data, plan);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BandControls, ControlOffsets, MultibandImager, PARTITION_SIZE};
+
+    /// Swap alone uses only quadrature Side. An inversion at the last frame and its fade out need warm Mid.
+    #[test]
+    fn quadrature_mid_follows_pending_and_fading_polarity() {
+        let mut imager = MultibandImager::new(48_000.0).expect("imager");
+        let controls = |invert| {
+            let mut bands = [BandControls::default(); 4];
+            bands[1] = BandControls::new(0.0, 1.0, 0.0, 1.0, 0.0, true)
+                .expect("recovery")
+                .with_channels(true, invert, false);
+            bands
+        };
+        imager.set_controls(controls(false));
+        imager.reset();
+        let mut position = 0;
+        let mut push = |imager: &mut MultibandImager| {
+            for _ in 0..PARTITION_SIZE {
+                let sample = (position as f32 * 0.037).sin();
+                let _ = imager.process_frame([sample, sample * 0.5]);
+                position += 1;
+            }
+        };
+        for _ in 0..24 {
+            push(&mut imager);
+        }
+        assert!(
+            imager
+                .bank
+                .partition()
+                .iter()
+                .any(|frame| frame.quadrature_full.abs() > 0.1)
+        );
+        assert!(
+            imager
+                .bank
+                .partition()
+                .iter()
+                .all(|frame| frame.quadrature_mid_full == 0.0)
+        );
+        let mut offsets = ControlOffsets::default();
+        offsets.channels[1][1] = PARTITION_SIZE as u32 - 1;
+        imager.set_controls_at(controls(true), &offsets);
+        push(&mut imager);
+        // The input Mid is three times its Side. Check the shifted band through the entire fade,
+        // not just the full-band filter or the first partition that needed it.
+        let check_mid = |imager: &MultibandImager| {
+            let mut peak = 0.0_f32;
+            for frame in imager.bank.partition() {
+                let mid = frame.quadrature_mid[1] - frame.quadrature_mid[0];
+                let side = frame.quadrature[1] - frame.quadrature[0];
+                assert!(side.mul_add(-3.0, mid).abs() < 1e-6);
+                peak = peak.max(mid.abs());
+            }
+            assert!(peak > 0.1);
+        };
+        check_mid(&imager);
+        imager.set_controls(controls(false));
+        for _ in 0..4 {
+            push(&mut imager);
+            check_mid(&imager);
+        }
+        push(&mut imager);
+        assert!(
+            imager
+                .bank
+                .partition()
+                .iter()
+                .all(|frame| frame.quadrature_mid_full == 0.0)
+        );
     }
 }

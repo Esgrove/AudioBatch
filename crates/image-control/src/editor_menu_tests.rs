@@ -231,7 +231,9 @@ fn the_plot_menu_belongs_to_the_pressed_band_or_crossover() {
     choose(&mut state, "Link");
     assert_eq!(state.sound.rules.linked[0], !linked);
 
-    // Mid and Pan leave their defaults, so the reset is one gesture for each and one undo step for both.
+    // The slider and switch gestures share a single undo step.
+    let swap = 36;
+    let _ = state.update(Message::Control(ControlMessage::Toggle(swap)));
     let (mid, pan) = (
         band_parameter_id(0, 0).expect("mid"),
         band_parameter_id(0, 4).expect("pan"),
@@ -242,17 +244,18 @@ fn the_plot_menu_belongs_to_the_pressed_band_or_crossover() {
     binding.edits.borrow_mut().clear();
     open(&mut state, MenuTarget::Spectrogram, pressed(60.0));
     choose(&mut state, "Reset band");
-    for id in [mid, pan] {
+    for id in [mid, pan, swap] {
         let default = parameter_spec(id).expect("band field").default_normalized;
         assert_eq!(state.parameters.get(id), Some(default));
     }
     assert_eq!(state.parameters.get(solo), Some(1.0), "Solo is not reset");
     let mut edits = binding.edits.take();
     edits.sort_unstable();
-    assert_eq!(edits, [mid, pan], "one gesture each");
+    assert_eq!(edits, [mid, pan, swap], "one gesture each");
     let _ = state.update(Message::Control(ControlMessage::Undo));
     assert_eq!(state.parameters.get(mid), Some(0.25));
     assert_eq!(state.parameters.get(pan), Some(0.75));
+    assert_eq!(state.parameters.get(swap), Some(1.0));
 
     let crossover = CROSSOVER_PARAMETERS[1];
     let _ = state.update(Message::Control(ControlMessage::Select(crossover, 0.5)));

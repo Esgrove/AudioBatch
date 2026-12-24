@@ -36,6 +36,7 @@ struct ControlRefresh {
 struct Observation {
     parameters: [Option<u64>; PARAMETER_COUNT],
     restore_generation: u64,
+    stereo_input: bool,
     display: image_control_dsp::DisplayPreferences,
     layout: crate::editor_preferences::LayoutPreferences,
     analysis_status: image_control_dsp::AnalysisStatus,
@@ -99,6 +100,7 @@ impl Observation {
         Self {
             parameters: std::array::from_fn(|id| parameters.get(id as u32).map(f64::to_bits)),
             restore_generation: parameters.restore_generation(),
+            stereo_input: shared.has_stereo_input(),
             display: shared.display_preferences(),
             layout: parameters.layout.preferences(),
             analysis_status: shared.analysis_status(),
@@ -137,12 +139,16 @@ mod tests {
     #[test]
     fn ordinary_observation_ignores_meter_publications_but_detects_external_controls() {
         let parameters = Parameters::default();
-        let shared = image_control_dsp::Imager::new().shared();
+        let mut processor = image_control_dsp::Imager::new();
+        let shared = processor.shared();
         let theme = ThemePreference::in_memory();
         let geometry = EditorGeometry::new(&crate::plugin::EDITOR_SIZES);
         let read = || Observation::read(&parameters, &shared, &theme, &geometry);
         let before = read();
         assert!(before == read());
+        processor.set_channels(1);
+        assert!(before != read());
+        let before = read();
         parameters.set(crate::params::GAIN_PARAMETER, 0.4);
         assert!(before != read());
         let before = read();

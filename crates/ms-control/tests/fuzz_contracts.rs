@@ -7,13 +7,17 @@ use proptest::collection::vec;
 use proptest::prelude::*;
 
 /// Committed host states of every version.
-const STATES: [&[u8]; 3] = [
+const STATES: [&[u8]; 4] = [
+    include_bytes!("documents/state-v2.json"),
     include_bytes!("documents/state-v1-scope-placement.json"),
     include_bytes!("documents/state-v1.json"),
     include_bytes!("documents/state-v1-controls-width.json"),
 ];
 /// Committed presets of every version.
-const PRESETS: [&[u8]; 1] = [include_bytes!("documents/preset-v1.json")];
+const PRESETS: [&[u8]; 2] = [
+    include_bytes!("documents/preset-v2.json"),
+    include_bytes!("documents/preset-v1.json"),
+];
 /// Malformed documents of the fuzz corpus.
 const MALFORMED: [&[u8]; 4] = [
     include_bytes!("../../../fuzz/corpus/ms_control_documents/future-state"),

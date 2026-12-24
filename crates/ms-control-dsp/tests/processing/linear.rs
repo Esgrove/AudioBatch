@@ -47,6 +47,9 @@ fn active(band_count: usize) -> StripParameters {
             side_decibels,
             width,
             solo: false,
+            swap: false,
+            invert_left: false,
+            invert_right: false,
         };
     }
     parameters

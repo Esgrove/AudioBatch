@@ -290,14 +290,16 @@ impl StripProcessor {
 
     /// Starts the glides and the phase change to the requested parameters. A mono input has no Side to recover.
     fn apply_requested(&mut self) {
-        let recover_percent = match self.layout {
-            StripLayout::Stereo => self.requested.recover_percent,
-            StripLayout::Mono | StripLayout::MonoToStereo => 0.0,
-        };
-        self.controls.set_targets(&StripParameters {
-            recover_percent,
-            ..self.requested
-        });
+        let mut targets = self.requested;
+        if self.layout != StripLayout::Stereo {
+            targets.recover_percent = 0.0;
+            for band in &mut targets.bands {
+                band.swap = false;
+                band.invert_left = false;
+                band.invert_right = false;
+            }
+        }
+        self.controls.set_targets(&targets);
         self.phase.request(phase_selection(&self.requested));
     }
 }

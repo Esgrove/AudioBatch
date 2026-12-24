@@ -1,4 +1,4 @@
-//! Stable 36-parameter registry of `ImageControl` RS, its sound schema, and the publication of its values to DSP.
+//! Stable 48-parameter registry of `ImageControl` RS, its sound schema, and the publication of its values to DSP.
 //!
 //! Only the exclusive audio owner publishes values to DSP. State callbacks never touch mutable DSP or editor state.
 
@@ -36,7 +36,9 @@ pub const PHASE_PARAMETER: u32 = 34;
 /// Slope id, the choice of the minimum-phase crossover order.
 pub const SLOPE_PARAMETER: u32 = 35;
 /// Number of parameters. The full-band Width is the only Width outside the bands.
-pub const PARAMETER_COUNT: usize = 36;
+pub const PARAMETER_COUNT: usize = 48;
+/// First per-band channel switch, followed by two polarity switches and the next band.
+pub const BAND_CHANNEL_START: u32 = 36;
 /// Entries of the Phase choice in normalized order.
 pub const PHASE_CHOICES: &[&str] = &["Linear", "Minimum"];
 /// Entries of the Slope choice in normalized order.
@@ -69,7 +71,7 @@ pub static SOUND_SCHEMA: SoundSchema = SoundSchema {
     bundle_id: crate::BUNDLE_ID,
     parameters: &PARAMETERS,
     audition: &AUDITION_PARAMETERS,
-    sound_lengths: &[25, 28, 30],
+    sound_lengths: &[25, 28, 30, 42],
     presets: PresetIdentity {
         folder: "ImageControl RS",
         lock_filename: ".imagecontrol-rs.lock",
@@ -121,6 +123,12 @@ pub struct BandSnapshot {
     pub pan: f64,
     /// Normalized Solo switch.
     pub solo: f64,
+    /// Normalized Swap L/R.
+    pub swap: f64,
+    /// Normalized left polarity switch.
+    pub invert_left: f64,
+    /// Normalized right polarity switch.
+    pub invert_right: f64,
 }
 
 /// Complete detached normalized sound snapshot. Missing fields use fixed defaults, not live values.
@@ -169,6 +177,11 @@ pub struct Parameters {
 }
 
 impl BandSnapshot {
+    /// Returns the appended switches in their host order.
+    const fn channels(self) -> [f64; 3] {
+        [self.swap, self.invert_left, self.invert_right]
+    }
+
     /// Returns values in the stable band field order without allocation.
     const fn values(self) -> [f64; BAND_CONTROL_COUNT] {
         [self.mid, self.side, self.width, self.recover, self.pan, self.solo]
@@ -184,6 +197,9 @@ impl Default for BandSnapshot {
             recover: 0.0,
             pan: NEUTRAL,
             solo: 0.0,
+            swap: 0.0,
+            invert_left: 0.0,
+            invert_right: 0.0,
         }
     }
 }
@@ -204,6 +220,7 @@ impl Snapshot {
             .chain([self.bypass, self.delta, self.mono])
             .chain(self.full_band.values())
             .chain([self.phase, self.slope])
+            .chain(self.bands.into_iter().flat_map(BandSnapshot::channels))
             .collect()
     }
 }
@@ -217,6 +234,7 @@ impl From<NormalizedValues> for Snapshot {
             crossovers: std::array::from_fn(|index| read(CROSSOVER_PARAMETER_START + index as u32)),
             bands: std::array::from_fn(|band| {
                 let base = BAND_PARAMETER_START + (band * BAND_CONTROL_COUNT) as u32;
+                let channels = BAND_CHANNEL_START + 3 * band as u32;
                 BandSnapshot {
                     mid: read(base),
                     side: read(base + 1),
@@ -224,6 +242,9 @@ impl From<NormalizedValues> for Snapshot {
                     recover: read(base + 3),
                     pan: read(base + 4),
                     solo: read(base + 5),
+                    swap: read(channels),
+                    invert_left: read(channels + 1),
+                    invert_right: read(channels + 2),
                 }
             }),
             bypass: read(BYPASS_PARAMETER),
@@ -328,7 +349,12 @@ impl Parameters {
             shared.set_parameters(parameters);
         }
         for (band, controls) in snapshot.bands.into_iter().enumerate() {
-            for (field, normalized) in controls.values().into_iter().enumerate() {
+            for (field, normalized) in controls
+                .values()
+                .into_iter()
+                .chain(controls.channels().map(|value| f64::from(value >= 0.5)))
+                .enumerate()
+            {
                 shared.set_band_parameter(band, field, normalized as f32);
             }
         }
@@ -379,6 +405,9 @@ pub fn control_offsets(offsets: &ParameterOffsets) -> ControlOffsets {
     let band = |band: usize, field: usize| band_parameter_id(band, field).map_or(0, |id| offsets.get(id));
     ControlOffsets {
         bands: std::array::from_fn(|index| std::array::from_fn(|field| band(index, field).max(bypass))),
+        channels: std::array::from_fn(|band| {
+            std::array::from_fn(|field| offsets.get(BAND_CHANNEL_START + (3 * band + field) as u32).max(bypass))
+        }),
         solo: (0..4).map(|index| band(index, 5)).max().unwrap_or_default().max(bypass),
         gain: offsets.get(GAIN_PARAMETER).max(bypass),
         width: bypass,
@@ -470,6 +499,18 @@ const fn parameter_specs() -> [ParameterSpec; PARAMETER_COUNT] {
         ),
         fixed_choice(PHASE_PARAMETER, "Phase", PHASE_CHOICES),
         fixed_choice(SLOPE_PARAMETER, "Slope", SLOPE_CHOICES),
+        specification(36, "Band 1 Swap L/R", "", ParameterKind::Switch, 0.0),
+        specification(37, "Band 1 Invert Left", "", ParameterKind::Switch, 0.0),
+        specification(38, "Band 1 Invert Right", "", ParameterKind::Switch, 0.0),
+        specification(39, "Band 2 Swap L/R", "", ParameterKind::Switch, 0.0),
+        specification(40, "Band 2 Invert Left", "", ParameterKind::Switch, 0.0),
+        specification(41, "Band 2 Invert Right", "", ParameterKind::Switch, 0.0),
+        specification(42, "Band 3 Swap L/R", "", ParameterKind::Switch, 0.0),
+        specification(43, "Band 3 Invert Left", "", ParameterKind::Switch, 0.0),
+        specification(44, "Band 3 Invert Right", "", ParameterKind::Switch, 0.0),
+        specification(45, "Band 4 Swap L/R", "", ParameterKind::Switch, 0.0),
+        specification(46, "Band 4 Invert Left", "", ParameterKind::Switch, 0.0),
+        specification(47, "Band 4 Invert Right", "", ParameterKind::Switch, 0.0),
     ];
     index = 0;
     while index < remaining.len() {
@@ -531,7 +572,7 @@ mod tests {
         assert_eq!(snapshot.full_band.width, 33.0 / 64.0);
         assert_eq!(Snapshot::default().values(), SOUND_SCHEMA.defaults());
         assert_eq!([snapshot.phase, snapshot.slope], [34.0 / 64.0, 35.0 / 64.0]);
-        assert_eq!(SOUND_SCHEMA.sound_ids().count(), 30);
+        assert_eq!(SOUND_SCHEMA.sound_ids().count(), 42);
     }
 
     /// Each control starts at its own parameter's event, a later Bypass event moves every bypassed control,
@@ -544,6 +585,7 @@ mod tests {
         offsets.record(super::band_parameter_id(3, 5).expect("Solo"), 30);
         offsets.record(super::MONO_PARAMETER, 40);
         offsets.record(31, 50);
+        offsets.record(47, 73);
         let controls = control_offsets(&offsets);
         assert_eq!(controls.gain, 10);
         assert_eq!(controls.bands[1][2], 20);
@@ -557,6 +599,7 @@ mod tests {
         assert_eq!(controls.bands[0][0], 25);
         assert_eq!(controls.solo, 30);
         assert_eq!(controls.width, 25);
+        assert_eq!(controls.channels[3], [25, 25, 73]);
         assert_eq!(controls.mono, 40);
     }
 }

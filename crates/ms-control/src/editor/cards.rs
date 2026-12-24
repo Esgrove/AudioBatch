@@ -7,8 +7,8 @@ use iced::{Alignment, Element, Length, Rectangle, Size};
 use iced_baseview as iced;
 use plugin_shared_dsp::order_crossovers;
 use plugin_shared_ui::controls::{
-    Chrome, Dimmed, NumericField, Symbol, at, format_frequency, format_value, hint, numeric_input, parameter_slider,
-    segments,
+    ChannelAction, Chrome, Dimmed, NumericField, Symbol, at, format_frequency, format_value, hint, numeric_input,
+    parameter_slider, segments,
 };
 use plugin_shared_ui::explanations;
 use plugin_shared_ui::meters::{PeakScale, PeakSignal};
@@ -22,7 +22,7 @@ use super::layout::{
     BAND_SLIDER_COUNT, BandsLayout, ControlCards, InputLayout, MetersLayout, SLIDER_HEIGHT, band_name,
 };
 use super::menus::{MenuTarget, with_menu};
-use super::view::{SwitchButton, filling_stack};
+use super::view::filling_stack;
 use super::{EditorState, Message};
 use crate::params::{
     BAND_COUNT_PARAMETER, BAND_PARAMETERS, CROSSOVER_PARAMETERS, INVERT_LEFT_PARAMETER, INVERT_RIGHT_PARAMETER,
@@ -199,10 +199,16 @@ impl EditorState {
                         hint(solo, self.explanation(band.solo), tooltip::Position::Bottom),
                     ),
                     row.solo,
-                ))
+                ));
+            let switches = [band.swap, band.invert_left, band.invert_right];
+            for ((action, id), bounds) in ChannelAction::ALL.into_iter().zip(switches).zip(row.channels) {
+                content = content.push(self.channel_button(action, id, bounds, effects));
+            }
+            content = content
                 .push(self.slider(band.mid, effects.is_effective(band.mid), row.mid))
                 .push(self.slider(band.side, effects.is_effective(band.side), row.side))
                 .push(self.slider(band.width, effects.is_effective(band.width), row.width));
+
             if let (Some(bounds), Some(&id)) = (row.crossover, CROSSOVER_PARAMETERS.get(index)) {
                 content = content.push(self.slider(id, true, bounds));
             }
@@ -221,26 +227,41 @@ impl EditorState {
 
     /// Builds the card with the switches of the input.
     fn input_card(&self, layout: &InputLayout, effects: ControlEffects) -> Element<'_, Message> {
-        let switches = [
-            (SWAP_PARAMETER, "Swap L/R"),
-            (INVERT_LEFT_PARAMETER, "Invert L"),
-            (INVERT_RIGHT_PARAMETER, "Invert R"),
-        ];
+        let switches = [SWAP_PARAMETER, INVERT_LEFT_PARAMETER, INVERT_RIGHT_PARAMETER];
         let mut content = filling_stack()
             .push(panel(layout.card))
             .push(card_title("Input", layout.title));
-        for ((id, label), bounds) in switches.into_iter().zip(layout.switches) {
-            let button = SwitchButton {
-                id,
-                label,
-                message: Message::Control(ControlMessage::Toggle(id)),
-                is_on: self.is_on(id),
-                accent: ColorRole::Accent,
-                surface: ColorRole::Panel,
-            };
-            content = content.push(self.switch_button(button, effects.is_effective(id), bounds));
+        for ((action, id), bounds) in ChannelAction::ALL.into_iter().zip(switches).zip(layout.switches) {
+            content = content.push(self.channel_button(action, id, bounds, effects));
         }
         content.into()
+    }
+
+    /// The global switches stay editable when dimmed. Band switches require two input channels.
+    fn channel_button(
+        &self,
+        action: ChannelAction,
+        id: u32,
+        bounds: Rectangle,
+        effects: ControlEffects,
+    ) -> Element<'_, Message> {
+        let spec = SOUND_SCHEMA.parameter(id).expect("channel switch");
+        let effective = effects.is_effective(id);
+        let enabled = effective || super::band_channel_action(id).is_none();
+        let button = action
+            .button(spec, bounds.size(), self.is_on(id), enabled, &self.explanation(id))
+            .map(Message::Control);
+        if enabled {
+            at(
+                with_menu(
+                    MenuTarget::Button(id),
+                    Dimmed::new(button, !effective).surface(ColorRole::Panel),
+                ),
+                bounds,
+            )
+        } else {
+            at(button, bounds)
+        }
     }
 
     /// Builds the slider of a parameter with its value box and its explanation.

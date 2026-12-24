@@ -41,6 +41,9 @@ fn mono_arrangement_after_setup_updates_the_prepared_audio_layout() {
         let pan = crate::params::band_parameter_id(0, 4).expect("Pan");
         for band in 0..4 {
             component.parameters.set(pan + band * 6, 1.0);
+            for offset in 0..3 {
+                component.parameters.set(36 + 3 * band + offset, 1.0);
+            }
         }
         assert_eq!(component.setActive(1), kResultOk);
         assert_eq!(component.setProcessing(1), kResultOk);

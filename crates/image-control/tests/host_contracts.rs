@@ -139,12 +139,12 @@ fn restore_json(instance: &mut PluginInstance, ui: &UiThread, json: &[u8]) -> bo
         .expect("restore result")
 }
 
-/// Captures all 36 independently edited controls and verifies defaults do not depend on destination edits.
+/// Captures all 48 independently edited controls and verifies defaults do not depend on destination edits.
 fn every_parameter_survives_state_with_fixed_missing_defaults(ui: &UiThread) {
     let mut instance = instance(ui, 2, ProcessMode::Offline);
     for id in 0..PARAMETER_COUNT as u32 {
         instance
-            .set_parameter(ui, id, f64::from(id + 1) / 37.0)
+            .set_parameter(ui, id, f64::from(id + 1) / 49.0)
             .expect("distinct parameter edit");
     }
     for band in 0..4 {
@@ -161,7 +161,7 @@ fn every_parameter_survives_state_with_fixed_missing_defaults(ui: &UiThread) {
         defaults.pointer("/parameters/width").is_none(),
         "no global width in state"
     );
-    assert_eq!(defaults.get("version").expect("version"), 3);
+    assert_eq!(defaults.get("version").expect("version"), 4);
     for (field, expected) in [("mid", 5.0 / 6.0), ("side", 5.0 / 6.0), ("width", 0.5)] {
         let value = defaults
             .pointer(&format!("/parameters/full_band/{field}"))
@@ -231,7 +231,7 @@ fn every_parameter_survives_state_with_fixed_missing_defaults(ui: &UiThread) {
     assert_eq!(partial.pointer("/parameters/bands/0/width").expect("Width"), 0.5);
 }
 
-/// Drives the production host codec with independently authored appearance state and retains all 36 sound values.
+/// Drives the production host codec with independently authored appearance state and retains all 48 sound values.
 fn display_preferences_roundtrip_without_sound_changes(ui: &UiThread) {
     let mut instance = instance(ui, 2, ProcessMode::Offline);
     instance.deactivate(ui).expect("stop");
@@ -291,7 +291,7 @@ fn malformed_state_is_transactional(ui: &UiThread) {
         vec![0, 0, 0, 0],
         u32::MAX.to_le_bytes().to_vec(),
         framed(br#"{"version":99,"parameters":{}}"#),
-        framed(br#"{"version":4,"parameters":{}}"#),
+        framed(br#"{"version":5,"parameters":{}}"#),
         framed(br#"{"version":2,"parameters":{"phase":1.0}}"#),
         framed(br#"{"version":3,"parameters":{"slope":1.5}}"#),
         framed(br#"{"version":3,"parameters":{"phase":"Minimum"}}"#),

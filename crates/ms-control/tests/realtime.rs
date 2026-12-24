@@ -197,7 +197,17 @@ fn activate(instance: &Instance, recovery: bool) {
         ],
     );
     for (ids, width) in BAND_PARAMETERS.iter().zip([0.4, 0.5, 0.6, 0.7]) {
-        set(instance, &[(ids.mid, 0.45), (ids.side, 0.55), (ids.width, width)]);
+        set(
+            instance,
+            &[
+                (ids.mid, 0.45),
+                (ids.side, 0.55),
+                (ids.width, width),
+                (ids.swap, 1.0),
+                (ids.invert_left, f64::from(recovery)),
+                (ids.invert_right, f64::from(!recovery)),
+            ],
+        );
     }
 }
 

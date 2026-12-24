@@ -72,6 +72,8 @@ pub struct BandSet<T> {
     pub width: T,
     /// Share of the band that the solos leave heard.
     pub level: T,
+    /// Swap and the two polarity weights, Left then Right.
+    pub channels: [T; 3],
 }
 
 /// Value of every control for one sample.
@@ -115,6 +117,9 @@ impl<T> ControlSet<T> {
             function(&mut band.mid_gain, &mut other.mid_gain);
             function(&mut band.side_gain, &mut other.side_gain);
             function(&mut band.width, &mut other.width);
+            for (channel, target) in band.channels.iter_mut().zip(&mut other.channels) {
+                function(channel, target);
+            }
             function(&mut band.level, &mut other.level);
         }
         for (topology, other) in self.topologies.iter_mut().zip(&mut other.topologies) {
@@ -134,13 +139,21 @@ impl BandSet<f32> {
             mid_gain: trim_gain(band.mid_decibels),
             side_gain: trim_gain(band.side_decibels),
             width: band.width,
+            channels: [band.swap, band.invert_left, band.invert_right].map(weight),
             level: weight(band.solo || !soloing),
         }
     }
 
     /// Returns whether the band plays its part of the signal unchanged.
     pub const fn is_neutral(&self) -> bool {
-        is_unity(self.mid_gain) && is_unity(self.side_gain) && is_unity(self.width) && is_unity(self.level)
+        let [swap, left, right] = self.channels;
+        is_zero(swap)
+            && is_zero(left)
+            && is_zero(right)
+            && is_unity(self.mid_gain)
+            && is_unity(self.side_gain)
+            && is_unity(self.width)
+            && is_unity(self.level)
     }
 }
 
@@ -238,6 +251,7 @@ impl StripControls {
                     side_gain: settled,
                     width: settled,
                     level: settled,
+                    channels: [settled; 3],
                 }; MAX_BANDS],
                 topologies: [settled; TOPOLOGY_COUNT],
                 crossovers: [settled; CROSSOVER_COUNT],

@@ -6,6 +6,7 @@
 //! Nothing here knows a plugin's parameters, its state, or any plugin or GUI framework.
 
 mod analyzer;
+mod channels;
 mod convolver;
 mod crossover;
 mod denormal;
@@ -22,6 +23,7 @@ pub use analyzer::{
     ANALYSIS_TIER_COUNT, AnalysisError, AnalysisLayout, SpatialAnalyzer, SpectralFrameInfo, SpectralPoint,
     StereoPositionCurve,
 };
+pub use channels::BandSignal;
 pub use convolver::{KernelSpectra, PartitionedConvolver};
 pub use crossover::{
     BLACKMAN_HARRIS, CrossoverError, PARTITION_SIZE, TRANSITION_OCTAVES, crossover_lowpass_magnitude, design_kernels,

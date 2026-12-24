@@ -8,14 +8,16 @@ use proptest::collection::vec;
 use proptest::prelude::*;
 
 /// Committed host states of every version.
-const STATES: [&[u8]; 4] = [
+const STATES: [&[u8]; 5] = [
+    include_bytes!("documents/state-v4.json"),
     include_bytes!("documents/state-v1.json"),
     include_bytes!("documents/state-v2.json"),
     include_bytes!("documents/state-v3.json"),
     include_bytes!("documents/state-v3-profile-range.json"),
 ];
 /// Committed presets of every version.
-const PRESETS: [&[u8]; 3] = [
+const PRESETS: [&[u8]; 4] = [
+    include_bytes!("documents/preset-v4.json"),
     include_bytes!("documents/preset-v1.json"),
     include_bytes!("documents/preset-v2.json"),
     include_bytes!("documents/preset-v3.json"),

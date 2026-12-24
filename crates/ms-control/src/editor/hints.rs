@@ -63,6 +63,9 @@ pub fn parameter_hint(id: u32, pan_law: &str) -> Cow<'static, str> {
 
 /// Returns the explanation of a band's control, or an empty text for any other parameter.
 fn band_hint(id: u32) -> &'static str {
+    if let Some(action) = super::band_channel_action(id) {
+        return action.band_hint();
+    }
     BAND_PARAMETERS
         .iter()
         .find_map(|band| {

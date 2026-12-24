@@ -1,7 +1,7 @@
 //! The parameter table that hosts see, written out as literals independently of the plugin's registry.
 
 /// Number of parameters.
-pub const PARAMETER_COUNT: u32 = 36;
+pub const PARAMETER_COUNT: u32 = 48;
 
 /// Every parameter in host order.
 pub const EXPECTED: [ExpectedParameter; PARAMETER_COUNT as usize] = [
@@ -44,6 +44,18 @@ pub const EXPECTED: [ExpectedParameter; PARAMETER_COUNT as usize] = [
     ExpectedParameter::new("Band 4: Side", "dB", [-60.0, 0.0, 12.0]),
     ExpectedParameter::new("Band 4: Width", "", [0.0, 1.0, 2.0]),
     ExpectedParameter::switch("Band 4: Solo").audition(),
+    ExpectedParameter::switch("Band 1: Swap L/R"),
+    ExpectedParameter::switch("Band 1: Invert Left"),
+    ExpectedParameter::switch("Band 1: Invert Right"),
+    ExpectedParameter::switch("Band 2: Swap L/R"),
+    ExpectedParameter::switch("Band 2: Invert Left"),
+    ExpectedParameter::switch("Band 2: Invert Right"),
+    ExpectedParameter::switch("Band 3: Swap L/R"),
+    ExpectedParameter::switch("Band 3: Invert Left"),
+    ExpectedParameter::switch("Band 3: Invert Right"),
+    ExpectedParameter::switch("Band 4: Swap L/R"),
+    ExpectedParameter::switch("Band 4: Invert Left"),
+    ExpectedParameter::switch("Band 4: Invert Right"),
 ];
 
 /// What a host sees of one parameter, and whether sounds hold it.

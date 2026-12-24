@@ -33,7 +33,7 @@ namespace esgrove::image_control::test
 namespace
 {
 
-constexpr UInt32 PARAMETER_COUNT {36};
+constexpr UInt32 PARAMETER_COUNT {48};
 /// Bypass switch, which the bypass property of the host reads and writes.
 constexpr AudioUnitParameterID BYPASS_PARAMETER {28};
 /// Phase choice, which selects the latency.
@@ -58,12 +58,54 @@ constexpr AudioComponentDescription DESCRIPTION {
     .componentFlagsMask = 0,
 };
 constexpr std::array<std::string_view, PARAMETER_COUNT> PARAMETER_NAMES {
-    "Output Gain",  "Crossover 1",    "Crossover 2",     "Crossover 3",      "Band 1 Mid", "Band 1 Side",
-    "Band 1 Width", "Band 1 Recover", "Band 1 Pan",      "Band 1 Solo",      "Band 2 Mid", "Band 2 Side",
-    "Band 2 Width", "Band 2 Recover", "Band 2 Pan",      "Band 2 Solo",      "Band 3 Mid", "Band 3 Side",
-    "Band 3 Width", "Band 3 Recover", "Band 3 Pan",      "Band 3 Solo",      "Band 4 Mid", "Band 4 Side",
-    "Band 4 Width", "Band 4 Recover", "Band 4 Pan",      "Band 4 Solo",      "Bypass",     "Delta",
-    "Mono",         "Full Band: Mid", "Full Band: Side", "Full Band: Width", "Phase",      "Slope",
+    "Output Gain",
+    "Crossover 1",
+    "Crossover 2",
+    "Crossover 3",
+    "Band 1 Mid",
+    "Band 1 Side",
+    "Band 1 Width",
+    "Band 1 Recover",
+    "Band 1 Pan",
+    "Band 1 Solo",
+    "Band 2 Mid",
+    "Band 2 Side",
+    "Band 2 Width",
+    "Band 2 Recover",
+    "Band 2 Pan",
+    "Band 2 Solo",
+    "Band 3 Mid",
+    "Band 3 Side",
+    "Band 3 Width",
+    "Band 3 Recover",
+    "Band 3 Pan",
+    "Band 3 Solo",
+    "Band 4 Mid",
+    "Band 4 Side",
+    "Band 4 Width",
+    "Band 4 Recover",
+    "Band 4 Pan",
+    "Band 4 Solo",
+    "Bypass",
+    "Delta",
+    "Mono",
+    "Full Band: Mid",
+    "Full Band: Side",
+    "Full Band: Width",
+    "Phase",
+    "Slope",
+    "Band 1 Swap L/R",
+    "Band 1 Invert Left",
+    "Band 1 Invert Right",
+    "Band 2 Swap L/R",
+    "Band 2 Invert Left",
+    "Band 2 Invert Right",
+    "Band 3 Swap L/R",
+    "Band 3 Invert Left",
+    "Band 3 Invert Right",
+    "Band 4 Swap L/R",
+    "Band 4 Invert Left",
+    "Band 4 Invert Right",
 };
 
 /// Releases an owned Core Foundation object off the rendering path.
@@ -258,7 +300,7 @@ std::array<AudioUnitParameterInfo, PARAMETER_COUNT> metadata(AudioUnit unit)
         AudioUnitGetPropertyInfo(unit, kAudioUnitProperty_ParameterList, kAudioUnitScope_Global, 0, &bytes, &writable),
         "ParameterList size"
     );
-    require(bytes == PARAMETER_COUNT * sizeof(AudioUnitParameterID), "Expected exactly 36 parameters");
+    require(bytes == PARAMETER_COUNT * sizeof(AudioUnitParameterID), "Expected exactly 48 parameters");
     std::array<AudioUnitParameterID, PARAMETER_COUNT> ids {};
     check(
         AudioUnitGetProperty(unit, kAudioUnitProperty_ParameterList, kAudioUnitScope_Global, 0, ids.data(), &bytes),
@@ -267,7 +309,7 @@ std::array<AudioUnitParameterInfo, PARAMETER_COUNT> metadata(AudioUnit unit)
     std::ranges::sort(ids);
     std::array<AudioUnitParameterInfo, PARAMETER_COUNT> result {};
     for (UInt32 id = 0; id < PARAMETER_COUNT; ++id) {
-        require(ids[id] == id, "Stable parameter IDs must be exactly 0 through 35");
+        require(ids[id] == id, "Stable parameter IDs must be exactly 0 through 47");
         auto info
             = property<AudioUnitParameterInfo>(unit, kAudioUnitProperty_ParameterInfo, kAudioUnitScope_Global, id);
         const auto name = info.cfNameString != nullptr ? stringValue(info.cfNameString) : std::string(info.name);
@@ -347,7 +389,7 @@ std::array<AudioUnitParameterInfo, PARAMETER_COUNT> metadata(AudioUnit unit)
         );
         result[id] = info;
     }
-    fmt::print("PASS metadata IDs 0..35 and stable names\n");
+    fmt::print("PASS metadata IDs 0..47 and stable names\n");
     return result;
 }
 

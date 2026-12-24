@@ -1,7 +1,7 @@
 //! Band trims against textbook filters, the exact skip of neutral bands, transitions, and stability.
 
 use ms_control_dsp::{
-    BandParameters, CrossoverSlope, MAX_BANDS, MIN_BANDS, StripLayout, StripParameters, StripProcessor,
+    BandParameters, CrossoverSlope, MAX_BANDS, MIN_BANDS, PhaseMode, StripLayout, StripParameters, StripProcessor,
 };
 use proptest::prelude::*;
 
@@ -20,24 +20,36 @@ const TEST_BANDS: [BandParameters; MAX_BANDS] = [
         side_decibels: 5.0,
         width: 1.2,
         solo: false,
+        swap: false,
+        invert_left: false,
+        invert_right: false,
     },
     BandParameters {
         mid_decibels: 4.0,
         side_decibels: -60.0,
         width: 0.5,
         solo: false,
+        swap: false,
+        invert_left: false,
+        invert_right: false,
     },
     BandParameters {
         mid_decibels: -60.0,
         side_decibels: 3.0,
         width: 2.0,
         solo: false,
+        swap: false,
+        invert_left: false,
+        invert_right: false,
     },
     BandParameters {
         mid_decibels: 2.0,
         side_decibels: -4.0,
         width: 0.0,
         solo: false,
+        swap: false,
+        invert_left: false,
+        invert_right: false,
     },
 ];
 
@@ -302,6 +314,70 @@ fn filters_recover_from_non_finite_input() {
             let _ = render(&mut processor, &[[broken, 0.5]], 64);
             assert_identical(&render(&mut processor, &input, 64), &expected);
         }
+    }
+}
+
+/// A soloed band sees the swapped channels before its polarity, gains and quadrature recovery.
+#[test]
+fn band_switches_process_only_stereo_inputs() {
+    let input = noise(27, 7000);
+    let transformed: Vec<_> = input.iter().map(|&[left, right]| [right, -left]).collect();
+    for phase_mode in [PhaseMode::Minimum, PhaseMode::Linear] {
+        let mut plain = StripParameters {
+            phase_mode,
+            recover_percent: 100.0,
+            width: 0.25,
+            mid_decibels: -6.0,
+            ..StripParameters::default()
+        };
+        plain.bands[1].solo = true;
+        let mut changed = plain;
+        changed.bands[1].swap = true;
+        changed.bands[1].invert_right = true;
+        for layout in LAYOUTS {
+            let output = render(&mut settled(&changed, layout), &input, 127);
+            let source = if layout == StripLayout::Stereo {
+                &transformed
+            } else {
+                &input
+            };
+            let expected = render(&mut settled(&plain, layout), source, 191);
+            assert!(peak(&expected) > 0.01);
+            assert_close(&output, &expected, 1e-6);
+        }
+    }
+}
+
+/// A switch alone engages the split. Its offset matches a block boundary and clearing it restores the exact dry path.
+#[test]
+fn band_switches_respect_event_offsets_and_restore_the_neutral_skip() {
+    let input = noise(73, 8192);
+    for phase_mode in [PhaseMode::Minimum, PhaseMode::Linear] {
+        let plain = StripParameters {
+            phase_mode,
+            delta: true,
+            ..StripParameters::default()
+        };
+        let mut changed = plain;
+        changed.bands[1].invert_left = true;
+        let mut automated = settled(&plain, StripLayout::Stereo);
+        let mut split = settled(&plain, StripLayout::Stereo);
+        let _ = render(&mut automated, &input, 64);
+        let _ = render(&mut split, &input, 64);
+        let mut offsets = shared_offsets(0);
+        offsets.bands[1].invert_left = 41;
+        automated.shared().set_parameters(&changed);
+        let actual = process_block(&mut automated, &offsets, &input[..1200]);
+        let mut expected = render(&mut split, &input[..41], 41);
+        assert_eq!(peak(&expected), 0.0);
+        split.shared().set_parameters(&changed);
+        expected.extend(render(&mut split, &input[41..1200], 97));
+        assert_identical(&actual, &expected);
+        assert!(peak(&actual) > 0.1);
+        assert!(peak(&actual[41..45]) < 0.01);
+        automated.shared().set_parameters(&plain);
+        let cleared = render(&mut automated, &input[..1200], 127);
+        assert_eq!(peak(&cleared[GLIDE_SAMPLES..]), 0.0);
     }
 }
 

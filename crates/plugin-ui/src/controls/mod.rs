@@ -14,6 +14,7 @@ use crate::theme;
 
 mod build_info;
 mod button;
+mod channel;
 mod chrome;
 mod dimmed;
 mod numeric_input;
@@ -25,6 +26,7 @@ mod values;
 pub use self::build_info::build_info_row;
 pub use self::button::{control, control_button, control_input, segments};
 pub use self::slider::{FocusSafeSlider, modal_background};
+pub use channel::ChannelAction;
 pub use chrome::{Chrome, Direction, Symbol};
 pub use dimmed::{DIMMED_OPACITY, Dimmed};
 pub use numeric_input::{NumericField, numeric_input};

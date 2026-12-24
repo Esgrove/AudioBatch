@@ -14,6 +14,7 @@ const DESIGN_TIMEOUT: Duration = Duration::from_secs(5);
 const EVERY_OUTPUT: BankRequest = BankRequest {
     lowpasses: true,
     quadrature: true,
+    quadrature_mid: true,
 };
 
 /// Creates a bank at the test sample rate.
@@ -43,6 +44,8 @@ fn output_bits(bank: &LinearBank<3>) -> Vec<u32> {
                 .chain(sample.side)
                 .chain(sample.quadrature)
                 .chain([sample.quadrature_full])
+                .chain(sample.quadrature_mid)
+                .chain([sample.quadrature_mid_full])
                 .chain(sample.dry)
         })
         .map(f32::to_bits)
@@ -124,12 +127,19 @@ fn outputs_computed_on_demand_match_outputs_computed_always() {
             continue;
         }
         on_demand.compute(BankRequest {
-            lowpasses: false,
             quadrature: true,
+            ..BankRequest::default()
         });
         on_demand.compute(BankRequest {
             lowpasses: true,
-            quadrature: false,
+            ..BankRequest::default()
+        });
+        assert!(on_demand.partition().iter().all(
+            |sample| sample.quadrature_mid_full.to_bits() == 0 && sample.quadrature_mid.map(f32::to_bits) == [0; 3]
+        ));
+        on_demand.compute(BankRequest {
+            quadrature_mid: true,
+            ..BankRequest::default()
         });
         assert!(output_bits(&on_demand) == output_bits(&always), "partition {index}");
         // A repeated request changes nothing.

@@ -11,6 +11,7 @@ use iced::{Element, Size, Subscription, Task, Theme};
 use iced_baseview as iced;
 use ms_control_dsp::{SharedState, StripParameters};
 use plugin_shared_framework::{EditorBinding, EditorGeometry, EditorScale, HostMenuAction, MeterRange};
+use plugin_shared_ui::controls::ChannelAction;
 use plugin_shared_ui::interface::InterfaceChange;
 use plugin_shared_ui::menu::{ContextMenu, MenuEvent, MenuOpening};
 use plugin_shared_ui::refresh::{self, RefreshSource};
@@ -303,6 +304,11 @@ impl EditorState {
     /// Applies one event.
     fn apply(&mut self, message: Message) -> Task<Message> {
         match message {
+            Message::Control(ControlMessage::Toggle(id) | ControlMessage::Reset(id))
+                if band_channel_action(id).is_some() && self.shared.layout().has_mono_input() =>
+            {
+                return Task::none();
+            }
             Message::Control(control) => self.sound.update(control),
             Message::Shortcut(command) => {
                 if !command.is_sound_shortcut() || self.sound.sound_shortcuts_enabled() {
@@ -565,4 +571,14 @@ impl plugin_shared_ui::EditorProgram for MsControl {
         shared.set_metering_enabled(false);
         shared.set_scope_enabled(false);
     }
+}
+
+/// Identifies band switches without treating the global input controls as stereo-only.
+fn band_channel_action(id: u32) -> Option<ChannelAction> {
+    crate::params::BAND_PARAMETERS.into_iter().find_map(|band| {
+        [band.swap, band.invert_left, band.invert_right]
+            .into_iter()
+            .zip(ChannelAction::ALL)
+            .find_map(|(switch, action)| (id == switch).then_some(action))
+    })
 }

@@ -29,6 +29,8 @@ pub struct MinimumPhaseSplit {
     reference_side: AllpassPath,
     /// Quadrature allpass path of the Side that recovery adds to Mid.
     quadrature_side: AllpassPath,
+    /// Quadrature Mid stays warm for polarity changes.
+    quadrature_mid: AllpassPath,
     /// Weight of the filtered Mid and Side against the direct ones, one while recovery is engaged.
     allpass_weight: ControlRamp,
     /// Crossover filters of Mid.
@@ -37,6 +39,8 @@ pub struct MinimumPhaseSplit {
     side: LinkwitzRileySplitter<3>,
     /// Crossover filters of the quadrature Side.
     quadrature: LinkwitzRileySplitter<3>,
+    /// Splitter for quadrature Mid.
+    mid_split: LinkwitzRileySplitter<3>,
     /// Glides of the crossover frequencies in hertz.
     crossovers: [ControlRamp; 3],
     /// Coefficients at the current crossover frequencies, which every splitter shares.
@@ -68,11 +72,13 @@ impl MinimumPhaseSplit {
         Self {
             reference_mid: AllpassPath::new(design.reference.clone()),
             reference_side: AllpassPath::new(design.reference),
+            quadrature_mid: AllpassPath::new(design.quadrature.clone()),
             quadrature_side: AllpassPath::new(design.quadrature),
             allpass_weight: ControlRamp::new(0.0),
             mid: LinkwitzRileySplitter::new(),
             side: LinkwitzRileySplitter::new(),
             quadrature: LinkwitzRileySplitter::new(),
+            mid_split: LinkwitzRileySplitter::new(),
             crossovers: crossovers.map(ControlRamp::new),
             coefficients: SplitCoefficients::design(crossovers, sample_rate, slope),
             designed: crossovers,
@@ -143,18 +149,22 @@ impl MinimumPhaseSplit {
         let weight = self.allpass_weight.advance();
         let source_mid = blend_filtered(weight, mid, self.reference_mid.process(mid));
         let source_side = blend_filtered(weight, side, self.reference_side.process(side));
+        let shifted_mid = self.quadrature_mid.process(mid);
         let source_quadrature = self.quadrature_side.process(side);
         let mid = CumulativeBands::new(&self.mid.process(source_mid, &self.coefficients));
         let side = CumulativeBands::new(&self.side.process(source_side, &self.coefficients));
         let quadrature = CumulativeBands::new(&self.quadrature.process(source_quadrature, &self.coefficients));
         // Every section feeds the band sums, so a non-finite state always reaches one of them.
-        if !(mid.total + side.total + quadrature.total).is_finite() {
+        let shifted_mid = CumulativeBands::new(&self.mid_split.process(shifted_mid, &self.coefficients));
+        if !(mid.total + side.total + quadrature.total + shifted_mid.total).is_finite() {
             self.clear_filters();
         }
         BankSample {
             mid: mid.lowpasses,
             side: side.lowpasses,
             quadrature: quadrature.lowpasses,
+            quadrature_mid: shifted_mid.lowpasses,
+            quadrature_mid_full: shifted_mid.total as f32,
             quadrature_full: quadrature.total as f32,
             dry: [(mid.total + side.total) as f32, (mid.total - side.total) as f32],
         }
@@ -168,6 +178,8 @@ impl MinimumPhaseSplit {
         self.mid.reset();
         self.side.reset();
         self.quadrature.reset();
+        self.mid_split.reset();
+        self.quadrature_mid.reset();
     }
 
     /// Designs the coefficients for the frequencies in `designed`, once for all splitters.

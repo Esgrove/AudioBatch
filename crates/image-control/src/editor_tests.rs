@@ -718,7 +718,7 @@ fn real_disclosure_pointer_click_compacts_without_changing_sound_or_window() {
     assert!(state.compact_bands);
     assert_eq!(
         state.sections(state.size()).bands,
-        layout::rect(8.0, 728.0, 932.0, 28.0)
+        layout::rect(8.0, 708.0, 932.0, 48.0)
     );
     assert_eq!(
         serde_json::to_vec(&state.parameters.snapshot()).expect("sound"),

@@ -3,13 +3,13 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use iced::widget::{Column, Space, container, scrollable, text, tooltip};
+use iced::widget::{Column, Row, Space, container, scrollable, text, tooltip};
 use iced::{Element, Length};
 use iced_baseview as iced;
 use image_control_dsp::{AnalysisStatus, DisplayPreferences, SharedState};
 use plugin_shared_ui::controls::{
-    FocusSafeSlider, SETTINGS_CONTENT_WIDTH, SettingSlider, build_info_row, control, drop_down_row, hint,
-    parameter_slider, persistence_slider, radio_rows, setting_slider, settings_check, settings_heading,
+    ChannelAction, FocusSafeSlider, SETTINGS_CONTENT_WIDTH, SettingSlider, build_info_row, control, drop_down_row,
+    hint, parameter_slider, persistence_slider, radio_rows, setting_slider, settings_check, settings_heading,
 };
 use plugin_shared_ui::explanations;
 use plugin_shared_ui::interface::interface_section;
@@ -19,6 +19,7 @@ use plugin_shared_ui::theme::ColorRole;
 use plugin_shared_ui::user_guide::user_guide_row;
 
 use super::choices::{crossover_choices, display_choices, display_toggles, editor_choices};
+use super::menus::{MenuTarget, with_menu};
 use super::{EditorState, Message, layout, theme};
 use crate::params::{
     FULL_BAND_MID_PARAMETER, FULL_BAND_SIDE_PARAMETER, FULL_BAND_WIDTH_PARAMETER, GAIN_PARAMETER, band_parameter_id,
@@ -90,6 +91,41 @@ pub(super) const fn analysis_status_text(status: AnalysisStatus) -> Option<&'sta
 /// Retains native-frame presentation locally without rebuilding ordinary controls or publishing editor messages.
 pub(super) fn correlation_meter(shared: Arc<SharedState>, band: usize) -> Element<'static, Message> {
     CorrelationMeter::new(BandCorrelation { shared, band }).into()
+}
+
+/// Shares the switch row between the expanded Mid caption and the compact band name.
+pub(super) fn band_caption(
+    state: &EditorState,
+    band: usize,
+    show_channels: bool,
+    label: &'static str,
+) -> Row<'static, Message> {
+    let mut caption = Row::new().push(
+        text(label)
+            .size(theme::LABEL_SIZE)
+            .line_height(theme::LINE_HEIGHT)
+            .width(Length::Fill)
+            .height(layout::SLIDER_LABEL_HEIGHT)
+            .align_y(iced::alignment::Vertical::Bottom)
+            .style(theme::colored(ColorRole::Text)),
+    );
+    if show_channels {
+        let enabled = state.shared.has_stereo_input();
+        caption = caption.spacing(layout::CHANNEL_GAP);
+        for (action, switch) in ChannelAction::ALL.into_iter().zip(super::band_channel_ids(band)) {
+            let spec = parameter_spec(switch).expect("band channel switch");
+            let active = state.sound.normalized(switch) >= 0.5;
+            let button = action
+                .button(spec, layout::CHANNEL_SIZE, active, enabled, action.band_hint())
+                .map(Message::Control);
+            caption = caption.push(if enabled {
+                with_menu(MenuTarget::Button(switch), button)
+            } else {
+                button
+            });
+        }
+    }
+    caption
 }
 
 /// Builds the slider of one registered parameter for production views and hardware-free event tests.

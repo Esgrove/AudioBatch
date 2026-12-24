@@ -89,13 +89,18 @@ impl EditorState {
         }
     }
 
-    /// Resets the Mid, Side, Width, Recover, and Pan of a band as one undo step, leaving its Solo and Link alone.
+    /// Resets the band's sound as one undo step, leaving Solo, Link and unavailable channel switches alone.
     /// Parameters at their defaults open no gesture, so a band at its defaults keeps the redo branch.
     pub(super) fn reset_band(&mut self, band: usize) {
         let default = |id| parameter_spec(id).map_or(0.0, |spec| spec.default_normalized);
         let changed: Vec<u32> = (0..BAND_CONTROL_COUNT)
             .filter(|&field| field != SOLO_FIELD)
             .filter_map(|field| band_parameter_id(band, field))
+            .chain(
+                super::band_channel_ids(band)
+                    .into_iter()
+                    .filter(|_| self.shared.has_stereo_input()),
+            )
             .filter(|&id| self.sound.normalized(id).to_bits() != default(id).to_bits())
             .collect();
         if changed.is_empty() {

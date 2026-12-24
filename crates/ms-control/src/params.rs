@@ -1,4 +1,4 @@
-//! The 36 parameters of MS Control RS in their fixed host order, its sound schema, and their publication to the DSP.
+//! The 48 parameters of MS Control RS in their fixed host order, its sound schema, and their publication to the DSP.
 //!
 //! Only the exclusive audio owner publishes values to the processor.
 //! State callbacks never touch mutable processing or editor state.
@@ -52,17 +52,17 @@ pub const DELTA_PARAMETER: u32 = 26;
 /// Whether the output is folded to mono.
 pub const MONO_PARAMETER: u32 = 27;
 /// Number of parameters.
-pub const PARAMETER_COUNT: usize = 36;
+pub const PARAMETER_COUNT: usize = 48;
 
 /// Crossovers from the lowest. The third one came after the other parameters, so its id is not next to theirs.
 pub const CROSSOVER_PARAMETERS: [u32; CROSSOVER_COUNT] = [7, 8, 31];
 /// Controls of the bands from the lowest.
 /// The fourth band came after the other parameters, and the solos after the trims of the first three bands.
 pub const BAND_PARAMETERS: [BandParameterIds; MAX_BANDS] = [
-    BandParameterIds::new(9, 28),
-    BandParameterIds::new(12, 29),
-    BandParameterIds::new(15, 30),
-    BandParameterIds::new(32, 35),
+    BandParameterIds::new(0, 9, 28),
+    BandParameterIds::new(1, 12, 29),
+    BandParameterIds::new(2, 15, 30),
+    BandParameterIds::new(3, 32, 35),
 ];
 
 /// Entries of the Pan Law choice.
@@ -126,6 +126,18 @@ const PARAMETERS: [ParameterSpec; PARAMETER_COUNT] = numbered([
     band_gain("Band 4: Side"),
     width("Band 4: Width"),
     switch("Band 4: Solo"),
+    switch("Band 1: Swap L/R"),
+    switch("Band 1: Invert Left"),
+    switch("Band 1: Invert Right"),
+    switch("Band 2: Swap L/R"),
+    switch("Band 2: Invert Left"),
+    switch("Band 2: Invert Right"),
+    switch("Band 3: Swap L/R"),
+    switch("Band 3: Invert Left"),
+    switch("Band 3: Invert Right"),
+    switch("Band 4: Swap L/R"),
+    switch("Band 4: Invert Left"),
+    switch("Band 4: Invert Right"),
 ]);
 /// Listen, Bypass, Delta, Mono, and the band solos, which stay out of sounds.
 const AUDITION_PARAMETERS: [u32; 8] = [
@@ -144,7 +156,7 @@ pub static SOUND_SCHEMA: SoundSchema = SoundSchema {
     bundle_id: crate::BUNDLE_ID,
     parameters: &PARAMETERS,
     audition: &AUDITION_PARAMETERS,
-    sound_lengths: &[28],
+    sound_lengths: &[28, 40],
     presets: PresetIdentity {
         folder: "MSControl RS",
         lock_filename: ".mscontrol-rs.lock",
@@ -163,6 +175,12 @@ pub struct BandParameterIds {
     pub width: u32,
     /// Solo switch.
     pub solo: u32,
+    /// Swap L/R switch.
+    pub swap: u32,
+    /// Invert Left switch.
+    pub invert_left: u32,
+    /// Invert Right switch.
+    pub invert_right: u32,
 }
 
 /// Every normalized parameter value under its name, detached from live instances.
@@ -222,6 +240,12 @@ pub struct BandSnapshot {
     pub width: f64,
     /// Solo switch.
     pub solo: f64,
+    /// Swap L/R switch.
+    pub swap: f64,
+    /// Invert Left switch.
+    pub invert_left: f64,
+    /// Invert Right switch.
+    pub invert_right: f64,
 }
 
 /// The shared parameter values together with the remembered editor preferences of an instance.
@@ -234,13 +258,17 @@ pub struct Parameters {
 }
 
 impl BandParameterIds {
-    /// Names the three trims, which follow each other, and the solo.
-    const fn new(mid: u32, solo: u32) -> Self {
+    /// Names the trims, solo and appended channel switches.
+    const fn new(band: u32, mid: u32, solo: u32) -> Self {
+        let swap = 36 + 3 * band;
         Self {
             mid,
             side: mid + 1,
             width: mid + 2,
             solo,
+            swap,
+            invert_left: swap + 1,
+            invert_right: swap + 2,
         }
     }
 }
@@ -293,6 +321,18 @@ impl Snapshot {
             &mut fourth.side,
             &mut fourth.width,
             &mut fourth.solo,
+            &mut first.swap,
+            &mut first.invert_left,
+            &mut first.invert_right,
+            &mut second.swap,
+            &mut second.invert_left,
+            &mut second.invert_right,
+            &mut third.swap,
+            &mut third.invert_left,
+            &mut third.invert_right,
+            &mut fourth.swap,
+            &mut fourth.invert_left,
+            &mut fourth.invert_right,
         ]
     }
 }
@@ -341,6 +381,9 @@ impl Default for BandSnapshot {
             side: NEUTRAL_BAND_GAIN,
             width: NEUTRAL,
             solo: 0.0,
+            swap: 0.0,
+            invert_left: 0.0,
+            invert_right: 0.0,
         }
     }
 }
@@ -418,6 +461,9 @@ pub fn strip_parameters(values: &NormalizedValues) -> StripParameters {
             side_decibels: number(band.side),
             width: number(band.width),
             solo: switch(band.solo),
+            swap: switch(band.swap),
+            invert_left: switch(band.invert_left),
+            invert_right: switch(band.invert_right),
         }),
         band_count: MIN_BANDS + index(BAND_COUNT_PARAMETER),
         phase_mode: phase_mode(plain(PHASE_PARAMETER)),
@@ -454,6 +500,9 @@ pub fn strip_offsets(offsets: &ParameterOffsets) -> StripOffsets {
             side: offset(band.side),
             width: offset(band.width),
             solo: offset(band.solo),
+            swap: offset(band.swap),
+            invert_left: offset(band.invert_left),
+            invert_right: offset(band.invert_right),
         }),
         band_count: offset(BAND_COUNT_PARAMETER),
         phase_mode: offset(PHASE_PARAMETER),
@@ -549,6 +598,10 @@ mod tests {
         assert_eq!(snapshot.crossovers, CROSSOVER_PARAMETERS.map(value));
         for (band, ids) in snapshot.bands.iter().zip(BAND_PARAMETERS) {
             assert_eq!([band.mid, band.side], [ids.mid, ids.side].map(value));
+            assert_eq!(
+                [band.swap, band.invert_left, band.invert_right],
+                [ids.swap, ids.invert_left, ids.invert_right].map(value)
+            );
             assert_eq!([band.width, band.solo], [ids.width, ids.solo].map(value));
         }
         for (field, id) in [
@@ -586,6 +639,9 @@ mod tests {
             side: ids.side + 100,
             width: ids.width + 100,
             solo: ids.solo + 100,
+            swap: ids.swap + 100,
+            invert_left: ids.invert_left + 100,
+            invert_right: ids.invert_right + 100,
         };
         let expected = StripOffsets {
             mid: 100,

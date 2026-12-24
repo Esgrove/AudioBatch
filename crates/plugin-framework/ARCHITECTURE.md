@@ -166,6 +166,10 @@ It designs frequency-sampled, Blackman-Harris-windowed lowpasses with a transiti
 and antisymmetric quadrature kernels with the same delay.
 [`linear_bank.rs`](../plugin-dsp/src/linear_bank.rs) owns the shared input history
 and computes only the outputs that a partition of 256 samples needs.
+Recovery uses quadrature Mid as well as quadrature Side.
+After splitting, [`channels.rs`](../plugin-dsp/src/channels.rs)
+applies the same swap and polarity weights to both pairs.
+A single polarity inversion exchanges the roles of Mid and Side, up to sign.
 A plugin forms its bands as differences of the lowpasses, which sum to the delayed input.
 [`convolver.rs`](../plugin-dsp/src/convolver.rs) uses 512-point RealFFT transforms with caller-owned scratch.
 

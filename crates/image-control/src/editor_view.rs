@@ -15,7 +15,7 @@ use plugin_shared_ui::menu::{MenuArea, context_menu};
 use plugin_shared_ui::sound_editor::ControlMessage;
 
 use super::controls::{
-    HISTORY_HINT, analysis_status_text, correlation_meter, parameter_hint, parameter_input, settings,
+    HISTORY_HINT, analysis_status_text, band_caption, correlation_meter, parameter_hint, parameter_input, settings,
 };
 use super::full_band_panel::{PanelLayout, RailLayout};
 use super::menus::{MenuTarget, with_menu};
@@ -39,7 +39,11 @@ impl EditorState {
     /// Positions retained controls with the reference section bounds.
     /// The settings callout is modal and never reallocates the plot.
     pub fn view(&self) -> Element<'_, Message> {
-        let size = self.size();
+        self.view_at(self.size())
+    }
+
+    /// Lays out the production view at the host or snapshot renderer's logical size.
+    pub(super) fn view_at(&self, size: Size) -> Element<'_, Message> {
         let sections = self.sections(size);
         let ranges = self.band_frequency_ranges();
         let headings = layout::BandHeadings::new(sections.strip_width, &ranges);
@@ -760,14 +764,7 @@ impl EditorState {
             let id = band_parameter_id(band, field).expect("fixed band field id");
             controls = controls.push(
                 Column::new()
-                    .push(
-                        text(label)
-                            .size(theme::LABEL_SIZE)
-                            .line_height(theme::LINE_HEIGHT)
-                            .height(layout::SLIDER_LABEL_HEIGHT)
-                            .align_y(iced::alignment::Vertical::Bottom)
-                            .style(theme::colored(ColorRole::Text)),
-                    )
+                    .push(band_caption(self, band, field == 0, label))
                     .push(self.parameter_slider(id, layout::VALUE_WIDTH))
                     .height(sections.band_row),
             );
@@ -817,7 +814,7 @@ impl EditorState {
             .into()
     }
 
-    /// Compact disclosure retains only the C++ Mid/Side/Width/Pan values, never Recover, heading, Solo, or Link.
+    /// Keeps the four compact values at full width below the band name and channel switches.
     fn compact_band(&self, band: usize, strip_width: f32) -> Element<'_, Message> {
         let fields = [
             (0, "M", " MID", 49.0),
@@ -885,10 +882,12 @@ impl EditorState {
             );
             values = values.push(with_menu(MenuTarget::Slider(id), field));
         }
-        container(values)
+        let name = *layout::BAND_NAMES.get(band).expect("fixed band name");
+        let heading = container(band_caption(self, band, true, name)).padding([0.0, 4.0]);
+        container(Column::new().push(heading).push(values).spacing(layout::CHANNEL_GAP))
             .padding(2.0)
             .style(theme::panel)
-            .height(28.0)
+            .height(layout::COMPACT_BAND_HEIGHT)
             .width(strip_width)
             .into()
     }

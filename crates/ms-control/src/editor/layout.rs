@@ -65,7 +65,7 @@ const AUDITION_WIDTH: f32 = 60.0;
 const LISTEN_CAPTION_WIDTH: f32 = 48.0;
 /// Width of the Listen segments, which share it equally.
 const LISTEN_WIDTH: f32 = 186.0;
-/// Width of the switches of the Input card, which sets the width of the card.
+/// Inner width of the Input card around its centered switches.
 const INPUT_SWITCH_WIDTH: f32 = 88.0;
 /// Width of the title of the Bands card before the band count.
 const BANDS_TITLE_WIDTH: f32 = 52.0;
@@ -77,6 +77,8 @@ const BAND_HEADER_GAP: f32 = 6.0;
 const BAND_NAME_WIDTH: f32 = 54.0;
 /// Width and height of the Solo button after a band name.
 const SOLO_SIZE: f32 = 22.0;
+/// Spacing of the three channel switches following Solo.
+const CHANNEL_GAP: f32 = 2.0;
 /// Smallest height of a band row, which four bands have in the lowest window.
 const BAND_ROW_MIN_HEIGHT: f32 = 28.0;
 /// Largest height of a band row, which keeps the rows of a high window together below their captions.
@@ -254,6 +256,8 @@ pub struct BandRowLayout {
     pub name: Rectangle,
     /// Solo button.
     pub solo: Rectangle,
+    /// Swap and the two polarity controls in signal order.
+    pub channels: [Rectangle; INPUT_SWITCH_COUNT],
     /// Captions beside the sliders, while they stand on several lines.
     pub captions: Option<[Rectangle; BAND_SLIDER_COUNT]>,
     /// Mid trim.
@@ -440,7 +444,7 @@ impl InputLayout {
             switches: std::array::from_fn(|_| {
                 let switch = area.top(BUTTON_HEIGHT);
                 area.skip_top(gap);
-                switch
+                centered(switch, Size::new(ICON_WIDTH, BUTTON_HEIGHT))
             }),
         }
     }
@@ -528,6 +532,10 @@ impl BandRowLayout {
         let name = first.left(BAND_NAME_WIDTH);
         first.skip_left(TIGHT_GAP);
         let solo = centered(first.left(SOLO_SIZE), Size::new(SOLO_SIZE, SOLO_SIZE));
+        let channels = std::array::from_fn(|_| {
+            first.skip_left(CHANNEL_GAP);
+            centered(first.left(SOLO_SIZE), Size::new(SOLO_SIZE, SOLO_SIZE))
+        });
         let places: [Rectangle; BAND_SLIDER_COUNT] =
             std::array::from_fn(|slider| columns.place(line(slider / columns.count), slider));
         let captions = (lines > 1).then(|| {
@@ -546,6 +554,7 @@ impl BandRowLayout {
         Self {
             name,
             solo,
+            channels,
             captions,
             mid,
             side,
@@ -646,9 +655,12 @@ impl Sections {
 }
 
 impl SliderColumns {
-    /// Divides the width after the name and the Solo button of a band into columns.
+    /// Divides the width after the name and the four band buttons into columns.
     fn new(area: Rectangle, count: usize) -> Self {
-        let start = BAND_NAME_WIDTH + TIGHT_GAP + SOLO_SIZE + CONTROL_GAP;
+        let start = (SOLO_SIZE + CHANNEL_GAP).mul_add(
+            INPUT_SWITCH_COUNT as f32,
+            BAND_NAME_WIDTH + TIGHT_GAP + SOLO_SIZE + CONTROL_GAP,
+        );
         let gaps = CONTROL_GAP * (count - 1) as f32;
         Self {
             count,
@@ -891,6 +903,7 @@ mod tests {
                     captions.filter_map(|(slider, caption)| (slider < 3 || row.crossover.is_some()).then_some(caption)),
                 );
                 places.extend([row.name, row.solo, row.mid, row.side, row.width]);
+                places.extend(row.channels);
                 places.extend(row.crossover);
             }
         }
@@ -935,7 +948,12 @@ mod tests {
         );
         assert_eq!(CARDS_MIN_HEIGHT, 414.0);
         assert_eq!(layout.meters.card.y + layout.meters.card.height, 502.0);
-        assert_eq!(controls(SMALLEST, MAX_BANDS).bands.rows[1].mid.y, 328.0);
+        let bands = controls(SMALLEST, MAX_BANDS).bands;
+        assert_eq!(bands.rows[1].mid.y, 328.0);
+        for row in bands.rows {
+            assert_eq!(row.channels.map(|bounds| bounds.size()), [Size::new(22.0, 22.0); 3]);
+            assert!(row.mid.width >= 120.0);
+        }
     }
 
     /// Header positions of a narrow window, worked out by hand from both margins.
@@ -1021,25 +1039,26 @@ mod tests {
         assert_eq!(bands.count, rectangle(74.0, 250.0, 120.0, 24.0));
         assert_eq!(
             controls(NARROW, 3).bands.captions,
-            Some([114.0, 283.0, 452.0, 621.0].map(|x| rectangle(x, 280.0, 157.0, 18.0)))
+            Some([186.0, 337.0, 488.0, 639.0].map(|x| rectangle(x, 280.0, 139.0, 18.0)))
         );
         assert_eq!(
             controls(NARROW, 3).bands.rows[1],
             BandRowLayout {
                 name: rectangle(22.0, 341.5, 54.0, 24.0),
                 solo: rectangle(80.0, 342.5, 22.0, 22.0),
+                channels: [104.0, 128.0, 152.0].map(|x| rectangle(x, 342.5, 22.0, 22.0)),
                 captions: None,
-                mid: rectangle(114.0, 341.5, 157.0, 24.0),
-                side: rectangle(283.0, 341.5, 157.0, 24.0),
-                width: rectangle(452.0, 341.5, 157.0, 24.0),
-                crossover: Some(rectangle(621.0, 341.5, 157.0, 24.0)),
+                mid: rectangle(186.0, 341.5, 139.0, 24.0),
+                side: rectangle(337.0, 341.5, 139.0, 24.0),
+                width: rectangle(488.0, 341.5, 139.0, 24.0),
+                crossover: Some(rectangle(639.0, 341.5, 139.0, 24.0)),
             }
         );
         // Two bands have room for two lines of sliders each.
         assert_eq!(bands.captions, None);
         let captions = |top: f32| {
             Some(
-                [(114.0, top), (452.0, top), (114.0, top + 28.0), (452.0, top + 28.0)]
+                [(186.0, top), (488.0, top), (186.0, top + 28.0), (488.0, top + 28.0)]
                     .map(|(x, y)| rectangle(x, y, 66.0, 24.0)),
             )
         };
@@ -1049,19 +1068,21 @@ mod tests {
                 BandRowLayout {
                     name: rectangle(22.0, 286.0, 54.0, 24.0),
                     solo: rectangle(80.0, 287.0, 22.0, 22.0),
+                    channels: [104.0, 128.0, 152.0].map(|x| rectangle(x, 287.0, 22.0, 22.0)),
                     captions: captions(286.0),
-                    mid: rectangle(180.0, 286.0, 260.0, 24.0),
-                    side: rectangle(518.0, 286.0, 260.0, 24.0),
-                    width: rectangle(180.0, 314.0, 260.0, 24.0),
-                    crossover: Some(rectangle(518.0, 314.0, 260.0, 24.0)),
+                    mid: rectangle(252.0, 286.0, 224.0, 24.0),
+                    side: rectangle(554.0, 286.0, 224.0, 24.0),
+                    width: rectangle(252.0, 314.0, 224.0, 24.0),
+                    crossover: Some(rectangle(554.0, 314.0, 224.0, 24.0)),
                 },
                 BandRowLayout {
                     name: rectangle(22.0, 351.0, 54.0, 24.0),
                     solo: rectangle(80.0, 352.0, 22.0, 22.0),
+                    channels: [104.0, 128.0, 152.0].map(|x| rectangle(x, 352.0, 22.0, 22.0)),
                     captions: captions(351.0),
-                    mid: rectangle(180.0, 351.0, 260.0, 24.0),
-                    side: rectangle(518.0, 351.0, 260.0, 24.0),
-                    width: rectangle(180.0, 379.0, 260.0, 24.0),
+                    mid: rectangle(252.0, 351.0, 224.0, 24.0),
+                    side: rectangle(554.0, 351.0, 224.0, 24.0),
+                    width: rectangle(252.0, 379.0, 224.0, 24.0),
                     crossover: None,
                 },
             ]
@@ -1148,7 +1169,7 @@ mod tests {
                     assert!(lines >= previous, "{bands} bands in {width} by {height}");
                     assert!(height > 512 || lines == lowest);
                     previous = lines;
-                    let one_line_width = ((width - 20.0 - 24.0 - 92.0 - 36.0) / 4.0_f32).floor();
+                    let one_line_width = ((width - 20.0 - 24.0 - 164.0 - 36.0) / 4.0_f32).floor();
                     for row in &layout.rows {
                         let sliders = sliders(row);
                         assert!(sliders.iter().all(|slider| slider.width >= one_line_width));

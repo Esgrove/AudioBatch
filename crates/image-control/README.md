@@ -65,8 +65,9 @@ Stale selections are rejected rather than silently overwriting another instance'
 Crossovers use a true logarithmic `f64` mapping, with useful plain-unit snapping for stepped controls,
 not JUCE float emulation. Parameter IDs remain stable, but older RS normalized automation is not promised compatibility.
 The current implementation is the first supported iteration.
-Parameter/project-state and preset schemas are at version 3.
-Version 2 added the full-band controls, and version 3 Phase and Slope.
+Parameter/project-state and preset schemas are at version 4.
+Version 2 added the full-band controls, version 3 Phase and Slope,
+and version 4 the per-band Swap L/R, Invert Left and Invert Right switches, off in older data.
 Older data loads with a neutral full band, linear phase, and 24 dB per octave.
 Prototype data has no compatibility guarantee and is not migrated.
 Before using it with existing data, move aside prototype preset files.

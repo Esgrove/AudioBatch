@@ -56,6 +56,7 @@ impl ControlEffects {
     pub fn is_effective(self, id: u32) -> bool {
         match id {
             SWAP_PARAMETER => !self.mono_input,
+            _ if super::band_channel_action(id).is_some() => !self.mono_input,
             MID_PARAMETER => self.has_mid,
             SIDE_PARAMETER | WIDTH_PARAMETER => self.has_side,
             RECOVER_PARAMETER => self.has_side && self.narrows,
@@ -131,10 +132,12 @@ mod tests {
             let strip = inverted(left, right);
             assert_ineffective(StripLayout::Stereo, &strip, &[]);
             let mut mono = vec![SWAP_PARAMETER];
+            mono.extend(36..48);
             mono.extend(&sides);
             mono.extend(stereo_only);
             assert_ineffective(StripLayout::Mono, &strip, &mono);
             let mut mono_to_stereo = vec![SWAP_PARAMETER];
+            mono_to_stereo.extend(36..48);
             mono_to_stereo.extend(if left == right { &sides } else { &mids });
             assert_ineffective(StripLayout::MonoToStereo, &strip, &mono_to_stereo);
         }

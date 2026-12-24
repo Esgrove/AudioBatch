@@ -124,7 +124,7 @@ mod tests {
     type Instance = plugin_shared_framework::Instance<ImageControl>;
 
     /// Version that the documents of these tests are written with.
-    const STATE_VERSION: u32 = 3;
+    const STATE_VERSION: u32 = 4;
 
     /// Detached recall preserves every accepted normalized bit without snapping or plain-unit conversion.
     #[test]
@@ -141,7 +141,7 @@ mod tests {
                 "gain": 0.123_456_789_012_345_6,
                 "crossovers": [0.000_001_234_567_89, 0.234_567_891_234_567_8, 0.999_999_999_999_999_9],
                 "bands": [{"mid":0.123_456_789,"side":0.765_432_1,"width":0.432_123,
-                           "recover":0.123_123,"pan":0.789_123,"solo":0.123}, {}, {}, {}],
+                           "recover":0.123_123,"pan":0.789_123,"solo":0.123,"swap":0.1,"invert_left":0.2,"invert_right":0.3}, {}, {}, {}],
                 "bypass": 0.123_456_789,
                 "delta": 0.987_654_321,
                 "mono": 0.567_890_123
@@ -345,7 +345,8 @@ mod tests {
         let comparison = instance
             .parameters
             .with_editing(|editing, snapshot| editing.comparison(snapshot));
-        let neutral = [5.0 / 6.0, 5.0 / 6.0, 0.5, 0.0, 0.0];
+        let mut neutral = [0.0; 17];
+        neutral[..3].copy_from_slice(&[5.0 / 6.0, 5.0 / 6.0, 0.5]);
         let [inactive, active] = &comparison.slots;
         assert_eq!(inactive.values[25..], neutral);
         assert_eq!(active.values[25..], neutral);
@@ -361,7 +362,8 @@ mod tests {
             serde_json::json!({"version": 1, "parameters": {"phase": 1.0}}),
             serde_json::json!({"version": 2, "parameters": {"phase": 1.0}}),
             serde_json::json!({"version": 2, "parameters": {"slope": 1.0}}),
-            serde_json::json!({"version": 4, "parameters": {}}),
+            serde_json::json!({"version": 5, "parameters": {}}),
+            serde_json::json!({"version": 3, "parameters": {"bands":[{"swap":1.0},{},{},{}]}}),
             serde_json::json!({"version": 0, "parameters": {}}),
             serde_json::json!({"version": 2, "parameters": {},
                 "comparison": {"slots": [{"values": vec![0.5; 26]}, {"values": vec![0.5; 28]}], "active": 0,
@@ -381,13 +383,13 @@ mod tests {
         let instance = restored(&document).expect("current state");
         let saved = save_bytes(&instance).expect("save");
         let value: serde_json::Value = serde_json::from_slice(&saved).expect("JSON");
-        assert_eq!(value["version"], 3);
+        assert_eq!(value["version"], STATE_VERSION);
         for field in ["full_band", "phase", "slope"] {
             assert_eq!(value["parameters"][field], document["parameters"][field]);
         }
         assert_eq!(
             value["comparison"]["slots"][0]["values"].as_array().map(Vec::len),
-            Some(30)
+            Some(42)
         );
         let reloaded = restored(&value).expect("saved state");
         let snapshot = reloaded.parameters.snapshot();
@@ -437,10 +439,10 @@ mod tests {
 
     /// The committed document with the profile range fixes every persisted field and the exact bytes of a save.
     #[test]
-    fn the_literal_version_three_document_saves_byte_for_byte() {
-        let document = include_bytes!("../tests/documents/state-v3-profile-range.json");
+    fn the_literal_version_four_document_saves_byte_for_byte() {
+        let document = include_bytes!("../tests/documents/state-v4.json");
         let instance = Instance::new();
-        restore_bytes(&instance, document).expect("version-3 state");
+        restore_bytes(&instance, document).expect("version-4 state");
         // The committed file is indented, and none of its strings contain whitespace.
         let compact: Vec<u8> = document
             .iter()
@@ -451,17 +453,50 @@ mod tests {
         assert_eq!(String::from_utf8(saved), String::from_utf8(compact));
     }
 
-    /// The committed version-3 document from before the profile range loads with every value it holds and 36 dB.
+    /// Legacy switches are off in the current sound, both slots and both preset origin snapshots.
+    fn add_channel_defaults(expected: &mut serde_json::Value) {
+        expected["version"] = serde_json::json!(STATE_VERSION);
+        for band in expected
+            .pointer_mut("/parameters/bands")
+            .and_then(serde_json::Value::as_array_mut)
+            .expect("bands")
+        {
+            for field in ["swap", "invert_left", "invert_right"] {
+                band[field] = serde_json::json!(0.0);
+            }
+        }
+        for pointer in [
+            "/comparison/slots/0/values",
+            "/comparison/slots/1/values",
+            "/comparison/origins/0/baseline/values",
+            "/comparison/origins/0/effective/values",
+        ] {
+            expected
+                .pointer_mut(pointer)
+                .and_then(serde_json::Value::as_array_mut)
+                .expect("sound")
+                .extend([0.0; 12].map(serde_json::Value::from));
+        }
+    }
+
+    /// Both version-3 documents gain only the missing defaults.
     #[test]
-    fn the_version_three_document_without_a_profile_range_gains_only_the_default() {
-        let document = include_bytes!("../tests/documents/state-v3.json");
-        let instance = Instance::new();
-        restore_bytes(&instance, document).expect("older version-3 state");
-        let saved: serde_json::Value =
-            serde_json::from_slice(&save_bytes(&instance).expect("save")).expect("saved JSON");
-        let mut expected: serde_json::Value = serde_json::from_slice(document).expect("document JSON");
-        expected["display"]["profile_range_db"] = serde_json::json!(36.0);
-        assert_eq!(saved, expected);
+    fn version_three_gains_neutral_channel_switches() {
+        for document in [
+            include_bytes!("../tests/documents/state-v3.json").as_slice(),
+            include_bytes!("../tests/documents/state-v3-profile-range.json"),
+        ] {
+            let instance = Instance::new();
+            restore_bytes(&instance, document).expect("older version-3 state");
+            let saved: serde_json::Value =
+                serde_json::from_slice(&save_bytes(&instance).expect("save")).expect("saved JSON");
+            let mut expected: serde_json::Value = serde_json::from_slice(document).expect("document JSON");
+            if expected["display"].get("profile_range_db").is_none() {
+                expected["display"]["profile_range_db"] = serde_json::json!(36.0);
+            }
+            add_channel_defaults(&mut expected);
+            assert_eq!(saved, expected);
+        }
     }
 
     /// Restores a committed older document and compares its save with the document itself,
@@ -472,7 +507,6 @@ mod tests {
         restore_bytes(&instance, document).expect("older state");
         let saved = save_bytes(&instance).expect("save");
         let saved: serde_json::Value = serde_json::from_slice(&saved).expect("saved JSON");
-        expected["version"] = serde_json::json!(STATE_VERSION);
         expected["parameters"]["phase"] = serde_json::json!(0.0);
         expected["parameters"]["slope"] = serde_json::json!(0.0);
         expected["editor_scale"] = serde_json::json!(100);
@@ -491,6 +525,7 @@ mod tests {
                 .expect("sound values")
                 .extend(added_values.iter().copied().map(serde_json::Value::from));
         }
+        add_channel_defaults(&mut expected);
         assert_eq!(saved, expected);
     }
 
@@ -569,7 +604,7 @@ mod tests {
         fn malformed_full_band_documents_are_rejected(
             field in proptest::sample::select(vec!["mid", "side", "width"]),
             value in proptest::prop_oneof![-1.0e6..-1.0e-9_f64, 1.000_000_001..1.0e6_f64],
-            length in (0_usize..40).prop_filter("not a sound length", |length| ![25, 28, 30].contains(length)),
+            length in (0_usize..50).prop_filter("not a sound length", |length| ![25, 28, 30, 42].contains(length)),
         ) {
             let out_of_range = serde_json::json!({
                 "version": STATE_VERSION,

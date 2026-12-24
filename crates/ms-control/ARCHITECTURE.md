@@ -28,7 +28,9 @@ The qualification host of that project covers only ImageControl RS, so only the 
 
 1. The swap and the polarity switches act on the input, before any filter.
 2. Mid and Side take their gains, Side its Width, and Recover adds the removed Side to Mid, shifted by 90 degrees.
-   With band trims or solos in use, every band applies its trims on top of these global controls.
+   A split stereo band first swaps Left and Right,
+   then applies its polarity switches to both ordinary and quadrature signals.
+   Its trims multiply the global gains and Width. Delta keeps the unmodified split as its reference.
 3. Pan, the output gain, Delta, Listen, the Bypass crossfade, and the mono fold follow, in this order.
    [`stages.rs`](../ms-control-dsp/src/stages.rs) holds these stages, which keep no history.
 4. The meters and the queue of the open scope read the final output and never change it.
@@ -43,7 +45,7 @@ A stage whose controls have settled at neutral returns its input exactly.
 
 [`minimum_phase.rs`](../ms-control-dsp/src/minimum_phase.rs) has no latency.
 It uses the shared Linkwitz-Riley splitters and the quadrature allpass pair.
-A strip whose bands in use have neutral trims and no muting solo skips the crossovers,
+A strip whose bands in use have neutral trims, no channel changes and no muting solo skips the crossovers,
 so neutral settings return the input bit for bit for every band count.
 A change of the band count crossfades between splits, and a split that becomes audible starts with a clear history.
 Delta subtracts the input behind the same filters, so it plays only what the controls change.
@@ -60,6 +62,7 @@ Both paths then start without history.
 
 Mono to mono, stereo to stereo, and mono to stereo are supported.
 Mono to stereo processes the input as two identical channels.
+Both mono input layouts ignore the per-band channel switches without changing their stored values.
 A mono input has no Side, so nothing recovers from it, and a mono output has no Side, Pan, or scope.
 The processor publishes its layout, and the editor dims the controls without an effect.
 
@@ -69,15 +72,17 @@ An unusable sample rate falls back to 48 kHz.
 
 ## Parameters and state
 
-[`params.rs`](src/params.rs) lists the 36 parameters in the host order of the C++ plugin.
+[`params.rs`](src/params.rs) lists the 48 parameters in the host order of the C++ plugin.
 Their positions are persistence and automation contracts, and a new parameter is appended.
 The band count, Phase, Slope, and Pan Law are not automatable.
 Listen, Bypass, Delta, Mono, and the band solos audition the result,
 so sounds, presets, A/B, and undo leave them alone.
 
-[`state.rs`](src/state.rs) stores one JSON document at version 1:
+[`state.rs`](src/state.rs) stores one JSON document at version 2:
 every parameter, both comparison slots with the origins of their presets, the editor size and scale,
 and the choices of [`editor_preferences.rs`](src/editor_preferences.rs).
+Version 2 adds the per-band channel switches at ids 36 through 47.
+Older projects, comparison slots and presets default all twelve switches to off.
 It rejects unknown fields and values outside their ranges, and a rejected document changes nothing.
 [`tests/documents/`](tests/documents/) pins the saved formats.
 Older documents also hold the width of the controls, which is read and dropped,

@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 1000,
   "parameters": {
     "mid": 0.375,
     "side": 0.625,

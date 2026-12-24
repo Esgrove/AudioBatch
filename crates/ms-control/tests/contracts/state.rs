@@ -9,8 +9,8 @@ use plugin_shared_framework::{
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
-/// Committed state of version 1 with every field.
-const CURRENT: &[u8] = include_bytes!("../documents/state-v1-scope-placement.json");
+/// Committed state of version 2 with every field.
+const CURRENT: &[u8] = include_bytes!("../documents/state-v2.json");
 /// Committed state of version 1 from before the scope had a placement.
 const VERSION_ONE: &[u8] = include_bytes!("../documents/state-v1.json");
 /// Committed state of version 1 that also saves the width of the controls,
@@ -34,7 +34,7 @@ fn restore(instance: &Instance, document: &Value) -> Result<(), StateError> {
 #[test]
 fn the_literal_document_saves_byte_for_byte() {
     let instance = Instance::new();
-    MsControl::restore_state(&instance, CURRENT).expect("version-1 state");
+    MsControl::restore_state(&instance, CURRENT).expect("version-2 state");
     // The committed file is indented, and none of its strings contain whitespace.
     let compact: Vec<u8> = CURRENT
         .iter()
@@ -63,6 +63,7 @@ fn documents_with_the_width_of_the_controls_stay_loadable() {
     expected["editor"]["scope"]["placement"] = json!("Auto");
     assert_eq!(expected["geometry"], json!({"width": 1222.5, "height": 512.0}));
     let saved: Value = serde_json::from_slice(&save(&instance)).expect("saved state");
+    add_channel_defaults(&mut expected);
     assert_eq!(saved, expected);
 }
 
@@ -74,6 +75,7 @@ fn documents_without_a_placement_stay_loadable() {
     let mut expected: Value = serde_json::from_slice(VERSION_ONE).expect("document");
     expected["editor"]["scope"]["placement"] = json!("Auto");
     let saved: Value = serde_json::from_slice(&save(&instance)).expect("saved state");
+    add_channel_defaults(&mut expected);
     assert_eq!(saved, expected);
 }
 
@@ -124,7 +126,7 @@ fn invalid_documents_change_nothing() {
     let base: Value = serde_json::from_slice(VERSION_ONE).expect("document");
     for (pointer, value) in [
         ("/version", json!(0)),
-        ("/version", json!(2)),
+        ("/version", json!(3)),
         ("/parameters/mid", json!(1.5)),
         ("/parameters/mid", json!(null)),
         ("/parameters/bands", json!([])),
@@ -164,7 +166,7 @@ fn recalled_sounds_leave_the_audition_controls() {
     values.fill(0.25);
     let sound = SOUND_SCHEMA.sound(&values);
     let recalled: Vec<u32> = SOUND_SCHEMA.sound_parameters(&sound).map(|(id, _)| id).collect();
-    assert_eq!(recalled.len(), 28);
+    assert_eq!(recalled.len(), 40);
     for audition in [22, 23, 26, 27, 28, 29, 30, 35] {
         assert!(!recalled.contains(&audition), "{audition}");
     }
@@ -188,18 +190,59 @@ fn preferences() -> impl Strategy<Value = EditorPreferences> {
         })
 }
 
+/// Extends each legacy band and every stored sound, including the two preset origin snapshots.
+fn add_channel_defaults(document: &mut Value) {
+    document["version"] = json!(2);
+    for band in document
+        .pointer_mut("/parameters/bands")
+        .and_then(serde_json::Value::as_array_mut)
+        .expect("bands")
+    {
+        for field in ["swap", "invert_left", "invert_right"] {
+            band[field] = json!(0.0);
+        }
+    }
+    for pointer in [
+        "/comparison/slots/0/values",
+        "/comparison/slots/1/values",
+        "/comparison/origins/0/baseline/values",
+        "/comparison/origins/0/effective/values",
+    ] {
+        document
+            .pointer_mut(pointer)
+            .and_then(Value::as_array_mut)
+            .expect("sound")
+            .extend([0.0; 12].map(Value::from));
+    }
+}
+
+/// Earlier states replace all twelve switches, including in the inactive slot and preset origins.
+#[test]
+fn legacy_channels_are_neutral() {
+    let instance = Instance::new();
+    MsControl::restore_state(&instance, CURRENT).expect("current state");
+    let mut old: Value =
+        serde_json::from_slice(include_bytes!("../documents/state-v1-scope-placement.json")).expect("state");
+    restore(&instance, &old).expect("older state");
+    add_channel_defaults(&mut old);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&save(&instance)).expect("saved state"),
+        old
+    );
+}
+
 proptest! {
     /// Every accepted value survives save and restore bit for bit, and a second save writes the same bytes.
     #[test]
     fn states_round_trip(
-        values in prop::collection::vec(0.0..=1.0_f64, 36),
+        values in prop::collection::vec(0.0..=1.0_f64, 48),
         preferences in preferences(),
         width in 740.0..=2040.0_f64,
         height in 456.0..=1200.0_f64,
     ) {
         let values: NormalizedValues = values.into_iter().collect();
         let document = json!({
-            "version": 1,
+            "version": 2,
             "parameters": Snapshot::from(values),
             "geometry": {"width": width, "height": height},
             "editor": preferences,

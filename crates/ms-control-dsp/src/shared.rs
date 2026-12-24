@@ -77,6 +77,12 @@ struct BandState {
     width: AtomicU32,
     /// Whether the band is soloed.
     solo: AtomicBool,
+    /// Swap L/R of this band.
+    swap: AtomicBool,
+    /// Invert Left of this band.
+    invert_left: AtomicBool,
+    /// Invert Right of this band.
+    invert_right: AtomicBool,
 }
 
 impl SharedState {
@@ -301,6 +307,9 @@ impl BandState {
             side_decibels: atomic(band.side_decibels),
             width: atomic(band.width),
             solo: AtomicBool::new(band.solo),
+            swap: AtomicBool::new(band.swap),
+            invert_left: AtomicBool::new(band.invert_left),
+            invert_right: AtomicBool::new(band.invert_right),
         }
     }
 
@@ -320,6 +329,9 @@ impl BandState {
         );
         store(&self.width, band.width, 0.0, WIDTH_MAX);
         self.solo.store(band.solo, Ordering::Relaxed);
+        self.swap.store(band.swap, Ordering::Relaxed);
+        self.invert_left.store(band.invert_left, Ordering::Relaxed);
+        self.invert_right.store(band.invert_right, Ordering::Relaxed);
     }
 
     /// Returns the published trims of the band.
@@ -329,6 +341,9 @@ impl BandState {
             side_decibels: load(&self.side_decibels),
             width: load(&self.width),
             solo: self.solo.load(Ordering::Relaxed),
+            swap: self.swap.load(Ordering::Relaxed),
+            invert_left: self.invert_left.load(Ordering::Relaxed),
+            invert_right: self.invert_right.load(Ordering::Relaxed),
         }
     }
 }

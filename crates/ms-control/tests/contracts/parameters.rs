@@ -17,7 +17,7 @@ fn enter(parameters: &Parameters, id: u32, text: &str) {
 #[test]
 fn the_registry_matches_the_literal_table() {
     assert_eq!(PARAMETER_COUNT, table::PARAMETER_COUNT as usize);
-    assert_eq!(SOUND_SCHEMA.version(), 1);
+    assert_eq!(SOUND_SCHEMA.version(), 2);
     let parameters = Parameters::new();
     for (id, expected) in (0..).zip(EXPECTED) {
         let spec = SOUND_SCHEMA.parameter(id).expect("parameter");
@@ -132,6 +132,9 @@ fn every_parameter_reaches_its_control() {
         (33, "off"),
         (34, "1.25"),
         (35, "on"),
+        (36, "on"),
+        (40, "on"),
+        (47, "on"),
     ] {
         enter(&parameters, id, text);
     }
@@ -140,8 +143,9 @@ fn every_parameter_reaches_its_control() {
         side_decibels,
         width,
         solo,
+        ..BandParameters::default()
     };
-    let expected = StripParameters {
+    let mut expected = StripParameters {
         mid_decibels: -6.0,
         side_decibels: 3.0,
         width: 1.5,
@@ -167,6 +171,9 @@ fn every_parameter_reaches_its_control() {
         mono: true,
         bypass: true,
     };
+    expected.bands[0].swap = true;
+    expected.bands[1].invert_left = true;
+    expected.bands[3].invert_right = true;
     let actual = strip_parameters(&parameters.values());
     assert_eq!(actual, expected);
 }

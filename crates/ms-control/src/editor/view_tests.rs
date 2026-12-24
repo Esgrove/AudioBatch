@@ -52,6 +52,31 @@ fn the_view_shows_the_controls_of_the_shown_bands() {
     }
 }
 
+/// Mono-to-stereo still has only one input. Automation must survive a disabled control.
+#[test]
+fn band_channel_switches_follow_input_and_history() {
+    let mut editor = Fixture::new(Parameters::new());
+    editor.automate(BAND_COUNT_PARAMETER, 2.0);
+    for id in 36..48 {
+        editor.automate(id, 1.0);
+        for layout in [StripLayout::Mono, StripLayout::MonoToStereo] {
+            editor.processor.set_layout(layout);
+            editor.send(Message::Refresh);
+            for command in [ControlMessage::Toggle(id), ControlMessage::Reset(id)] {
+                editor.send(Message::Control(command));
+                assert_eq!(editor.state.parameters.get(id), Some(1.0));
+            }
+        }
+        editor.processor.set_layout(StripLayout::Stereo);
+        editor.send(Message::Refresh);
+        editor.send(Message::Control(ControlMessage::Toggle(id)));
+        assert_eq!(editor.state.parameters.get(id), Some(0.0));
+        assert_eq!(editor.host.gestures.borrow().last(), Some(&id));
+        editor.send(Message::Control(ControlMessage::Undo));
+        assert_eq!(editor.state.parameters.get(id), Some(1.0));
+    }
+}
+
 /// Bands, dimming, and the scope come and go without taking the focus from a value entry.
 #[test]
 fn changes_of_the_view_keep_the_focus() {
@@ -75,6 +100,62 @@ fn changes_of_the_view_keep_the_focus() {
         editor.change(ScopeChange::Shown(shown));
         tree.diff(editor.state.view());
         assert_eq!(focused(&tree), 1);
+    }
+}
+
+/// Space reaches all three global switches and exactly the visible stereo band switches.
+#[test]
+fn channel_switch_keyboard_targets_follow_the_input() {
+    let _exclusive = gpu_test_device::exclusive();
+    let mut renderer = block_on(<iced::Renderer as Headless>::new(
+        theme::TEXT,
+        theme::LABEL_SIZE.into(),
+        None,
+    ))
+    .expect("native GPU adapter");
+    let press = Event::Keyboard(keyboard::Event::KeyPressed {
+        key: Key::Named(Named::Space),
+        modified_key: Key::Named(Named::Space),
+        physical_key: Physical::Code(Code::Space),
+        location: Location::Standard,
+        modifiers: Modifiers::empty(),
+        text: None,
+        repeat: false,
+    });
+    let mut editor = Fixture::new(Parameters::new());
+    editor.resize(740.0, 512.0);
+    for layout in [StripLayout::Stereo, StripLayout::MonoToStereo, StripLayout::Mono] {
+        editor.processor.set_layout(layout);
+        editor.send(Message::Refresh);
+        for bands in 2..=4 {
+            editor.automate(BAND_COUNT_PARAMETER, f64::from(bands - 2));
+            let mut interface = UserInterface::build(
+                editor.state.view(),
+                editor.host.window.get(),
+                Cache::new(),
+                &mut renderer,
+            );
+            for id in (18..21).chain(36..48) {
+                let name = format!("channel-switch-{id}");
+                interface.operate(&renderer, &mut black_box(&mut focusable::focus::<()>(name.into())));
+                let mut messages = Vec::new();
+                let _ = interface.update(
+                    std::slice::from_ref(&press),
+                    mouse::Cursor::Unavailable,
+                    &mut renderer,
+                    &mut clipboard::Null,
+                    &mut messages,
+                );
+                if id < 36 || (layout == StripLayout::Stereo && id < 36 + 3 * bands) {
+                    assert!(
+                        matches!(messages.as_slice(), [Message::Control(ControlMessage::Toggle(target))] if *target == id),
+                        "{id}: {messages:?}"
+                    );
+                } else {
+                    assert!(messages.is_empty(), "{layout:?} {bands} {id}: {messages:?}");
+                }
+            }
+        }
     }
 }
 

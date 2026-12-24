@@ -13,8 +13,10 @@ use crate::kernel_worker::{KernelWorker, design};
 pub struct BankRequest {
     /// Ordinary Mid lowpasses, and the Side lowpasses of stereo input.
     pub lowpasses: bool,
-    /// Quadrature Side lowpasses and the fullband quadrature Side, for stereo input only.
+    /// Quadrature Side lowpasses and full-band signal for stereo recovery.
     pub quadrature: bool,
+    /// Quadrature Mid for stereo bands whose polarity switches can route Mid into recovered Side.
+    pub quadrature_mid: bool,
 }
 
 /// Ordinary, quadrature, and dry values for one sample of the output partition.
@@ -29,6 +31,10 @@ pub struct BankSample<const COUNT: usize> {
     pub quadrature: [f32; COUNT],
     /// Fullband quadrature Side, the reference of the quadrature bands.
     pub quadrature_full: f32,
+    /// Quadrature Mid lowpasses for bands with unequal channel polarities.
+    pub quadrature_mid: [f32; COUNT],
+    /// Full quadrature Mid, needed to form the highest band.
+    pub quadrature_mid_full: f32,
     /// Input frame delayed by the kernel half-length.
     pub dry: [f32; 2],
 }
@@ -81,6 +87,8 @@ impl<const COUNT: usize> Default for BankSample<COUNT> {
             side: [0.0; COUNT],
             quadrature: [0.0; COUNT],
             quadrature_full: 0.0,
+            quadrature_mid: [0.0; COUNT],
+            quadrature_mid_full: 0.0,
             dry: [0.0; 2],
         }
     }
@@ -192,6 +200,11 @@ impl<const COUNT: usize> LinearBank<COUNT> {
         let mut mid = [0.0; PARTITION_SIZE];
         let mut side = [0.0; PARTITION_SIZE];
         for (((&frame, data), mid), side) in input.iter().zip(&mut self.partition).zip(&mut mid).zip(&mut side) {
+            // A later partition may recover only Side. Never feed stale Mid to the channel matrix.
+            if self.computed.quadrature_mid {
+                data.quadrature_mid = [0.0; COUNT];
+                data.quadrature_mid_full = 0.0;
+            }
             if let Some(delayed) = self.delay.get_mut(self.delay_position) {
                 data.dry = *delayed;
                 *delayed = frame;
@@ -214,6 +227,7 @@ impl<const COUNT: usize> LinearBank<COUNT> {
     pub fn compute(&mut self, request: BankRequest) {
         let lowpasses = request.lowpasses && !self.computed.lowpasses;
         let quadrature = request.quadrature && self.stereo && !self.computed.quadrature;
+        let quadrature_mid = request.quadrature_mid && self.stereo && !self.computed.quadrature_mid;
         let mut output = [0.0; PARTITION_SIZE];
         let mut scratch = [0.0; PARTITION_SIZE];
         let kernels = KernelPair {
@@ -245,6 +259,14 @@ impl<const COUNT: usize> LinearBank<COUNT> {
                     }
                 }
             }
+            if quadrature_mid {
+                kernels.convolve(&mut self.mid_convolver, COUNT + kernel, &mut output, &mut scratch);
+                for (data, &value) in self.partition.iter_mut().zip(&output) {
+                    if let Some(destination) = data.quadrature_mid.get_mut(kernel) {
+                        *destination = value;
+                    }
+                }
+            }
         }
         if quadrature {
             kernels.convolve(&mut self.side_convolver, COUNT * 2, &mut output, &mut scratch);
@@ -252,8 +274,15 @@ impl<const COUNT: usize> LinearBank<COUNT> {
                 data.quadrature_full = value;
             }
         }
+        if quadrature_mid {
+            kernels.convolve(&mut self.mid_convolver, COUNT * 2, &mut output, &mut scratch);
+            for (data, &value) in self.partition.iter_mut().zip(&output) {
+                data.quadrature_mid_full = value;
+            }
+        }
         self.computed.lowpasses |= lowpasses;
         self.computed.quadrature |= quadrature;
+        self.computed.quadrature_mid |= quadrature_mid;
     }
 
     /// Installs the kernels that the pushed partition crossfaded to, once its outputs are no longer needed.

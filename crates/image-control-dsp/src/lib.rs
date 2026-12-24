@@ -45,6 +45,18 @@ pub use worker::{AnalysisShutdown, AnalysisUpdate, AnalysisWorker};
 
 /// Normalized unity gain of the -60 to +12 dB band and full-band gain ranges.
 const NEUTRAL_GAIN_NORMALIZED: f32 = 60.0 / 72.0;
+/// Neutral band trims, imaging controls, solo and channel switches, in DSP field order.
+const NEUTRAL_BAND: [f32; 9] = [
+    NEUTRAL_GAIN_NORMALIZED,
+    NEUTRAL_GAIN_NORMALIZED,
+    0.5,
+    0.0,
+    0.5,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+];
 /// Normalized neutral full-band Mid, Side, and Width.
 const NEUTRAL_FULL_BAND: [f32; 3] = [NEUTRAL_GAIN_NORMALIZED, NEUTRAL_GAIN_NORMALIZED, 0.5];
 
@@ -64,8 +76,10 @@ pub struct SharedState {
     gain: AtomicU32,
     /// Bits of the output Side multiplier, where one leaves the stereo image unchanged.
     width: AtomicU32,
-    /// Normalized Mid, Side, Width, Recover, Pan, and Solo of each band, in that stable order.
-    bands: [[AtomicU32; 6]; 4],
+    /// Whether the host supplies two input channels, independent of the output Mono switch.
+    stereo_input: AtomicBool,
+    /// Normalized Mid, Side, Width, Recover, Pan, Solo, Swap, Invert Left and Invert Right of each band.
+    bands: [[AtomicU32; 9]; 4],
     /// Normalized full-band Mid, Side, and Width, in that stable order.
     full_band: [AtomicU32; 3],
     /// Bits of the three crossover frequencies in hertz.
@@ -150,6 +164,12 @@ impl Default for Parameters {
 }
 
 impl SharedState {
+    /// Reports the negotiated input layout so editors can disable stereo-only channel switches.
+    #[must_use]
+    pub fn has_stereo_input(&self) -> bool {
+        self.stereo_input.load(Ordering::Relaxed)
+    }
+
     /// Returns independently readable control values. This is not a multi-parameter transaction.
     #[must_use]
     pub fn parameters(&self) -> Parameters {
@@ -166,7 +186,7 @@ impl SharedState {
     }
 
     /// Publishes a finite normalized band field. Unknown indices and non-finite automation are ignored.
-    /// Fields are Mid, Side, Width, Recover, Pan, and Solo in that stable order.
+    /// Fields are Mid, Side, Width, Recover, Pan, Solo, Swap, Invert Left and Invert Right.
     pub fn set_band_parameter(&self, band: usize, field: usize, normalized: f32) {
         if normalized.is_finite()
             && let Some(slot) = self.bands.get(band).and_then(|fields| fields.get(field))
@@ -262,7 +282,7 @@ impl SharedState {
 
     /// Returns the finite normalized fields of one band for detached control publication.
     #[must_use]
-    pub fn band_parameters(&self, band: usize) -> Option<[f32; 6]> {
+    pub fn band_parameters(&self, band: usize) -> Option<[f32; 9]> {
         self.bands.get(band).map(|fields| {
             std::array::from_fn(|index| {
                 fields
@@ -349,9 +369,8 @@ impl Imager {
             shared: Arc::new(SharedState {
                 gain: AtomicU32::new(1.0_f32.to_bits()),
                 width: AtomicU32::new(1.0_f32.to_bits()),
-                bands: std::array::from_fn(|_| {
-                    [60.0_f32 / 72.0, 60.0 / 72.0, 0.5, 0.0, 0.5, 0.0].map(|value| AtomicU32::new(value.to_bits()))
-                }),
+                stereo_input: AtomicBool::new(true),
+                bands: std::array::from_fn(|_| NEUTRAL_BAND.map(|value| AtomicU32::new(value.to_bits()))),
                 full_band: NEUTRAL_FULL_BAND.map(|value| AtomicU32::new(value.to_bits())),
                 crossovers: [100.0_f32, 500.0, 5000.0].map(|value| AtomicU32::new(value.to_bits())),
                 minimum_phase: AtomicBool::new(false),
@@ -464,6 +483,7 @@ impl Imager {
     pub fn set_channels(&mut self, channels: usize) {
         if channels == 1 || channels == 2 {
             self.channels = channels as u8;
+            self.shared.stereo_input.store(channels == 2, Ordering::Relaxed);
             if let Some(multiband) = &mut self.multiband {
                 let _ = multiband.set_channels(self.channels);
             }
@@ -660,11 +680,8 @@ impl Imager {
                 if bypass {
                     return BandControls::default();
                 }
-                let fields =
-                    self.shared
-                        .band_parameters(band)
-                        .unwrap_or([60.0 / 72.0, 60.0 / 72.0, 0.5, 0.0, 0.5, 0.0]);
-                let [mid, side, width, recover, pan, solo] = fields;
+                let fields = self.shared.band_parameters(band).unwrap_or(NEUTRAL_BAND);
+                let [mid, side, width, recover, pan, solo, swap, invert_left, invert_right] = fields;
                 BandControls::new(
                     normalized_gain(mid),
                     normalized_gain(side),
@@ -674,6 +691,7 @@ impl Imager {
                     solo >= 0.5,
                 )
                 .unwrap_or_default()
+                .with_channels(swap >= 0.5, invert_left >= 0.5, invert_right >= 0.5)
             });
             match offsets {
                 Some(offsets) => multiband.set_controls_at(controls, offsets),

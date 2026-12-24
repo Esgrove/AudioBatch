@@ -1,5 +1,7 @@
 //! Stages that act on one sample and keep no state, each exact while its controls are settled at neutral.
 
+use plugin_shared_dsp::BandSignal;
+
 use crate::controls::{BandSet, StripValues, is_unity, is_zero};
 
 /// Swap and polarities of one sample, the stage that acts before any filter.
@@ -11,17 +13,6 @@ pub struct InputControls {
     left_polarity: f32,
     /// Polarity of the right channel after the swap.
     right_polarity: f32,
-}
-
-/// One sample of the signals that a band's gains act on.
-#[derive(Clone, Copy, Debug)]
-pub struct BandSource {
-    /// Mid of the band.
-    pub mid: f32,
-    /// Side of the band.
-    pub side: f32,
-    /// Side of the band, shifted by 90 degrees against the other two.
-    pub quadrature: f32,
 }
 
 /// Gains of one band after its trims scale the global controls.
@@ -143,7 +134,7 @@ impl BandGains {
     /// Recovery adds the shifted Side that a Width below one removes to Mid.
     /// It follows the Side gain, so turning Side off also silences what it recovers.
     #[inline]
-    pub fn apply(&self, source: BandSource) -> MidSide {
+    pub fn apply(&self, source: BandSignal) -> MidSide {
         let mut mid = source.mid * self.mid;
         if !is_zero(self.recovery) {
             let removed = (1.0 - self.width).max(0.0) * self.side;

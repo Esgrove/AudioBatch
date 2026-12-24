@@ -42,7 +42,7 @@ There is no nice-plug runtime, GPUI editor, vendored embedding patch, or softwar
 
 The [instance runtime](../plugin-framework/ARCHITECTURE.md#instance-and-admission) owns the parameters, the `SharedState`, the logical geometry,
 and the exclusively admitted `Imager` that every host adapter uses.
-The 36 parameter ids, defaults, and titles live in [`params.rs`](src/params.rs),
+The 48 parameter ids, defaults, and titles live in [`params.rs`](src/params.rs),
 and the conversions of their kinds in [`parameter.rs`](../plugin-framework/src/parameter.rs).
 Crossovers use a true logarithmic `f64` mapping, $20 \cdot 1000^{\mathrm{normalized}}$, without a frequency grid.
 Stepped controls use useful plain-unit snapping, not JUCE float emulation.
@@ -87,7 +87,7 @@ For stereo input, Mid is the channel sum multiplied by one half and Side is the 
 - **Linear phase**, the default, adapts the frames to the 256-sample partitions of the shared
   [linear-phase bank](../plugin-framework/ARCHITECTURE.md#linear-phase-crossover-bank).
 - **Minimum phase** runs [`minimum_phase.rs`](../image-control-dsp/src/minimum_phase.rs) on every sample,
-  which splits Mid, Side, and the quadrature Side with the shared
+  which splits Mid, Side, and their quadrature signals with the shared
   [Linkwitz-Riley crossovers](../plugin-framework/ARCHITECTURE.md#minimum-phase-crossovers)
   at the slope of the Slope parameter.
 
@@ -95,7 +95,9 @@ Both modes give the bands in the same form,
 so [`mixer.rs`](../image-control-dsp/src/mixer.rs) mixes them with the same arithmetic.
 [`controls.rs`](../image-control-dsp/src/controls.rs) holds the validated controls and their ramps.
 
-Each band's processing order is source Mid/Side trims, Width and Recover, Solo contribution, then signal-transfer Pan.
+Each stereo band swaps Left and Right, then inverts the selected channels before Mid/Side trims,
+Width and Recover, Solo contribution, and signal-transfer Pan.
+The same transform acts on quadrature Mid and Side, so inverting one channel changes the source of Recover.
 Recover contributes the quadrature-rotated Side multiplied by the source Side trim,
 Recover amount, and the removed Width amplitude below unity.
 Normalized Recover 0–1 maps linearly to 0–200%, or a DSP amplitude multiplier of 0–2, matching C++.
@@ -289,11 +291,12 @@ It holds these fields, and unknown fields are rejected:
 - The logical window size and the editor scale.
 - The A/B comparison with the origins of its presets.
 
-State and presets share the versions of the sound schema, currently 3.
+State and presets share the versions of the sound schema, currently 4.
 Version 1 has 25 sound values, version 2 adds the three full-band controls, and version 3 Phase and Slope.
-An older document loads with a neutral full band, linear phase, and 24 dB per octave,
+Version 4 adds Swap L/R, Invert Left and Invert Right per band at ids 36 through 47, off in older documents.
+Missing controls default to a neutral full band, linear phase, and 24 dB per octave,
 also for the sounds of its comparison slots and preset origins.
-The 30 sound values include Mono, Phase, and Slope but exclude the Solo, Delta, and Bypass audition settings.
+The 42 sound values include Mono, Phase, and Slope but exclude the Solo, Delta, and Bypass audition settings.
 Absent fields use fixed defaults rather than the current instance's choices.
 Unsupported versions, malformed fields, invalid values, and impossible stream progress are rejected
 before any live value changes.
@@ -497,7 +500,7 @@ and the bundle exports only its factory.
   and a contended reset or offline switch returns an error instead of waiting.
 - **Offline rendering:** `kAudioUnitProperty_OfflineRender` switches the Rust DSP to synchronous kernel design,
   so offline bounces with crossover changes do not depend on the block size.
-- **Parameters:** the parameters of the Rust table, 36 in ImageControl RS, keep their ids and plain-unit ranges.
+- **Parameters:** the parameters of the Rust table, 48 in ImageControl RS, keep their ids and plain-unit ranges.
   `ScheduleParameter` keeps the newest event per parameter in fixed slots instead of the SDK's growing vector,
   and `Render` processes each slice in one Rust call instead of the SDK's per-event slices.
   The host's bypass property reads and writes the latency-preserving Bypass parameter,

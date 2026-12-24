@@ -9,8 +9,8 @@ use image_control_plugin_rs::params::{
 };
 
 #[test]
-fn registry_is_exactly_36_stable_parameters_with_later_additions_appended() {
-    assert_eq!(PARAMETER_COUNT, 36);
+fn registry_is_exactly_48_stable_parameters_with_later_additions_appended() {
+    assert_eq!(PARAMETER_COUNT, 48);
     assert_eq!(GAIN_PARAMETER, 0);
     assert_eq!(CROSSOVER_PARAMETER_START, 1);
     assert_eq!(BAND_PARAMETER_START, 4);
@@ -48,9 +48,18 @@ fn registry_is_exactly_36_stable_parameters_with_later_additions_appended() {
     ] {
         assert_eq!(parameter_spec(id).expect("appended parameter").title, title);
     }
-    assert!(parameter_spec(36).is_none());
-    assert!(parameters.get(36).is_none());
+    assert!(parameter_spec(48).is_none());
+    assert!(parameters.get(48).is_none());
     for band in 0..4 {
+        for (offset, name) in ["Swap L/R", "Invert Left", "Invert Right"].into_iter().enumerate() {
+            let spec = parameter_spec((36 + band * 3 + offset) as u32).expect("band switch");
+            assert_eq!(spec.title, format!("Band {} {name}", band + 1));
+            assert_eq!(spec.default_normalized.to_bits(), 0.0_f64.to_bits());
+            assert!(matches!(
+                spec.kind,
+                image_control_plugin_rs::params::ParameterKind::Switch
+            ));
+        }
         for field in 0..BAND_CONTROL_COUNT {
             assert_eq!(band_parameter_id(band, field), Some(4 + (band * 6 + field) as u32));
         }
@@ -249,7 +258,7 @@ fn complete_plain_grids_are_idempotent_and_preserve_neutral_dsp_band_units() {
         let values = shared.band_parameters(band).expect("linear float band protocol");
         assert_eq!(
             values.map(f32::to_bits),
-            [5.0_f32 / 6.0, 5.0 / 6.0, 0.5, 0.0, 0.5, 0.0].map(f32::to_bits)
+            [5.0_f32 / 6.0, 5.0 / 6.0, 0.5, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0].map(f32::to_bits)
         );
     }
 }
@@ -606,5 +615,59 @@ fn concurrent_unrelated_writes_are_not_lost() {
                 .snap_normalized(f64::from(id) / 31.0)
                 .to_bits()
         );
+    }
+}
+
+/// A recalled switch just below halfway is still off, even if conversion to a float would round it up.
+#[test]
+fn recalled_channel_switches_use_the_normalized_threshold_before_publication() {
+    let parameters = Parameters::new();
+    let mut snapshot = Snapshot::default();
+    snapshot.bands[3].swap = 0.5_f64.next_down();
+    snapshot.bands[3].invert_left = 0.5;
+    snapshot.bands[3].invert_right = 0.75;
+    assert!(parameters.restore(snapshot));
+    let shared = Imager::new().shared();
+    parameters.publish(&shared);
+    let fields = shared.band_parameters(3).expect("last band");
+    assert_eq!([fields[6], fields[7], fields[8]], [0.0, 1.0, 1.0]);
+    assert!(parameters.snapshot().values().has_same_bits(&snapshot.values()));
+}
+
+/// Only the selected band's switches may change its output. Mono input keeps those edits for the next stereo layout.
+#[test]
+fn stored_band_switches_reach_only_the_selected_stereo_signal() {
+    for phase in [0.0, 1.0] {
+        let parameters = Parameters::new();
+        for (id, value) in [(PHASE_PARAMETER, phase), (21, 1.0), (42, 1.0), (43, 1.0), (47, 1.0)] {
+            assert!(parameters.set(id, value));
+        }
+        let mut processed = Imager::new();
+        parameters.publish(&processed.shared());
+        let mut reference = Imager::new();
+        for id in [42, 43, 47] {
+            assert!(parameters.set(id, 0.0));
+        }
+        parameters.publish(&reference.shared());
+        for channels in [1, 2] {
+            for processor in [&mut processed, &mut reference] {
+                processor.set_channels(channels);
+                assert_eq!(processor.shared().has_stereo_input(), channels == 2);
+                assert!(processor.prepare(48_000.0));
+            }
+            let mut peak = 0.0_f32;
+            for frame in 0..6000 {
+                let input = [(frame as f32 * 0.2).sin(), (frame as f32 * 0.4).cos()];
+                let actual = processed.process_frame(input);
+                let [left, right] = reference.process_frame(input);
+                if channels == 1 {
+                    assert_eq!(actual.map(f32::to_bits), [left, right].map(f32::to_bits));
+                } else {
+                    assert!((actual[0] + right).abs() < 1e-6 && (actual[1] - left).abs() < 1e-6);
+                }
+                peak = peak.max(left.abs());
+            }
+            assert!(peak > 0.1);
+        }
     }
 }

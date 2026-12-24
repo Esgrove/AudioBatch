@@ -9,8 +9,11 @@ use plugin_shared_framework::{PresetLibrary, SoundSnapshot, UserPreset};
 const VERSION_ONE: &[u8] = include_bytes!("documents/preset-v1.json");
 /// Second committed preset, from before Phase and Slope.
 const VERSION_TWO: &[u8] = include_bytes!("documents/preset-v2.json");
-/// Committed preset of the current version.
+/// Third preset, before the band channel switches.
 const VERSION_THREE: &[u8] = include_bytes!("documents/preset-v3.json");
+
+/// Current preset with channel switches.
+const CURRENT: &[u8] = include_bytes!("documents/preset-v4.json");
 
 /// Temporary library that never touches the real one.
 struct IsolatedLibrary {
@@ -61,6 +64,7 @@ fn literal_preset_documents_keep_loading() {
         assert_eq!(preset.revision, document["revision"]);
         let mut expected: Vec<f64> = serde_json::from_value(document["sound"]["values"].clone()).expect("sound values");
         expected.extend(added);
+        expected.extend([0.0; 12]);
         assert_eq!(preset.sound.values[..], expected[..]);
     }
 }
@@ -69,12 +73,12 @@ fn literal_preset_documents_keep_loading() {
 #[test]
 fn a_saved_preset_matches_the_literal_document() {
     let isolated = IsolatedLibrary::new();
-    let document = document(VERSION_THREE);
+    let document = document(CURRENT);
     let sound: SoundSnapshot = serde_json::from_value(document["sound"].clone()).expect("sound");
     let saved = isolated.library.create("Pinned", sound).expect("save");
     let text = String::from_utf8(isolated.file(&saved.id)).expect("UTF-8");
     let text = text
         .replace(&saved.id, document["id"].as_str().expect("identity"))
         .replace(&saved.revision, document["revision"].as_str().expect("revision"));
-    assert_eq!(text, String::from_utf8_lossy(VERSION_THREE).replace("\r\n", "\n"));
+    assert_eq!(text, String::from_utf8_lossy(CURRENT).replace("\r\n", "\n"));
 }

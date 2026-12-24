@@ -10,12 +10,20 @@ const MAX_WIDTH: f32 = 2.0;
 /// Validated finite plain-unit controls for one band, independent of global output gain and Width.
 #[derive(Clone, Copy, Debug)]
 pub struct BandControls {
+    /// Linear Mid gain after channel routing.
     mid_gain: f32,
+    /// Linear Side gain before Width and Recover.
     side_gain: f32,
+    /// Side scale, with unity preserving the source width.
     width: f32,
+    /// Multiplier for removed Side returned to Mid in quadrature.
     recover: f32,
+    /// Signed channel transfer, positive toward the right.
     pan: f32,
+    /// Whether the band remains audible when any band is soloed.
     solo: bool,
+    /// Swap, Invert Left and Invert Right, in that order.
+    channels: [bool; 3],
 }
 
 /// Frame offsets, counted from the start of the current host block, at which new control targets begin to ramp.
@@ -26,6 +34,8 @@ pub struct ControlOffsets {
     pub bands: [[u32; 5]; 4],
     /// Solo-derived audibility of every band.
     pub solo: u32,
+    /// Swap, Invert Left and Invert Right, in that order.
+    pub channels: [[u32; 3]; 4],
     /// Output gain.
     pub gain: u32,
     /// Output Width.
@@ -72,6 +82,8 @@ pub struct BandRamps {
     pub pan: ControlRamp,
     /// How much of the band is heard, one unless the Solo of another band mutes it.
     pub audible: ControlRamp,
+    /// Swap, Invert Left and Invert Right, in that order.
+    pub channels: [ControlRamp; 3],
 }
 
 /// Values of every mixing control at one sample.
@@ -106,9 +118,18 @@ pub struct BandLevels {
     pub pan: f32,
     /// How much of the band is heard.
     pub audible: f32,
+    /// Swap, Invert Left and Invert Right, in that order.
+    pub channels: [f32; 3],
 }
 
 impl BandControls {
+    /// Sets the channel operations applied before the band gains.
+    #[must_use]
+    pub const fn with_channels(mut self, swap: bool, invert_left: bool, invert_right: bool) -> Self {
+        self.channels = [swap, invert_left, invert_right];
+        self
+    }
+
     /// Validates source gains in [0, 16], Width and Recover in [0, 2], and Pan in [-1, 1].
     #[must_use]
     pub fn new(mid_gain: f32, side_gain: f32, width: f32, recover: f32, pan: f32, solo: bool) -> Option<Self> {
@@ -126,6 +147,7 @@ impl BandControls {
             recover,
             pan,
             solo,
+            channels: [false; 3],
         })
     }
 
@@ -175,6 +197,7 @@ impl Default for BandControls {
             recover: 0.0,
             pan: 0.0,
             solo: false,
+            channels: [false; 3],
         }
     }
 }
@@ -184,6 +207,7 @@ impl ControlOffsets {
     pub(crate) fn after(&self, position: u32) -> Self {
         Self {
             bands: self.bands.map(|band| band.map(|offset| position + offset)),
+            channels: self.channels.map(|band| band.map(|offset| position + offset)),
             solo: position + self.solo,
             gain: position + self.gain,
             width: position + self.width,
@@ -212,7 +236,16 @@ impl MixRamps {
     /// Unchanged targets keep their ramps running.
     pub fn set_bands(&mut self, controls: [BandControls; 4], samples: u32, offsets: &ControlOffsets) {
         let any_solo = controls.iter().any(|control| control.solo);
-        for ((ramps, control), band) in self.bands.iter_mut().zip(controls).zip(offsets.bands) {
+        for (((ramps, control), band), channels) in self
+            .bands
+            .iter_mut()
+            .zip(controls)
+            .zip(offsets.bands)
+            .zip(offsets.channels)
+        {
+            for ((ramp, enabled), offset) in ramps.channels.iter_mut().zip(control.channels).zip(channels) {
+                ramp.set_target_after(f32::from(enabled), samples, offset);
+            }
             let [mid, side, width, recover, pan] = band;
             ramps.mid.set_target_after(control.mid_gain, samples, mid);
             ramps.side.set_target_after(control.side_gain, samples, side);
@@ -331,6 +364,17 @@ impl MixRamps {
         self.bands.iter().any(BandRamps::recovering)
     }
 
+    /// A recovering band can mix Mid into Side unless its polarities stay equal for the whole partition.
+    /// Check both ramps, since their endpoints alone miss delayed events and glides back to zero.
+    pub fn needs_quadrature_mid(&self) -> bool {
+        self.bands.iter().any(|band| {
+            let [_, left, right] = &band.channels;
+            let equal =
+                (left.settled_at(0.0) && right.settled_at(0.0)) || (left.settled_at(1.0) && right.settled_at(1.0));
+            !equal && band.recovering()
+        })
+    }
+
     /// Tests whether any band recovers Side or is about to, independently of its Width.
     /// The minimum-phase split keeps the phase relation for recovery that long,
     /// so moving Width across unity does not change the phase.
@@ -385,6 +429,7 @@ impl BandRamps {
             width: ControlRamp::new(1.0),
             recover: ControlRamp::new(0.0),
             pan: ControlRamp::new(0.0),
+            channels: [ControlRamp::new(0.0); 3],
             audible: ControlRamp::new(1.0),
         }
     }
@@ -398,8 +443,9 @@ impl BandRamps {
             recover,
             pan,
             audible,
+            channels,
         } = self;
-        [mid, side, width, recover, pan, audible].into_iter()
+        [mid, side, width, recover, pan, audible].into_iter().chain(channels)
     }
 
     /// Advances every ramp by one sample and returns the values of that sample.
@@ -411,6 +457,7 @@ impl BandRamps {
             width: self.width.advance(),
             recover: self.recover.advance(),
             pan: self.pan.advance(),
+            channels: self.channels.each_mut().map(ControlRamp::advance),
             audible: self.audible.advance(),
         }
     }
@@ -420,15 +467,20 @@ impl BandRamps {
     fn steady(&self) -> bool {
         [self.mid, self.side, self.width, self.recover, self.pan, self.audible]
             .iter()
+            .chain(&self.channels)
             .all(ControlRamp::is_steady)
     }
 
     /// Tests the exact-neutral shortcut, ignoring controls with no contribution in mono.
     #[inline]
-    const fn neutral(&self, stereo: bool) -> bool {
+    fn neutral(&self, stereo: bool) -> bool {
         self.mid.settled_at(1.0)
             && self.audible.settled_at(1.0)
-            && (!stereo || (self.side.settled_at(1.0) && self.width.settled_at(1.0) && self.pan.settled_at(0.0)))
+            && (!stereo
+                || (self.channels.iter().all(|ramp| ramp.settled_at(0.0))
+                    && self.side.settled_at(1.0)
+                    && self.width.settled_at(1.0)
+                    && self.pan.settled_at(0.0)))
     }
 
     /// Tests whether recovered Side can contribute at any sample of the next partition.
@@ -439,6 +491,22 @@ impl BandRamps {
             && self.recover.highest() > 0.0
             && self.side.highest() > 0.0
             && self.audible.highest() > 0.0
+    }
+}
+
+impl MixLevels {
+    /// Within a partition with a waiting switch, frames before its offset still need the exact dry copy.
+    #[inline]
+    pub fn bands_neutral(&self, stereo: bool) -> bool {
+        self.bands.iter().all(|band| {
+            band.mid.to_bits() == 1.0_f32.to_bits()
+                && band.audible.to_bits() == 1.0_f32.to_bits()
+                && (!stereo
+                    || (band.side.to_bits() == 1.0_f32.to_bits()
+                        && band.width.to_bits() == 1.0_f32.to_bits()
+                        && band.pan == 0.0
+                        && band.channels.iter().all(|&weight| weight == 0.0)))
+        })
     }
 }
 

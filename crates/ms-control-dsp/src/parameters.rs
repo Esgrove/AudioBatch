@@ -89,6 +89,12 @@ pub struct BandParameters {
     pub width: f32,
     /// Whether only this band and the other soloed ones are heard.
     pub solo: bool,
+    /// Swap L/R of this band.
+    pub swap: bool,
+    /// Invert Left of this band.
+    pub invert_left: bool,
+    /// Invert Right of this band.
+    pub invert_right: bool,
 }
 
 /// Frame offsets from the start of a host block at which changed parameters start to glide.
@@ -147,6 +153,12 @@ pub struct BandOffsets {
     pub width: u32,
     /// Offset of the solo.
     pub solo: u32,
+    /// Swap L/R of this band.
+    pub swap: u32,
+    /// Invert Left of this band.
+    pub invert_left: u32,
+    /// Invert Right of this band.
+    pub invert_right: u32,
 }
 
 /// How Pan moves a stereo signal.
@@ -226,6 +238,19 @@ impl StripParameters {
             take(&mut current.side_decibels, next.side_decibels, offsets.side, position);
             take(&mut current.width, next.width, offsets.width, position);
             take(&mut current.solo, next.solo, offsets.solo, position);
+            take(&mut current.swap, next.swap, offsets.swap, position);
+            take(
+                &mut current.invert_left,
+                next.invert_left,
+                offsets.invert_left,
+                position,
+            );
+            take(
+                &mut current.invert_right,
+                next.invert_right,
+                offsets.invert_right,
+                position,
+            );
         }
         take(&mut self.band_count, next.band_count, offsets.band_count, position);
         take(&mut self.phase_mode, next.phase_mode, offsets.phase_mode, position);
@@ -253,6 +278,9 @@ impl Default for BandParameters {
             side_decibels: 0.0,
             width: 1.0,
             solo: false,
+            swap: false,
+            invert_left: false,
+            invert_right: false,
         }
     }
 }
@@ -281,11 +309,17 @@ impl StripOffsets {
         ]
         .into_iter()
         .chain(self.crossovers)
-        .chain(
-            self.bands
-                .iter()
-                .flat_map(|band| [band.mid, band.side, band.width, band.solo]),
-        )
+        .chain(self.bands.iter().flat_map(|band| {
+            [
+                band.mid,
+                band.side,
+                band.width,
+                band.solo,
+                band.swap,
+                band.invert_left,
+                band.invert_right,
+            ]
+        }))
         .filter(|&offset| offset > position)
         .min()
     }

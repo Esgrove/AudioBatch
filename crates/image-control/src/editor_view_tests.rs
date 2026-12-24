@@ -4,15 +4,26 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use iced::advanced::widget::{Tree, tree};
+use iced::advanced::renderer::Headless;
+use iced::advanced::widget::{Id, Operation, Tree, tree};
+use iced::futures::executor::block_on;
+use iced::runtime::user_interface::{Cache, UserInterface};
+use plugin_shared_ui::gpu_test_device;
 
 use super::*;
+use crate::editor::band_channel_ids;
 use crate::params::{EditorBinding, Parameters};
 
 /// Counts any accidental host edit while responsive view trees are reconciled.
 #[derive(Default)]
 struct Binding {
     edits: Cell<usize>,
+}
+
+/// Channel names reported by the production widget tree, including disabled actions.
+#[derive(Default)]
+struct ChannelNames {
+    names: Vec<String>,
 }
 
 /// Iced's native text input state, matched by tree tag to focus fields directly.
@@ -27,6 +38,18 @@ impl EditorBinding for Binding {
     }
     fn end_edit(&self, _: u32) {
         self.edits.set(self.edits.get() + 1);
+    }
+}
+
+impl Operation for ChannelNames {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    fn text(&mut self, id: Option<&Id>, _: Rectangle, label: &str) {
+        if (36..48).any(|switch| id == Some(&Id::from(format!("channel-switch-{switch}")))) {
+            self.names.push(label.to_owned());
+        }
     }
 }
 
@@ -45,6 +68,73 @@ fn focused_native_inputs(tree: &Tree) -> usize {
         tree.tag == tree::Tag::of::<NativeInputState>() && tree.state.downcast_ref::<NativeInputState>().is_focused(),
     );
     own + tree.children.iter().map(focused_native_inputs).sum::<usize>()
+}
+
+/// The minimum strip exposes all three names to Iced even when the input is mono.
+#[test]
+fn channel_names_are_independent_of_input_layout() {
+    let _exclusive = gpu_test_device::exclusive();
+    let mut renderer = block_on(<iced::Renderer as Headless>::new(
+        theme::TEXT,
+        theme::LABEL_SIZE.into(),
+        None,
+    ))
+    .expect("native GPU adapter");
+    let mut processor = image_control_dsp::Imager::new();
+    let mut state = EditorState::for_host_test(
+        Arc::new(Parameters::default()),
+        processor.shared(),
+        Rc::new(Binding::default()),
+    );
+    let ranges = state.band_frequency_ranges();
+    for (channels, compact) in [(1, false), (2, false), (1, true), (2, true)] {
+        processor.set_channels(channels);
+        state.compact_bands = compact;
+        let sections = state.sections(Size::new(layout::MIN_SIZE.0, layout::MIN_SIZE.1));
+        let headings = layout::BandHeadings::new(sections.strip_width, &ranges);
+        for (band, range) in ranges.iter().enumerate() {
+            let strip = state.band_strip(band, sections.with_band_headings(headings), headings, range);
+            let mut interface = UserInterface::build(
+                strip,
+                Size::new(sections.strip_width, sections.band),
+                Cache::new(),
+                &mut renderer,
+            );
+            let mut names = ChannelNames::default();
+            interface.operate(&renderer, &mut names);
+            assert_eq!(
+                names.names,
+                ["Swap L/R", "Invert Left", "Invert Right"].map(|action| format!("Band {} {action}", band + 1))
+            );
+        }
+    }
+}
+
+/// Each switch is a single host gesture and an independently reversible sound edit.
+#[test]
+fn band_channel_switches_follow_input_and_history() {
+    let binding = Rc::new(Binding::default());
+    let mut processor = image_control_dsp::Imager::new();
+    let mut state = EditorState::for_host_test(Arc::new(Parameters::default()), processor.shared(), binding.clone());
+    for band in 0..4 {
+        for (offset, id) in band_channel_ids(band).into_iter().enumerate() {
+            assert_eq!(id, (36 + band * 3 + offset) as u32);
+            let edits = binding.edits.get();
+            let toggle = || Message::Control(ControlMessage::Toggle(id));
+            processor.set_channels(1);
+            let _ = state.update(toggle());
+            assert_eq!(binding.edits.get(), edits);
+            processor.set_channels(2);
+            let _ = state.update(toggle());
+            assert_eq!(binding.edits.get(), edits + 3);
+            processor.set_channels(1);
+            let _ = state.update(Message::Control(ControlMessage::Reset(id)));
+            assert_eq!(state.parameters.get(id), Some(1.0));
+            processor.set_channels(2);
+            let _ = state.update(Message::Control(ControlMessage::Undo));
+            assert_eq!(state.parameters.get(id), Some(0.0));
+        }
+    }
 }
 
 #[test]
