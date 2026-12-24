@@ -34,11 +34,16 @@ The mapping adds a Camelot equivalent for display without changing the original 
 `track_info_expected.tsv` lists the tempo, key, year, genre, album, and comment
 that both applications must read from each fixture, with `-` for an absent field.
 The values were written by hand from the tags each fixture was given.
-`track_info/` holds the cases, tagged copies of the tones in MP3, FLAC, AAC M4A, and Ogg Vorbis.
+`track_info/` holds the cases, tagged copies of the tones in MP3, FLAC, AIFF, WAV, AAC M4A, and Ogg Vorbis.
 They cover the TXXX tempo and key frames, a described ID3 comment ahead of the ordinary one,
 tempo text that the strict number rule rejects, the KEY and YEAR fallbacks of INITIALKEY and DATE,
 a date that does not start with a year, and surrounding whitespace.
-`track_info.py` writes the MP3 and FLAC cases with mutagen, and `generate.sh` the M4A and Ogg files with ffmpeg.
+Others hold dates that are not timestamps, `GEOB` objects of other applications,
+and tags in rare places and forms: AIFF text chunks, a broadcast wave file, an extended ID3v2.3 header,
+an APE tag, an ID3v1 tag behind an empty ID3v2 tag, and the plain frame sizes that old versions of iTunes wrote.
+The CLI contracts also normalize these and check that the copied tag holds the same text.
+`track_info.py` writes the MP3 and FLAC cases with mutagen, and those that mutagen cannot write byte by byte.
+`generate.sh` writes the M4A and Ogg files with ffmpeg.
 
 ## Source Metric Expectations
 
