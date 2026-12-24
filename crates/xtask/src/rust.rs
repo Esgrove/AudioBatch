@@ -143,21 +143,28 @@ pub fn test_plugins(session: &Session<'_>, build_type: BuildType) -> Result<()> 
     let context = BuildContext::new(session.project, bundle::IMAGE_CONTROL, build_type)?;
     let package = |format| slashed(&context.bundle(format));
     let vst3 = package(PluginFormat::Vst3);
+    let clap = package(PluginFormat::Clap);
     let mut command = nextest::plugins(session, build_type)
         .env("IMAGE_CONTROL_OWN_BUNDLE", &vst3)
-        .env("IMAGE_CONTROL_CLAP_BUNDLE", package(PluginFormat::Clap));
+        .env("IMAGE_CONTROL_CLAP_BUNDLE", &clap);
     if session.project.platform == Platform::MacOs {
         command = command.env("IMAGE_CONTROL_AU_BUNDLE", package(PluginFormat::AudioUnit));
     }
     nextest::run(session, &command, "plugins")?;
-    // The host is not a test, because the native editor needs the main thread of its process.
-    session.run(
-        &cargo::command(session, "run")
-            .args(["-p", "image-control-plugin-rs"])
-            .args(build_type.cargo_arguments().iter().copied())
-            .args(["--example", "realtime_host", "--"])
-            .args(["--case", "native-editor-lifecycle", "--bundle", &vst3]),
-    )?;
+    // The hosts are not tests, because each case has its own process,
+    // and the native editor needs the main thread of it.
+    for (host, case, package) in [
+        ("clap_host", "clap-state-interaction", &clap),
+        ("realtime_host", "native-editor-lifecycle", &vst3),
+    ] {
+        session.run(
+            &cargo::command(session, "run")
+                .args(["-p", "image-control-plugin-rs"])
+                .args(build_type.cargo_arguments().iter().copied())
+                .args(["--example", host, "--"])
+                .args(["--case", case, "--bundle", package]),
+        )?;
+    }
     if session.project.platform == Platform::MacOs {
         validators::audio_unit(session, &context, &context.bundle(PluginFormat::AudioUnit))?;
     }
@@ -286,13 +293,15 @@ mod test_plans {
     }
 
     #[test]
-    fn plugin_tests_run_the_native_editor_host_on_the_package_of_the_build_type() {
+    fn plugin_tests_run_the_hosts_on_the_packages_of_the_build_type() {
         let project = Project::native(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
         let session = Session::recording(&project, 4);
         test_plugins(&session, BuildType::Debug).unwrap();
         let commands = session.recorded();
         assert!(commands[0].contains("package(=ms-control-plugin-rs)"));
-        assert!(commands[1].contains("--example realtime_host -- --case native-editor-lifecycle"));
-        assert!(commands[1].contains("bundled-debug/ImageControl RS.vst3"));
+        assert!(commands[1].contains("--example clap_host -- --case clap-state-interaction"));
+        assert!(commands[1].contains("bundled-debug/ImageControl RS.clap"));
+        assert!(commands[2].contains("--example realtime_host -- --case native-editor-lifecycle"));
+        assert!(commands[2].contains("bundled-debug/ImageControl RS.vst3"));
     }
 }
