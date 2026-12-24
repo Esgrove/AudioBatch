@@ -740,6 +740,7 @@ While the setting is off, the worker averages nothing.
 
 [`PositionProfileAccumulator`](src/ui/PositionProfile.h) adds the level of each analyzed point to one of 128 position bins,
 leaving out points below the -90 dBFS display gate.
+A point between two bins shares its level between them, so a slow pan moves without steps.
 Each tier keeps its own exponential average with Persistence as its time constant,
 in which a frame's share is set by the tier's hop, and the profile is the sum of the tiers.
 Steady content therefore reads the same whichever tier analyzes it, although the tiers run at different rates.
@@ -749,7 +750,10 @@ The profile empties on every clear request, source boundary, and sample rate cha
 and the editor shows none while analysis is disabled.
 When no audio has arrived for 250 ms, such as after the host stops processing,
 the worker fades it in real time with the same time constant.
-`SpatialSpectrogramView` paints it on the CPU as a translucent filled curve, in decibels below its peak over 36 dB.
+`positionProfileShares` spreads each bin over its neighbours with a Gaussian of 1.5 bins,
+and returns the result in decibels below its peak over 36 dB.
+`SpatialSpectrogramView` paints it on the CPU as a translucent filled curve,
+whose slopes keep it monotone between two bins, with a line only where it holds energy.
 
 ### Message-thread refresh and overlays
 

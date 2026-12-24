@@ -324,6 +324,51 @@ juce::Rectangle<float> SpatialSpectrogramView::getPositionProfileBounds() const
     return {};
 }
 
+/// Returns the point of the position profile's curve at a bin.
+juce::Point<float> SpatialSpectrogramView::positionProfilePoint(const std::size_t bin) const
+{
+    const auto area = getPositionProfileBounds();
+    return {area.getX() + positionProfileReach.at(bin) * area.getWidth(), positionToY(positionProfileBinPosition(bin))};
+}
+
+/// Continues a path along the position profile's curve from a bin, where the path must end, to the next one.
+void SpatialSpectrogramView::addPositionProfileCurve(juce::Path& path, const std::size_t bin) const
+{
+    constexpr float third {1.0F / 3.0F};
+    const float width = getPositionProfileBounds().getWidth();
+    const auto start = positionProfilePoint(bin);
+    const auto end = positionProfilePoint(bin + 1);
+    const float control = (end.y - start.y) * third;
+    path.cubicTo(
+        {start.x + positionProfileSlopes.at(bin) * width * third, start.y + control},
+        {end.x - positionProfileSlopes.at(bin + 1) * width * third, end.y - control},
+        end
+    );
+}
+
+/// Returns the line of the position profile's curve where it holds energy.
+/// Elsewhere the curve lies on the left edge of the plot, which a line would trace.
+juce::Path SpatialSpectrogramView::positionProfileLine() const
+{
+    juce::Path path;
+    if (getPositionProfileBounds().isEmpty()) {
+        return path;
+    }
+    bool drawing = false;
+    for (std::size_t bin = 0; bin + 1 < POSITION_PROFILE_BINS; ++bin) {
+        if (positionProfileReach.at(bin) <= 0.0F && positionProfileReach.at(bin + 1) <= 0.0F) {
+            drawing = false;
+            continue;
+        }
+        if (!drawing) {
+            path.startNewSubPath(positionProfilePoint(bin));
+            drawing = true;
+        }
+        addPositionProfileCurve(path, bin);
+    }
+    return path;
+}
+
 /// Returns the outline of the position profile's filled curve, which starts from the left edge of the plot
 /// and reaches further where more energy sits, with full left at the top.
 /// Empty while the profile is off or holds nothing.
@@ -335,10 +380,9 @@ juce::Path SpatialSpectrogramView::positionProfilePath() const
         return path;
     }
     path.startNewSubPath(area.getX(), positionToY(1.0));
-    for (std::size_t bin = 0; bin < POSITION_PROFILE_BINS; ++bin) {
-        path.lineTo(
-            area.getX() + positionProfileReach.at(bin) * area.getWidth(), positionToY(positionProfileBinPosition(bin))
-        );
+    path.lineTo(positionProfilePoint(0));
+    for (std::size_t bin = 0; bin + 1 < POSITION_PROFILE_BINS; ++bin) {
+        addPositionProfileCurve(path, bin);
     }
     path.lineTo(area.getX(), positionToY(-1.0));
     path.closeSubPath();
@@ -438,6 +482,7 @@ void SpatialSpectrogramView::setPositionProfile(const PositionProfile& profile)
         return;
     }
     positionProfileReach = reach;
+    positionProfileSlopes = image_control::positionProfileSlopes(reach);
     if (positionProfileShown) {
         repaint(getPositionProfileBounds().getSmallestIntegerContainer());
     }
@@ -1024,12 +1069,11 @@ void SpatialSpectrogramView::paintPositionProfile(juce::Graphics& graphics) cons
     if (!positionProfileShown) {
         return;
     }
-    const auto path = positionProfilePath();
     const auto accent = juce::Colour(plugin_shared::PLOT_PALETTE.accent);
     graphics.setColour(accent.withAlpha(POSITION_PROFILE_FILL_ALPHA));
-    graphics.fillPath(path);
+    graphics.fillPath(positionProfilePath());
     graphics.setColour(accent.withAlpha(POSITION_PROFILE_LINE_ALPHA));
-    graphics.strokePath(path, juce::PathStrokeType(POSITION_PROFILE_LINE_THICKNESS));
+    graphics.strokePath(positionProfileLine(), juce::PathStrokeType(POSITION_PROFILE_LINE_THICKNESS));
 }
 
 /// Paints the frequency and position grid lines inside the plot.

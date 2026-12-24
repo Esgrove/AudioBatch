@@ -130,9 +130,15 @@ float peakHeight(const juce::Path& curve)
     float furthest = 0.0F;
     float height = 0.0F;
     while (element.next()) {
-        if (element.elementType == juce::Path::Iterator::lineTo && element.x1 > furthest) {
-            furthest = element.x1;
-            height = element.y1;
+        // The curve starts with a line to its first point and continues with cubic segments.
+        const bool cubic = element.elementType == juce::Path::Iterator::cubicTo;
+        if (!cubic && element.elementType != juce::Path::Iterator::lineTo) {
+            continue;
+        }
+        const juce::Point<float> end {cubic ? element.x3 : element.x1, cubic ? element.y3 : element.y1};
+        if (end.x > furthest) {
+            furthest = end.x;
+            height = end.y;
         }
     }
     return height;

@@ -23,12 +23,55 @@ namespace
 constexpr float PROFILE_RANGE_DB {36.0F};
 /// Decibels per decade of a power level.
 constexpr float DECIBELS_PER_POWER_DECADE {10.0F};
+/// Reach of the smoothing to each side, in bins.
+constexpr std::size_t SMOOTHING_REACH {8};
+/// Standard deviation of the smoothing, in bins.
+/// It rounds the curve and closes the gaps between neighbouring points, and keeps positions 5 bins apart distinct.
+constexpr double SMOOTHING_DEVIATION {1.5};
 /// Index of the last position bin.
 constexpr auto LAST_BIN {static_cast<float>(POSITION_PROFILE_BINS - 1)};
 /// Marks the hand off buffer as holding a profile the reader has not taken.
 constexpr std::uint8_t FRESH_PROFILE {4};
 /// Selects the buffer index from the hand off value.
 constexpr std::uint8_t BUFFER_INDEX {3};
+
+/// Returns the smoothing weights by distance.
+/// The weight at the bin itself is one, so content at a single position keeps its level.
+std::array<float, SMOOTHING_REACH + 1> smoothingWeights()
+{
+    std::array<float, SMOOTHING_REACH + 1> weights {};
+    for (std::size_t distance = 0; distance < weights.size(); ++distance) {
+        const double deviations = static_cast<double>(distance) / SMOOTHING_DEVIATION;
+        weights.at(distance) = static_cast<float>(std::exp(-0.5 * deviations * deviations));
+    }
+    return weights;
+}
+
+/// Returns the profile with the power of each bin spread over its neighbours.
+PositionProfile smoothed(const PositionProfile& profile)
+{
+    static const auto weights = smoothingWeights();
+    PositionProfile result {};
+    for (std::size_t bin = 0; bin < POSITION_PROFILE_BINS; ++bin) {
+        const std::size_t first = bin - std::min(bin, SMOOTHING_REACH);
+        const std::size_t last = std::min(bin + SMOOTHING_REACH, POSITION_PROFILE_BINS - 1);
+        for (std::size_t other = first; other <= last; ++other) {
+            result.at(bin) += profile.at(other) * weights.at(other > bin ? other - bin : bin - other);
+        }
+    }
+    return result;
+}
+
+/// Shares a level between the two bins around a finite stereo position, so a slow pan moves without steps.
+/// Positions past an edge take its bin.
+void addLevel(PositionProfile& profile, const float position, const float level) noexcept
+{
+    const float place = (1.0F - std::clamp(position, -1.0F, 1.0F)) * 0.5F * LAST_BIN;
+    const auto lower = std::min(static_cast<std::size_t>(place), POSITION_PROFILE_BINS - 2);
+    const float upperShare = place - static_cast<float>(lower);
+    profile[lower] += level * (1.0F - upperShare);
+    profile[lower + 1] += level * upperShare;
+}
 }  // namespace
 
 /// Returns the stereo position a bin stands for: +1, full left, for the first and -1, full right, for the last.
@@ -37,24 +80,19 @@ double positionProfileBinPosition(const std::size_t bin)
     return 1.0 - 2.0 * static_cast<double>(bin) / static_cast<double>(POSITION_PROFILE_BINS - 1);
 }
 
-/// Returns the bin whose position is nearest to a finite stereo position. Positions past an edge take its bin.
-std::size_t positionProfileBin(const float position)
-{
-    const float share = (1.0F - std::clamp(position, -1.0F, 1.0F)) * 0.5F;
-    return static_cast<std::size_t>(std::lround(share * LAST_BIN));
-}
-
-/// Returns how far each bin reaches, from 0 to 1, in dB relative to the profile's peak over PROFILE_RANGE_DB.
+/// Returns how far each bin of the smoothed profile reaches, from 0 to 1,
+/// in dB relative to its peak over PROFILE_RANGE_DB.
 /// A profile whose peak is below the quietest level the spectrogram displays draws nothing,
 /// so what is left of a signal that ended does not stay on screen.
 PositionProfile positionProfileShares(const PositionProfile& profile)
 {
     PositionProfile shares {};
-    const float peak = std::ranges::max(profile);
+    const auto levels = smoothed(profile);
+    const float peak = std::ranges::max(levels);
     if (peak < MIN_DISPLAY_LEVEL) {
         return shares;
     }
-    std::ranges::transform(profile, shares.begin(), [peak](const float level) {
+    std::ranges::transform(levels, shares.begin(), [peak](const float level) {
         if (level <= 0.0F) {
             return 0.0F;
         }
@@ -62,6 +100,22 @@ PositionProfile positionProfileShares(const PositionProfile& profile)
         return std::clamp(1.0F + decibels / PROFILE_RANGE_DB, 0.0F, 1.0F);
     });
     return shares;
+}
+
+/// Returns the slope of a smooth curve through the shares at each bin, per bin.
+/// The harmonic mean of the neighbouring differences keeps the curve monotone between two bins,
+/// so it never overshoots a peak, dips below zero, or rounds off an extreme.
+PositionProfile positionProfileSlopes(const PositionProfile& shares)
+{
+    PositionProfile slopes {};
+    for (std::size_t bin = 1; bin + 1 < POSITION_PROFILE_BINS; ++bin) {
+        const float before = shares.at(bin) - shares.at(bin - 1);
+        const float after = shares.at(bin + 1) - shares.at(bin);
+        if (before * after > 0.0F) {
+            slopes.at(bin) = 2.0F * before * after / (before + after);
+        }
+    }
+    return slopes;
 }
 
 /// Returns the sum of the tiers' averages.
@@ -95,7 +149,7 @@ void PositionProfileAccumulator::addFrame(
         if (!std::isfinite(point.position) || !std::isfinite(point.level) || point.level < MIN_DISPLAY_LEVEL) {
             continue;
         }
-        tier[positionProfileBin(point.position)] += (1.0F - retained) * point.level;
+        addLevel(tier, point.position, (1.0F - retained) * point.level);
     }
 }
 

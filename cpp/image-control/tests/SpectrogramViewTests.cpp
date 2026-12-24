@@ -600,7 +600,17 @@ TEST(SpectrogramView, PositionProfileCurveUsesDecibelsBelowItsPeak)
     const auto bounds = view.positionProfilePath().getBounds();
     EXPECT_TRUE(view.getPositionProfileBounds().expanded(0.5F).contains(bounds));
     EXPECT_FLOAT_EQ(bounds.getRight(), view.getPositionProfileBounds().getRight());
+    // The line follows the hills only, and leaves out the empty stretches along the left edge of the plot.
+    PositionProfile centre {};
+    centre.at(POSITION_PROFILE_BINS / 2) = 1.0F;
+    view.setPositionProfile(centre);
+    const auto line = view.positionProfileLine().getBounds();
+    const auto plot = view.getPlotBounds();
+    EXPECT_NEAR(line.getCentreY(), plot.getCentreY(), plot.getHeight() / 127.0F);
+    EXPECT_LT(line.getHeight(), plot.getHeight() * 0.15F);
+    EXPECT_FLOAT_EQ(view.positionProfilePath().getBounds().getHeight(), plot.getHeight());
     view.setPositionProfile({});
     EXPECT_TRUE(view.positionProfilePath().isEmpty());
+    EXPECT_TRUE(view.positionProfileLine().isEmpty());
 }
 }  // namespace esgrove::image_control::test

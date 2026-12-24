@@ -126,6 +126,7 @@ public:
     SpatialSpectrogramView& operator=(const SpatialSpectrogramView&) = delete;
     SpatialSpectrogramView& operator=(SpatialSpectrogramView&&) = delete;
 
+    [[nodiscard]] juce::Path positionProfileLine() const;
     [[nodiscard]] juce::Path positionProfilePath() const;
     [[nodiscard]] juce::Rectangle<float> crossoverLabelBounds(std::size_t crossover) const;
     [[nodiscard]] juce::Rectangle<float> getPlotBounds() const;
@@ -174,6 +175,7 @@ private:
     [[nodiscard]] juce::Rectangle<float> positionAxisLabelBounds(double position) const;
     [[nodiscard]] juce::Rectangle<float> positionCurveLabelBounds(float difference, bool leftChannel) const;
     [[nodiscard]] juce::Point<float> positionCurvePoint(float difference, bool leftChannel) const;
+    [[nodiscard]] juce::Point<float> positionProfilePoint(std::size_t bin) const;
     [[nodiscard]] std::array<bool, BAND_COUNT> mutedBands() const;
     [[nodiscard]] std::span<const double> gridFrequencies() const;
     [[nodiscard]] std::span<const double> gridLineFrequencies() const;
@@ -196,6 +198,7 @@ private:
     void changeBandGain(const juce::MouseEvent& event);
     void moveBand(const juce::MouseEvent& event);
     void moveCrossover(const juce::MouseEvent& event);
+    void addPositionProfileCurve(juce::Path& path, std::size_t bin) const;
     void paintAxisLabels(juce::Graphics& graphics) const;
     void paintBandResponses(juce::Graphics& graphics, const Crossovers& crossovers);
     void paintBands(juce::Graphics& graphics, const Crossovers& crossovers);
@@ -220,6 +223,8 @@ private:
     plugin_shared::StereoPositionCurve positionCurve;
     /// How far the position profile reaches across its strip at each position bin, from 0 to 1.
     PositionProfile positionProfileReach {};
+    /// Slope of the profile's curve at each position bin, in reach per bin.
+    PositionProfile positionProfileSlopes {};
     /// The editor settings, which hold the Link toggle of each band.
     juce::ValueTree editorSettings;
 

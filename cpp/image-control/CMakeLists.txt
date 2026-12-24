@@ -778,6 +778,7 @@ if(IMAGE_CONTROL_BUILD_TESTS)
         "${IMAGE_CONTROL_DIR}/tests/SpectrogramOverlayTests.cpp"
         ${PLUGIN_PARTICLE_TEST_SOURCES}
         "${IMAGE_CONTROL_DIR}/tests/ParticleQueueTests.cpp"
+        "${IMAGE_CONTROL_DIR}/tests/PositionProfileTests.cpp"
         "${IMAGE_CONTROL_DIR}/tests/HistorySeriesTests.cpp"
         "${IMAGE_CONTROL_DIR}/tests/ImageControlEditorTests.cpp"
         "${IMAGE_CONTROL_DIR}/tests/HostContractsTests.cpp"

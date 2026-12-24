@@ -68,6 +68,6 @@ private:
 };
 
 [[nodiscard]] double positionProfileBinPosition(std::size_t bin);
-[[nodiscard]] std::size_t positionProfileBin(float position);
 [[nodiscard]] PositionProfile positionProfileShares(const PositionProfile& profile);
+[[nodiscard]] PositionProfile positionProfileSlopes(const PositionProfile& shares);
 }  // namespace esgrove::image_control
