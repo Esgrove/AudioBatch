@@ -9,6 +9,7 @@ It keeps ImageControl's control semantics for Mid, Side, Width, Recover, and Pan
 and the same A/B comparisons, user presets, and plugin-local undo,
 without the fixed four bands or, by default, ImageControl's latency.
 An optional stereo scope takes the place of ImageControl's spectrogram.
+The [user guide](../../docs/user-guide/ms-control.md) explains the controls, the displays, and the calculations.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the signal flow, the recovery and band designs, and the threading.
 
 ## Key features

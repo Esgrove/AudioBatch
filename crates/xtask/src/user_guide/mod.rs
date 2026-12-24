@@ -24,10 +24,16 @@ const INCLUDE_PREFIX: &str = "<!-- include: ";
 const INCLUDE_SUFFIX: &str = " -->";
 
 /// Every guide.
-const GUIDES: &[Guide] = &[Guide {
-    source: "image-control.md",
-    page: "ImageControl-User-Guide.html",
-}];
+const GUIDES: &[Guide] = &[
+    Guide {
+        source: "image-control.md",
+        page: "ImageControl-User-Guide.html",
+    },
+    Guide {
+        source: "ms-control.md",
+        page: "MS-Control-User-Guide.html",
+    },
+];
 
 /// One guide with its source and its page.
 #[derive(Clone, Copy, Debug)]

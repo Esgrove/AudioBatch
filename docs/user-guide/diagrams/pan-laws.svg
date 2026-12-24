@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 280" role="img" aria-label="The level of both output channels by Pan with the Transfer and the Balance law" font-family="system-ui, sans-serif">
+<path d="M70 50L70 220" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.15"/>
+<text x="70" y="242" fill="currentColor" fill-opacity="1" font-size="12" text-anchor="middle">Left</text>
+<path d="M220 50L220 220" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.15"/>
+<text x="220" y="242" fill="currentColor" fill-opacity="1" font-size="12" text-anchor="middle">Centre</text>
+<path d="M370 50L370 220" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.15"/>
+<text x="370" y="242" fill="currentColor" fill-opacity="1" font-size="12" text-anchor="middle">Right</text>
+<path d="M70 220L370 220" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.15"/>
+<text x="60" y="224" fill="currentColor" fill-opacity="1" font-size="12" text-anchor="end">0</text>
+<path d="M70 140L370 140" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.15"/>
+<text x="60" y="144" fill="currentColor" fill-opacity="1" font-size="12" text-anchor="end">1</text>
+<path d="M70 60L370 60" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.15"/>
+<text x="60" y="64" fill="currentColor" fill-opacity="1" font-size="12" text-anchor="end">2</text>
+<path d="M70 60L220 140L370 220" fill="none" stroke="#3b8fd9" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M70 220L220 140L370 60" fill="none" stroke="#e0803a" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="220" y="30" fill="currentColor" fill-opacity="1" font-size="14" text-anchor="middle" font-weight="600">Transfer</text>
+<path d="M460 50L460 220" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.15"/>
+<text x="460" y="242" fill="currentColor" fill-opacity="1" font-size="12" text-anchor="middle">Left</text>
+<path d="M610 50L610 220" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.15"/>
+<text x="610" y="242" fill="currentColor" fill-opacity="1" font-size="12" text-anchor="middle">Centre</text>
+<path d="M760 50L760 220" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.15"/>
+<text x="760" y="242" fill="currentColor" fill-opacity="1" font-size="12" text-anchor="middle">Right</text>
+<path d="M460 220L760 220" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.15"/>
+<text x="450" y="224" fill="currentColor" fill-opacity="1" font-size="12" text-anchor="end">0</text>
+<path d="M460 140L760 140" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.15"/>
+<text x="450" y="144" fill="currentColor" fill-opacity="1" font-size="12" text-anchor="end">1</text>
+<path d="M460 60L760 60" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.15"/>
+<text x="450" y="64" fill="currentColor" fill-opacity="1" font-size="12" text-anchor="end">2</text>
+<path d="M460 140L610 140L760 220" fill="none" stroke="#3b8fd9" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M460 220L610 140L760 140" fill="none" stroke="#e0803a" stroke-width="2.5" stroke-linejoin="round"/>
+<text x="610" y="30" fill="currentColor" fill-opacity="1" font-size="14" text-anchor="middle" font-weight="600">Balance</text>
+<text x="120" y="268" fill="#3b8fd9" fill-opacity="1" font-size="13" text-anchor="start">Left output</text>
+<text x="220" y="268" fill="#e0803a" fill-opacity="1" font-size="13" text-anchor="start">Right output</text>
+<text x="320" y="268" fill="currentColor" fill-opacity="1" font-size="13" text-anchor="start">for a sound that is equal in both channels</text>
+</svg>
