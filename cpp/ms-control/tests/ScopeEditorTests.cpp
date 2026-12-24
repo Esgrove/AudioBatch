@@ -19,6 +19,7 @@
 #include "plugin-shared/ui/PluginLookAndFeel.h"
 #include "plugin-shared/ui/RadioChoice.h"
 #include "plugin-shared/ui/SettingsChoices.h"
+#include "plugin-shared/ui/Theme.h"
 #include "scope/ScopeAnalysis.h"
 #include "scope/ScopeChoices.h"
 #include "scope/ScopeHistogram.h"
@@ -924,6 +925,52 @@ TEST(ScopeEditor, TapRunsOnlyWhileThePictureMoves)
         setScopeShown(processor, true);
     }
     EXPECT_FALSE(processor.isScopeTapEnabled());
+}
+
+/// A mono output fades the card, which keeps its full alpha.
+/// A lower one would blend away the opening through which the plot shows the particles below the window.
+TEST(ScopeEditor, MonoOutputDimsTheCardWithoutAnAlpha)
+{
+    MSControlProcessor processor;
+    setScopeShown(processor, true);
+    MSControlEditor editor(processor);
+    auto& view = editor.getScopeView();
+    const auto isDimmed = [&view] { return static_cast<bool>(view.getProperties()[DIMMED_PROPERTY]); };
+    editor.refresh();
+    EXPECT_FALSE(isDimmed());
+    EXPECT_FLOAT_EQ(view.getAlpha(), 1.0F);
+
+    juce::AudioProcessor::BusesLayout mono;
+    mono.inputBuses.add(juce::AudioChannelSet::mono());
+    mono.outputBuses.add(juce::AudioChannelSet::mono());
+    ASSERT_TRUE(processor.setBusesLayout(mono));
+    editor.refresh();
+    EXPECT_TRUE(isDimmed());
+    EXPECT_FLOAT_EQ(view.getAlpha(), 1.0F);
+
+    // Every pixel is the picture of the card at the opacity of a dimmed control over the panel.
+    const auto picture = [&view] { return view.createComponentSnapshot(view.getLocalBounds(), true, 1.0F); };
+    const auto dimmed = picture();
+    view.setVeil(0.0F);
+    const auto plain = picture();
+    const juce::Colour panel(plugin_shared::activePalette().panel);
+    int brightest = 0;
+    for (int row = 0; row < plain.getHeight(); ++row) {
+        for (int column = 0; column < plain.getWidth(); ++column) {
+            const auto original = plain.getPixelAt(column, row);
+            if (original.getAlpha() < 255) {
+                // The rounded corners show what is behind the card.
+                continue;
+            }
+            const auto expected = panel.interpolatedWith(original, DIMMED_ALPHA);
+            const auto actual = dimmed.getPixelAt(column, row);
+            ASSERT_NEAR(actual.getRed(), expected.getRed(), 2) << column << ", " << row;
+            ASSERT_NEAR(actual.getGreen(), expected.getGreen(), 2) << column << ", " << row;
+            ASSERT_NEAR(actual.getBlue(), expected.getBlue(), 2) << column << ", " << row;
+            brightest = std::max(brightest, static_cast<int>(original.getGreen()));
+        }
+    }
+    EXPECT_GT(brightest, 128);
 }
 
 /// The tap stops when a component around the editor hides, without another display refresh.

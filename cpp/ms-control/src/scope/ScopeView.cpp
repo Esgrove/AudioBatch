@@ -163,6 +163,15 @@ void ScopeView::setSettings(const ScopeViewSettings& settings)
     showSelectedDisplay();
 }
 
+/// Covers the card with a veil of its panel colour, which looks the same as a lower opacity of the card.
+/// The card keeps its full alpha, so its plot can still show the particles below the window.
+void ScopeView::setVeil(const float opacity)
+{
+    if (!juce::exactlyEqual(std::exchange(veilOpacity, opacity), opacity)) {
+        repaint();
+    }
+}
+
 /// Steps through the displays with Left and Right.
 bool ScopeView::keyPressed(const juce::KeyPress& key)
 {
@@ -182,6 +191,15 @@ void ScopeView::paint(juce::Graphics& graphics)
 {
     graphics.setColour(juce::Colour(plugin_shared::activePalette().panel));
     graphics.fillRoundedRectangle(getLocalBounds().toFloat(), plugin_shared::corner_radius::PANEL);
+}
+
+/// Draws the veil over the title row and the plot. It lies over the particles too, because they are below the window.
+void ScopeView::paintOverChildren(juce::Graphics& graphics)
+{
+    if (veilOpacity > 0.0F) {
+        graphics.setColour(juce::Colour(plugin_shared::activePalette().panel).withAlpha(veilOpacity));
+        graphics.fillRoundedRectangle(getLocalBounds().toFloat(), plugin_shared::corner_radius::PANEL);
+    }
 }
 
 /// Lays out the title row above the plot, which takes the rest of the card.

@@ -63,9 +63,11 @@ public:
     [[nodiscard]] juce::Button& getRenderingButton() noexcept;
     [[nodiscard]] ScopePlot& getPlot() noexcept;
     void setSettings(const ScopeViewSettings& settings);
+    void setVeil(float opacity);
 
     bool keyPressed(const juce::KeyPress& key) override;
     void paint(juce::Graphics& graphics) override;
+    void paintOverChildren(juce::Graphics& graphics) override;
     void resized() override;
 
 private:
@@ -98,5 +100,7 @@ private:
         [this](const std::size_t quadrant) { toggleExpanded(quadrant); },
         [this] { showSelectedDisplay(); },
     };
+    /// Opacity of the panel colour over the whole card, or 0 without a veil.
+    float veilOpacity {0.0F};
 };
 }  // namespace esgrove::ms_control

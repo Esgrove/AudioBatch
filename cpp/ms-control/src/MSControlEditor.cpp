@@ -876,7 +876,7 @@ void MSControlEditor::updateDimming()
         setDimmed(row.width.slider, noSide);
     }
     for (juce::Component* control :
-         std::array<juce::Component*, 9> {
+         std::array<juce::Component*, 8> {
              &pan.control.slider,
              &pan.caption,
              &invertRight.button,
@@ -885,11 +885,13 @@ void MSControlEditor::updateDimming()
              &correlationMeter,
              &widthCaption,
              &widthReadout,
-             &scopeView,
          })
     {
         setDimmed(*control, monoOutput);
     }
+    // An alpha of the card would blend away the opening through which its plot shows the particles.
+    scopeView.setVeil(monoOutput ? 1.0F - DIMMED_ALPHA : 0.0F);
+    scopeView.getProperties().set(DIMMED_PROPERTY, monoOutput);
     if (settingsPanel != nullptr) {
         settingsPanel->setPanLawActive(isPanLawAudible());
         settingsPanel->setSlopeActive(isSlopeAudible());

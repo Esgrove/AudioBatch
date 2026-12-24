@@ -392,6 +392,8 @@ The menu disables the others, and `ScopeSettingsSection` in Settings dims them a
 All of them are editor settings, so none enters undo, A/B, or presets.
 
 A mono output dims the card and shows an empty plot.
+The card keeps its full alpha and draws a veil of the panel color over itself,
+because a lower alpha would blend away the opening for the particles.
 Without a usable graphics device the plot says that the display is unavailable,
 while the history, the histogram, and every control keep working.
 
