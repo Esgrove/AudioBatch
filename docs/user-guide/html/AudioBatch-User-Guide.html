@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>AudioBatch User Guide</title>
+<style>
+:root {
+  --background: #ffffff;
+  --panel: #f3f5f8;
+  --text: #1d2430;
+  --muted: #5b6676;
+  --line: #d5dbe3;
+  --accent: #1668b8;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #14181e;
+    --panel: #1d232c;
+    --text: #dfe5ec;
+    --muted: #9aa6b5;
+    --line: #343d4a;
+    --accent: #6db3f2;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-padding-top: 1rem;
+}
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--text);
+  font: 16px/1.6 system-ui, "Segoe UI", sans-serif;
+}
+
+a {
+  color: var(--accent);
+}
+
+nav {
+  padding: 1.5rem;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  font-size: 0.9rem;
+}
+
+nav ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+nav a {
+  display: block;
+  padding: 0.15rem 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+nav a:hover {
+  color: var(--accent);
+}
+
+nav .title {
+  font-weight: 700;
+}
+
+nav .chapter {
+  margin-top: 0.5rem;
+  font-weight: 600;
+}
+
+nav .section {
+  padding-left: 0.9rem;
+  color: var(--muted);
+}
+
+main {
+  max-width: 54rem;
+  margin: 0 auto;
+  padding: 1.5rem;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  line-height: 1.25;
+}
+
+h1 {
+  margin-top: 0;
+}
+
+h2 {
+  margin-top: 3rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+h3 {
+  margin-top: 2rem;
+}
+
+code,
+pre {
+  background: var(--panel);
+  border-radius: 4px;
+  font: 0.9em ui-monospace, Consolas, Menlo, monospace;
+}
+
+code {
+  padding: 0.1em 0.3em;
+}
+
+pre {
+  overflow-x: auto;
+  padding: 0.8rem 1rem;
+}
+
+pre code {
+  padding: 0;
+  font-size: 1em;
+}
+
+blockquote {
+  margin: 1.2rem 0;
+  padding: 0.1rem 1rem;
+  background: var(--panel);
+  border-left: 4px solid var(--accent);
+}
+
+.table {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 0.45rem 0.7rem;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  background: var(--panel);
+}
+
+figure {
+  margin: 1.5rem 0;
+  padding: 1rem;
+  background: var(--panel);
+  border-radius: 8px;
+}
+
+figure svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 26rem;
+}
+
+figcaption {
+  margin-top: 0.7rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.formula {
+  display: block;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.3rem 0;
+}
+
+/* Brackets and roots grow with their content only in a font with a math table. */
+math {
+  font-family: "Cambria Math", "STIX Two Math", math;
+  font-size: 1.1em;
+}
+
+@media (min-width: 70rem) {
+  nav {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 18rem;
+    overflow-y: auto;
+    border-right: 1px solid var(--line);
+    border-bottom: 0;
+  }
+
+  main {
+    margin-left: max(18rem, calc((100% - 36rem) / 2 - 9rem));
+    padding: 2.5rem 3rem;
+  }
+}
+
+@media print {
+  nav {
+    display: none;
+  }
+
+  h2,
+  h3 {
+    break-after: avoid;
+  }
+
+  figure,
+  tr {
+    break-inside: avoid;
+  }
+}
+</style>
+</head>
+<body>
+<nav aria-label="Contents">
+<ul>
+<li class="title"><a href="#audiobatch-user-guide">AudioBatch User Guide</a></li>
+<li class="chapter"><a href="#quick-start">Quick start</a></li>
+<li class="section"><a href="#measure-a-folder">Measure a folder</a></li>
+<li class="section"><a href="#normalize-files">Normalize files</a></li>
+<li class="section"><a href="#render-files-through-plugins">Render files through plugins</a></li>
+<li class="chapter"><a href="#the-window">The window</a></li>
+<li class="section"><a href="#results-table">Results table</a></li>
+<li class="section"><a href="#preview">Preview</a></li>
+<li class="section"><a href="#gain-of-a-file">Gain of a file</a></li>
+<li class="chapter"><a href="#normalizing">Normalizing</a></li>
+<li class="chapter"><a href="#plugin-chains">Plugin chains</a></li>
+<li class="section"><a href="#filter-phase-in-a-chain">Filter phase in a chain</a></li>
+<li class="chapter"><a href="#files-and-formats">Files and formats</a></li>
+<li class="chapter"><a href="#recipes">Recipes</a></li>
+<li class="section"><a href="#normalize-an-album">Normalize an album</a></li>
+<li class="section"><a href="#find-damaged-files">Find damaged files</a></li>
+<li class="section"><a href="#compare-a-chain-with-the-original">Compare a chain with the original</a></li>
+<li class="chapter"><a href="#command-line">Command line</a></li>
+<li class="chapter"><a href="#settings">Settings</a></li>
+<li class="chapter"><a href="#keyboard-shortcuts">Keyboard shortcuts</a></li>
+<li class="chapter"><a href="#troubleshooting">Troubleshooting</a></li>
+<li class="chapter"><a href="#how-it-works">How it works</a></li>
+<li class="section"><a href="#decibels">Decibels</a></li>
+<li class="section"><a href="#true-peak">True peak</a></li>
+<li class="section"><a href="#loudness">Loudness</a></li>
+<li class="section"><a href="#statistics">Statistics</a></li>
+<li class="section"><a href="#the-gain-of-normalizing">The gain of normalizing</a></li>
+<li class="section"><a href="#estimates-with-gain">Estimates with gain</a></li>
+<li class="section"><a href="#spectrogram">Spectrogram</a></li>
+</ul>
+</nav>
+<main>
+<h1 id="audiobatch-user-guide">AudioBatch User Guide</h1>
+<p>AudioBatch measures the level and the loudness of audio files, plays them, and processes many of them at once.
+It normalizes files to a level or a loudness, and renders them through a chain of plugins.</p>
+<p>There are two versions with the same behavior, AudioBatch and AudioBatchRs.
+This guide covers both, and says where they differ.</p>
+<blockquote>
+<p>Normalizing and processing replace the original files.
+The originals go to the system trash, but back up important files first.</p>
+</blockquote>
+<h2 id="quick-start">Quick start</h2>
+<h3 id="measure-a-folder">Measure a folder</h3>
+<ol>
+<li>Press Cmd+O (Ctrl+O on Windows) and choose a folder, or drop files and folders on the window.</li>
+<li>Wait until every row shows its levels. A file is measured once and remembered until it changes.</li>
+<li>Click a column to sort by it, such as <strong>LUFS</strong> to find the loudest and the quietest files.</li>
+</ol>
+<h3 id="normalize-files">Normalize files</h3>
+<ol>
+<li>Select the files, or press Cmd+A (Ctrl+A) for all.</li>
+<li>Choose <strong>Peak</strong> or <strong>Loudness</strong>, and set the target.</li>
+<li>Press <strong>Normalize</strong>.</li>
+</ol>
+<p>The result is an AIFF file with the same name beside the original, with the tags and the artwork.</p>
+<h3 id="render-files-through-plugins">Render files through plugins</h3>
+<ol>
+<li>Scan for plugins from the <strong>Plugins</strong> menu.</li>
+<li>Press Cmd+E (Ctrl+E) to open the plugin chain, and add plugins to it.</li>
+<li>Turn <strong>Preview Plugin Chain</strong> on, and play a file to hear the result.</li>
+<li>Select the files and press <strong>Process</strong>.</li>
+</ol>
+<h2 id="the-window">The window</h2>
+<h3 id="results-table">Results table</h3>
+<p>Right-click the header, or open <strong>Options</strong> and <strong>Columns</strong>, to choose the columns.
+Right-click a file for everything that you can do with it.</p>
+<div class="table"><table><thead><tr><th>Column</th><th>What it tells</th></tr></thead><tbody>
+<tr><td><strong>Peak</strong></td><td>The highest sample, in dBFS</td></tr>
+<tr><td><strong>True Peak</strong></td><td>The highest point of the wave between the samples, in dBTP. See <a href="#true-peak">True peak</a></td></tr>
+<tr><td><strong>LUFS</strong></td><td>The integrated loudness of the whole file</td></tr>
+<tr><td><strong>PLR</strong></td><td>True peak minus integrated loudness. Low values mean a dense, limited sound</td></tr>
+<tr><td><strong>PSR</strong></td><td>True peak minus the loudest three seconds</td></tr>
+<tr><td><strong>Crest factor</strong></td><td>Sample peak minus the RMS level</td></tr>
+<tr><td><strong>DC</strong></td><td>A constant offset of the wave, which should be close to 0%</td></tr>
+<tr><td><strong>Clips</strong></td><td>The number of samples at or above full scale</td></tr>
+<tr><td><strong>Correlation</strong></td><td>How alike the two channels are, from −1 to +1</td></tr>
+</tbody></table>
+</div>
+<p>The last six are hidden at first.
+Removing a file from the list never deletes it.
+<strong>Move Selected to Trash</strong> does.</p>
+<h3 id="preview">Preview</h3>
+<p>Click the waveform or press Space to play the file.
+<strong>Preview view</strong> shows the waveform, the spectrogram, or both.</p>
+<ul>
+<li>The <strong>white line</strong> is the playback position, and the grey line shows where you will land while you drag.</li>
+<li><strong>Yellow caps</strong> on the waveform mark samples at or above full scale, and <strong>orange caps</strong> true peaks above it.</li>
+<li><strong>Show Loudness Graph</strong> draws the loudness of the last three seconds as an orange-red line.</li>
+<li>With <strong>Serato Waveform Colours</strong>, files that Serato DJ has analyzed show its colours and cue points.</li>
+</ul>
+<p>The spectrogram shows the time from left to right and the frequency from low to high.
+If the highs end sharply at 16 to 20 kHz, the file may once have been compressed.
+That is a hint and not proof.</p>
+<h3 id="gain-of-a-file">Gain of a file</h3>
+<p>The gain slider sets a gain for the selected files.
+The preview plays it, and processing applies it before the first plugin.
+It does not change the file by itself.
+<strong>Show custom gain estimates</strong> shows the expected levels in parentheses beside the measured ones.</p>
+<h2 id="normalizing">Normalizing</h2>
+<div class="table"><table><thead><tr><th>Mode</th><th>Target</th><th>What it does</th></tr></thead><tbody>
+<tr><td><strong>Peak</strong></td><td>−12 to 0 dBFS</td><td>Brings the highest sample to the target. The loudness of the files still differs</td></tr>
+<tr><td><strong>Loudness</strong></td><td>−24 to −6 LUFS</td><td>Brings every file to the same loudness, and keeps the true peak at −0.3 dBTP or lower</td></tr>
+</tbody></table>
+</div>
+<p>Use Loudness when files should sound equally loud, such as in a playlist.
+Use Peak when you want the most level without any other change.</p>
+<div class="table"><table><thead><tr><th>Use</th><th>A common target</th></tr></thead><tbody>
+<tr><td>Streaming services</td><td>−14 LUFS</td></tr>
+<tr><td>Podcasts</td><td>−16 LUFS</td></tr>
+<tr><td>European broadcast</td><td>−23 LUFS</td></tr>
+<tr><td>Room for mastering</td><td>Peak at −6 dBFS</td></tr>
+</tbody></table>
+</div>
+<p>Services change their targets, so check the current one of yours.</p>
+<p>A file with high peaks can stay below its loudness target,
+because the gain stops where the true peak reaches −0.3 dBTP.
+AudioBatch never limits or clips a file to make it louder.
+To go further, put a limiter in the plugin chain.
+A silent file, or one that needs more than 40 dB of gain, is refused.</p>
+<h2 id="plugin-chains">Plugin chains</h2>
+<p>The chain holds effects that run one after another.
+You can reorder them, turn each one on and off, and open its window.</p>
+<div class="table"><table><thead><tr><th>Version</th><th>Plugin formats</th></tr></thead><tbody>
+<tr><td>AudioBatch</td><td>VST3, and Audio Unit on macOS</td></tr>
+<tr><td>AudioBatchRs</td><td>VST3 and CLAP</td></tr>
+</tbody></table>
+</div>
+<ul>
+<li><strong>Presets</strong> save the chain with all plugin settings. The two versions cannot read each other's presets.</li>
+<li><strong>Preview Plugin Chain</strong> plays the file through the chain while you change it.</li>
+<li><strong>Compensate Preview Plugin Latency</strong> keeps the sound in step with the waveform.</li>
+<li><strong>Normalize</strong> beside Process applies the normalization gain before the first plugin.
+The gain of a file, when it has one, is used instead.</li>
+</ul>
+<p>The output is a 16-bit AIFF file.
+AudioBatch removes the latency of the plugins, keeps up to 20 seconds of reverb tail for each plugin,
+and cuts silence below −96 dBFS from the end, but never makes the file shorter than the original.</p>
+<blockquote>
+<p>AudioBatch adds no dither and no gain after the chain.
+Put a limiter and a dither plugin at the end of the chain when the sound needs them.
+The result tells when samples were clipped.</p>
+</blockquote>
+<h3 id="filter-phase-in-a-chain">Filter phase in a chain</h3>
+<p>Many equalizers, crossovers, and imaging plugins offer linear and minimum phase.
+Rendering files is not live, and AudioBatch removes all latency, so latency is no reason to avoid linear phase here.</p>
+<div class="table"><table><thead><tr><th>Situation</th><th>Phase</th><th>Why</th></tr></thead><tbody>
+<tr><td>Finished stereo files</td><td>Linear</td><td>It keeps the phase of the whole mix</td></tr>
+<tr><td>Large boosts or cuts in the bass</td><td>Minimum</td><td>The ringing before a hit is longest there with linear phase</td></tr>
+<tr><td>Drums and other sharp hits</td><td>Compare both</td><td>Linear adds a soft echo before the hit, and minimum rings after it</td></tr>
+<tr><td>Files that will be mixed with the original</td><td>Linear</td><td>A phase shift causes comb filtering with the original</td></tr>
+</tbody></table>
+</div>
+<figure>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 290" role="img" aria-label="A short low hit through a crossover in both phase modes" font-family="system-ui, sans-serif">
+<path d="M30 62L770 62" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.2"/>
+<path d="M30.4 62L32 62L33.7 62L35.3 62L36.9 62L38.5 62L40.1 62L41.8 62L43.4 62L45 62L46.6 62L48.3 62L49.9 62L51.5 62L53.1 62L54.7 62L56.4 62L58 62L59.6 62L61.2 62L62.9 62L64.5 62L66.1 62L67.7 62L69.4 62L71 62L72.6 62L74.2 62L75.8 62L77.5 62L79.1 62L80.7 62L82.3 62L84 62L85.6 62L87.2 62L88.8 62L90.4 62L92.1 62L93.7 62L95.3 62L96.9 62L98.6 62L100.2 62L101.8 62L103.4 62L105.1 62L106.7 62L108.3 62L109.9 62L111.5 62L113.2 62L114.8 62L116.4 62L118 62L119.7 62L121.3 62L122.9 62L124.5 62L126.2 62L127.8 62L129.4 62L131 62L132.6 62L134.3 62L135.9 62L137.5 62L139.1 62L140.8 62L142.4 62L144 62L145.6 62L147.2 62L148.9 62L150.5 62L152.1 62L153.7 62L155.4 62L157 62L158.6 62L160.2 62L161.9 62L163.5 62L165.1 62L166.7 62L168.3 62L170 62L171.6 62L173.2 62L174.8 62L176.5 62L178.1 62L179.7 62L181.3 62L182.9 62L184.6 62L186.2 62L187.8 62L189.4 62L191.1 62L192.7 62L194.3 62L195.9 62L197.6 62L199.2 62L200.8 62L202.4 62L204 62L205.7 62L207.3 62L208.9 62L210.5 62L212.2 62L213.8 62L215.4 62L217 62L218.7 62L220.3 62L221.9 62L223.5 62L225.1 62L226.8 62L228.4 62L230 62L231.6 62L233.3 62L234.9 62L236.5 62L238.1 62L239.7 62L241.4 62L243 62L244.6 62L246.2 62L247.9 62L249.5 62L251.1 62L252.7 62L254.4 62L256 62L257.6 62L259.2 62L260.8 62L262.5 62L264.1 62L265.7 62L267.3 62L269 62L270.6 62L272.2 62L273.8 62L275.4 62L277.1 62L278.7 62L280.3 62L281.9 62L283.6 62L285.2 62L286.8 62L288.4 62L290.1 62L291.7 62L293.3 62L294.9 62L296.5 62L298.2 62L299.8 62L301.4 62L303 60.9L304.7 56.5L306.3 52.3L307.9 48.4L309.5 44.7L311.2 41.4L312.8 38.4L314.4 35.7L316 33.3L317.6 31.2L319.3 29.5L320.9 28.2L322.5 27.2L324.1 26.5L325.8 26.1L327.4 26L329 26.2L330.6 26.8L332.2 27.5L333.9 28.6L335.5 29.8L337.1 31.3L338.7 33L340.4 34.8L342 36.8L343.6 38.9L345.2 41.1L346.9 43.4L348.5 45.7L350.1 48.1L351.7 50.5L353.3 52.8L355 55.2L356.6 57.5L358.2 59.7L359.8 61.9L361.5 64L363.1 66L364.7 67.8L366.3 69.6L367.9 71.1L369.6 72.6L371.2 73.9L372.8 75.1L374.4 76.1L376.1 76.9L377.7 77.6L379.3 78.1L380.9 78.5L382.6 78.7L384.2 78.8L385.8 78.7L387.4 78.5L389 78.2L390.7 77.7L392.3 77.2L393.9 76.5L395.5 75.7L397.2 74.9L398.8 74L400.4 73.1L402 72L403.7 71L405.3 69.9L406.9 68.8L408.5 67.7L410.1 66.6L411.8 65.5L413.4 64.4L415 63.4L416.6 62.3L418.3 61.4L419.9 60.4L421.5 59.5L423.1 58.7L424.7 58L426.4 57.3L428 56.6L429.6 56.1L431.2 55.6L432.9 55.2L434.5 54.8L436.1 54.6L437.7 54.4L439.4 54.3L441 54.2L442.6 54.2L444.2 54.3L445.8 54.4L447.5 54.6L449.1 54.9L450.7 55.2L452.3 55.5L454 55.9L455.6 56.3L457.2 56.7L458.8 57.2L460.4 57.7L462.1 58.2L463.7 58.7L465.3 59.2L466.9 59.7L468.6 60.2L470.2 60.7L471.8 61.2L473.4 61.7L475.1 62.2L476.7 62.6L478.3 63L479.9 63.4L481.5 63.8L483.2 64.1L484.8 64.4L486.4 64.7L488 64.9L489.7 65.1L491.3 65.3L492.9 65.4L494.5 65.5L496.2 65.6L497.8 65.6L499.4 65.6L501 65.6L502.6 65.5L504.3 65.5L505.9 65.4L507.5 65.2L509.1 65.1L510.8 64.9L512.4 64.7L514 64.5L515.6 64.3L517.2 64.1L518.9 63.9L520.5 63.6L522.1 63.4L523.7 63.1L525.4 62.9L527 62.7L528.6 62.4L530.2 62.2L531.9 62L533.5 61.8L535.1 61.6L536.7 61.4L538.3 61.2L540 61.1L541.6 60.9L543.2 60.8L544.8 60.7L546.5 60.6L548.1 60.5L549.7 60.4L551.3 60.4L552.9 60.3L554.6 60.3L556.2 60.3L557.8 60.3L559.4 60.3L561.1 60.4L562.7 60.4L564.3 60.5L565.9 60.5L567.6 60.6L569.2 60.7L570.8 60.8L572.4 60.9L574 61L575.7 61.1L577.3 61.2L578.9 61.3L580.5 61.4L582.2 61.5L583.8 61.7L585.4 61.8L587 61.9L588.7 62L590.3 62.1L591.9 62.2L593.5 62.3L595.1 62.3L596.8 62.4L598.4 62.5L600 62.5L601.6 62.6L603.3 62.7L604.9 62.7L606.5 62.7L608.1 62.8L609.7 62.8L611.4 62.8L613 62.8L614.6 62.8L616.2 62.8L617.9 62.8L619.5 62.7L621.1 62.7L622.7 62.7L624.4 62.7L626 62.6L627.6 62.6L629.2 62.5L630.8 62.5L632.5 62.4L634.1 62.4L635.7 62.3L637.3 62.3L639 62.2L640.6 62.2L642.2 62.1L643.8 62.1L645.4 62L647.1 62L648.7 61.9L650.3 61.9L651.9 61.9L653.6 61.8L655.2 61.8L656.8 61.8L658.4 61.7L660.1 61.7L661.7 61.7L663.3 61.7L664.9 61.7L666.5 61.6L668.2 61.6L669.8 61.6L671.4 61.6L673 61.6L674.7 61.6L676.3 61.7L677.9 61.7L679.5 61.7L681.2 61.7L682.8 61.7L684.4 61.7L686 61.7L687.6 61.8L689.3 61.8L690.9 61.8L692.5 61.8L694.1 61.9L695.8 61.9L697.4 61.9L699 61.9L700.6 62L702.2 62L703.9 62L705.5 62L707.1 62L708.7 62.1L710.4 62.1L712 62.1L713.6 62.1L715.2 62.1L716.9 62.1L718.5 62.1L720.1 62.2L721.7 62.2L723.3 62.2L725 62.2L726.6 62.2L728.2 62.2L729.8 62.2L731.5 62.2L733.1 62.2L734.7 62.2L736.3 62.2L737.9 62.1L739.6 62.1L741.2 62.1L742.8 62.1L744.4 62.1L746.1 62.1L747.7 62.1L749.3 62.1L750.9 62.1L752.6 62.1L754.2 62L755.8 62L757.4 62L759 62L760.7 62L762.3 62L763.9 62L765.5 62L767.2 62L768.8 62" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+<text x="770" y="34" fill="currentColor" fill-opacity="1" font-size="13" text-anchor="end">Input</text>
+<path d="M30 150L770 150" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.2"/>
+<path d="M30.4 150L32 150L33.7 150L35.3 150L36.9 150L38.5 150L40.1 150L41.8 150L43.4 150L45 150L46.6 150L48.3 150L49.9 150L51.5 150L53.1 150L54.7 150L56.4 150.1L58 150.1L59.6 150.1L61.2 150.1L62.9 150.1L64.5 150.1L66.1 150.1L67.7 150.1L69.4 150.1L71 150.1L72.6 150.1L74.2 150.1L75.8 150.1L77.5 150.1L79.1 150.1L80.7 150.1L82.3 150.1L84 150.1L85.6 150.1L87.2 150.1L88.8 150.1L90.4 150.1L92.1 150.1L93.7 150.1L95.3 150.1L96.9 150.1L98.6 150.1L100.2 150L101.8 150L103.4 150L105.1 150L106.7 150L108.3 150L109.9 150L111.5 150L113.2 150L114.8 149.9L116.4 149.9L118 149.9L119.7 149.9L121.3 149.9L122.9 149.9L124.5 149.9L126.2 149.9L127.8 149.8L129.4 149.8L131 149.8L132.6 149.8L134.3 149.8L135.9 149.8L137.5 149.8L139.1 149.8L140.8 149.8L142.4 149.8L144 149.7L145.6 149.7L147.2 149.7L148.9 149.7L150.5 149.7L152.1 149.7L153.7 149.7L155.4 149.7L157 149.7L158.6 149.7L160.2 149.8L161.9 149.8L163.5 149.8L165.1 149.8L166.7 149.8L168.3 149.9L170 149.9L171.6 149.9L173.2 150L174.8 150L176.5 150L178.1 150.1L179.7 150.1L181.3 150.2L182.9 150.3L184.6 150.3L186.2 150.4L187.8 150.4L189.4 150.5L191.1 150.6L192.7 150.6L194.3 150.7L195.9 150.7L197.6 150.8L199.2 150.8L200.8 150.9L202.4 150.9L204 151L205.7 151L207.3 151L208.9 151L210.5 151L212.2 151L213.8 150.9L215.4 150.9L217 150.8L218.7 150.8L220.3 150.7L221.9 150.6L223.5 150.5L225.1 150.3L226.8 150.2L228.4 150.1L230 149.9L231.6 149.7L233.3 149.5L234.9 149.3L236.5 149.2L238.1 149L239.7 148.7L241.4 148.5L243 148.3L244.6 148.2L246.2 148L247.9 147.8L249.5 147.6L251.1 147.5L252.7 147.4L254.4 147.3L256 147.2L257.6 147.2L259.2 147.2L260.8 147.2L262.5 147.2L264.1 147.3L265.7 147.5L267.3 147.7L269 147.9L270.6 148.2L272.2 148.5L273.8 148.9L275.4 149.3L277.1 149.8L278.7 150.3L280.3 150.9L281.9 151.5L283.6 152.1L285.2 152.8L286.8 153.5L288.4 154.3L290.1 155.1L291.7 155.9L293.3 156.7L294.9 157.6L296.5 158.4L298.2 159.3L299.8 160.1L301.4 161L303 160.7L304.7 157.1L306.3 153.7L307.9 150.6L309.5 147.6L311.2 145L312.8 142.6L314.4 140.4L316 138.6L317.6 137L319.3 135.6L320.9 134.6L322.5 133.8L324.1 133.2L325.8 132.9L327.4 132.8L329 132.9L330.6 133.2L332.2 133.7L333.9 134.4L335.5 135.2L337.1 136.2L338.7 137.2L340.4 138.4L342 139.6L343.6 140.8L345.2 142.2L346.9 143.5L348.5 144.8L350.1 146.2L351.7 147.5L353.3 148.7L355 150L356.6 151.1L358.2 152.2L359.8 153.2L361.5 154.2L363.1 155L364.7 155.8L366.3 156.4L367.9 157L369.6 157.4L371.2 157.8L372.8 158L374.4 158.2L376.1 158.3L377.7 158.2L379.3 158.1L380.9 158L382.6 157.7L384.2 157.4L385.8 157L387.4 156.6L389 156.1L390.7 155.6L392.3 155L393.9 154.4L395.5 153.9L397.2 153.3L398.8 152.7L400.4 152.1L402 151.5L403.7 150.9L405.3 150.3L406.9 149.8L408.5 149.3L410.1 148.8L411.8 148.4L413.4 148L415 147.6L416.6 147.3L418.3 147L419.9 146.8L421.5 146.6L423.1 146.5L424.7 146.4L426.4 146.3L428 146.3L429.6 146.3L431.2 146.3L432.9 146.4L434.5 146.5L436.1 146.7L437.7 146.8L439.4 147L441 147.2L442.6 147.4L444.2 147.7L445.8 147.9L447.5 148.2L449.1 148.4L450.7 148.7L452.3 149L454 149.2L455.6 149.5L457.2 149.7L458.8 150L460.4 150.2L462.1 150.4L463.7 150.6L465.3 150.8L466.9 150.9L468.6 151.1L470.2 151.2L471.8 151.3L473.4 151.4L475.1 151.5L476.7 151.6L478.3 151.6L479.9 151.7L481.5 151.7L483.2 151.7L484.8 151.7L486.4 151.6L488 151.6L489.7 151.5L491.3 151.5L492.9 151.4L494.5 151.3L496.2 151.2L497.8 151.1L499.4 151L501 150.9L502.6 150.8L504.3 150.6L505.9 150.5L507.5 150.4L509.1 150.3L510.8 150.2L512.4 150.1L514 150L515.6 149.9L517.2 149.8L518.9 149.7L520.5 149.6L522.1 149.5L523.7 149.4L525.4 149.4L527 149.3L528.6 149.3L530.2 149.2L531.9 149.2L533.5 149.2L535.1 149.2L536.7 149.2L538.3 149.2L540 149.2L541.6 149.2L543.2 149.2L544.8 149.2L546.5 149.3L548.1 149.3L549.7 149.4L551.3 149.4L552.9 149.5L554.6 149.5L556.2 149.6L557.8 149.6L559.4 149.7L561.1 149.7L562.7 149.8L564.3 149.9L565.9 149.9L567.6 150L569.2 150L570.8 150.1L572.4 150.1L574 150.2L575.7 150.2L577.3 150.3L578.9 150.3L580.5 150.3L582.2 150.4L583.8 150.4L585.4 150.4L587 150.4L588.7 150.4L590.3 150.5L591.9 150.5L593.5 150.5L595.1 150.5L596.8 150.4L598.4 150.4L600 150.4L601.6 150.4L603.3 150.4L604.9 150.4L606.5 150.3L608.1 150.3L609.7 150.3L611.4 150.2L613 150.2L614.6 150.2L616.2 150.1L617.9 150.1L619.5 150.1L621.1 150L622.7 150L624.4 150L626 150L627.6 149.9L629.2 149.9L630.8 149.9L632.5 149.9L634.1 149.8L635.7 149.8L637.3 149.8L639 149.8L640.6 149.8L642.2 149.8L643.8 149.8L645.4 149.8L647.1 149.7L648.7 149.7L650.3 149.7L651.9 149.8L653.6 149.8L655.2 149.8L656.8 149.8L658.4 149.8L660.1 149.8L661.7 149.8L663.3 149.8L664.9 149.8L666.5 149.9L668.2 149.9L669.8 149.9L671.4 149.9L673 149.9L674.7 149.9L676.3 150L677.9 150L679.5 150L681.2 150L682.8 150L684.4 150L686 150L687.6 150.1L689.3 150.1L690.9 150.1L692.5 150.1L694.1 150.1L695.8 150.1L697.4 150.1L699 150.1L700.6 150.1L702.2 150.1L703.9 150.1L705.5 150.1L707.1 150.1L708.7 150.1L710.4 150.1L712 150.1L713.6 150.1L715.2 150.1L716.9 150.1L718.5 150.1L720.1 150.1L721.7 150.1L723.3 150.1L725 150.1L726.6 150.1L728.2 150.1L729.8 150.1L731.5 150.1L733.1 150L734.7 150L736.3 150L737.9 150L739.6 150L741.2 150L742.8 150L744.4 150L746.1 150L747.7 150L749.3 150L750.9 149.9L752.6 149.9L754.2 149.9L755.8 149.9L757.4 149.9L759 149.9L760.7 149.9L762.3 149.9L763.9 149.9L765.5 149.9L767.2 149.9L768.8 149.9" fill="none" stroke="#35a86b" stroke-width="2" stroke-linejoin="round"/>
+<text x="770" y="122" fill="#35a86b" fill-opacity="1" font-size="13" text-anchor="end">Linear: a faint echo starts before the hit</text>
+<path d="M30 238L770 238" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.2"/>
+<path d="M30.4 238L32 238L33.7 238L35.3 238L36.9 238L38.5 238L40.1 238L41.8 238L43.4 238L45 238L46.6 238L48.3 238L49.9 238L51.5 238L53.1 238L54.7 238L56.4 238L58 238L59.6 238L61.2 238L62.9 238L64.5 238L66.1 238L67.7 238L69.4 238L71 238L72.6 238L74.2 238L75.8 238L77.5 238L79.1 238L80.7 238L82.3 238L84 238L85.6 238L87.2 238L88.8 238L90.4 238L92.1 238L93.7 238L95.3 238L96.9 238L98.6 238L100.2 238L101.8 238L103.4 238L105.1 238L106.7 238L108.3 238L109.9 238L111.5 238L113.2 238L114.8 238L116.4 238L118 238L119.7 238L121.3 238L122.9 238L124.5 238L126.2 238L127.8 238L129.4 238L131 238L132.6 238L134.3 238L135.9 238L137.5 238L139.1 238L140.8 238L142.4 238L144 238L145.6 238L147.2 238L148.9 238L150.5 238L152.1 238L153.7 238L155.4 238L157 238L158.6 238L160.2 238L161.9 238L163.5 238L165.1 238L166.7 238L168.3 238L170 238L171.6 238L173.2 238L174.8 238L176.5 238L178.1 238L179.7 238L181.3 238L182.9 238L184.6 238L186.2 238L187.8 238L189.4 238L191.1 238L192.7 238L194.3 238L195.9 238L197.6 238L199.2 238L200.8 238L202.4 238L204 238L205.7 238L207.3 238L208.9 238L210.5 238L212.2 238L213.8 238L215.4 238L217 238L218.7 238L220.3 238L221.9 238L223.5 238L225.1 238L226.8 238L228.4 238L230 238L231.6 238L233.3 238L234.9 238L236.5 238L238.1 238L239.7 238L241.4 238L243 238L244.6 238L246.2 238L247.9 238L249.5 238L251.1 238L252.7 238L254.4 238L256 238L257.6 238L259.2 238L260.8 238L262.5 238L264.1 238L265.7 238L267.3 238L269 238L270.6 238L272.2 238L273.8 238L275.4 238L277.1 238L278.7 238L280.3 238L281.9 238L283.6 238L285.2 238L286.8 238L288.4 238L290.1 238L291.7 238L293.3 238L294.9 238L296.5 238L298.2 238L299.8 238L301.4 238L303 236.9L304.7 233.4L306.3 231.2L307.9 230.1L309.5 229.8L311.2 230.3L312.8 231.3L314.4 232.7L316 234.3L317.6 236.1L319.3 238L320.9 239.8L322.5 241.6L324.1 243.2L325.8 244.6L327.4 245.8L329 246.7L330.6 247.4L332.2 247.8L333.9 247.9L335.5 247.8L337.1 247.4L338.7 246.8L340.4 246L342 245L343.6 243.8L345.2 242.5L346.9 241L348.5 239.5L350.1 238L351.7 236.4L353.3 234.8L355 233.2L356.6 231.7L358.2 230.2L359.8 228.8L361.5 227.6L363.1 226.4L364.7 225.4L366.3 224.5L367.9 223.7L369.6 223.1L371.2 222.7L372.8 222.4L374.4 222.2L376.1 222.3L377.7 222.4L379.3 222.7L380.9 223.1L382.6 223.7L384.2 224.4L385.8 225.1L387.4 226L389 227L390.7 228L392.3 229.1L393.9 230.2L395.5 231.3L397.2 232.5L398.8 233.7L400.4 234.9L402 236.1L403.7 237.2L405.3 238.3L406.9 239.4L408.5 240.4L410.1 241.4L411.8 242.3L413.4 243.1L415 243.9L416.6 244.6L418.3 245.2L419.9 245.7L421.5 246.1L423.1 246.4L424.7 246.7L426.4 246.9L428 247L429.6 247L431.2 246.9L432.9 246.8L434.5 246.5L436.1 246.3L437.7 245.9L439.4 245.5L441 245.1L442.6 244.6L444.2 244.1L445.8 243.6L447.5 243L449.1 242.4L450.7 241.8L452.3 241.2L454 240.5L455.6 239.9L457.2 239.3L458.8 238.7L460.4 238.2L462.1 237.6L463.7 237.1L465.3 236.6L466.9 236.1L468.6 235.7L470.2 235.3L471.8 234.9L473.4 234.6L475.1 234.3L476.7 234.1L478.3 233.9L479.9 233.7L481.5 233.6L483.2 233.6L484.8 233.5L486.4 233.5L488 233.6L489.7 233.7L491.3 233.8L492.9 233.9L494.5 234.1L496.2 234.3L497.8 234.5L499.4 234.7L501 235L502.6 235.3L504.3 235.5L505.9 235.8L507.5 236.1L509.1 236.4L510.8 236.7L512.4 237L514 237.3L515.6 237.6L517.2 237.9L518.9 238.1L520.5 238.4L522.1 238.6L523.7 238.9L525.4 239.1L527 239.3L528.6 239.4L530.2 239.6L531.9 239.7L533.5 239.8L535.1 239.9L536.7 240L538.3 240.1L540 240.1L541.6 240.1L543.2 240.1L544.8 240.1L546.5 240.1L548.1 240L549.7 240L551.3 239.9L552.9 239.8L554.6 239.7L556.2 239.6L557.8 239.5L559.4 239.3L561.1 239.2L562.7 239.1L564.3 238.9L565.9 238.8L567.6 238.6L569.2 238.5L570.8 238.4L572.4 238.2L574 238.1L575.7 238L577.3 237.9L578.9 237.7L580.5 237.6L582.2 237.5L583.8 237.4L585.4 237.4L587 237.3L588.7 237.2L590.3 237.2L591.9 237.1L593.5 237.1L595.1 237L596.8 237L598.4 237L600 237L601.6 237L603.3 237L604.9 237.1L606.5 237.1L608.1 237.1L609.7 237.2L611.4 237.2L613 237.2L614.6 237.3L616.2 237.4L617.9 237.4L619.5 237.5L621.1 237.5L622.7 237.6L624.4 237.7L626 237.7L627.6 237.8L629.2 237.9L630.8 237.9L632.5 238L634.1 238.1L635.7 238.1L637.3 238.2L639 238.2L640.6 238.2L642.2 238.3L643.8 238.3L645.4 238.4L647.1 238.4L648.7 238.4L650.3 238.4L651.9 238.4L653.6 238.5L655.2 238.5L656.8 238.5L658.4 238.5L660.1 238.5L661.7 238.4L663.3 238.4L664.9 238.4L666.5 238.4L668.2 238.4L669.8 238.4L671.4 238.3L673 238.3L674.7 238.3L676.3 238.2L677.9 238.2L679.5 238.2L681.2 238.2L682.8 238.1L684.4 238.1L686 238.1L687.6 238L689.3 238L690.9 238L692.5 238L694.1 237.9L695.8 237.9L697.4 237.9L699 237.9L700.6 237.9L702.2 237.8L703.9 237.8L705.5 237.8L707.1 237.8L708.7 237.8L710.4 237.8L712 237.8L713.6 237.8L715.2 237.8L716.9 237.8L718.5 237.8L720.1 237.8L721.7 237.8L723.3 237.8L725 237.8L726.6 237.8L728.2 237.8L729.8 237.9L731.5 237.9L733.1 237.9L734.7 237.9L736.3 237.9L737.9 237.9L739.6 237.9L741.2 238L742.8 238L744.4 238L746.1 238L747.7 238L749.3 238L750.9 238L752.6 238L754.2 238L755.8 238.1L757.4 238.1L759 238.1L760.7 238.1L762.3 238.1L763.9 238.1L765.5 238.1L767.2 238.1L768.8 238.1" fill="none" stroke="#e0803a" stroke-width="2" stroke-linejoin="round"/>
+<text x="770" y="210" fill="#e0803a" fill-opacity="1" font-size="13" text-anchor="end">Minimum: nothing before the hit, a longer tail after it</text>
+<path d="M302.6 15L302.6 280" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.6" stroke-dasharray="4 4"/>
+<text x="294.6" y="275" fill="currentColor" fill-opacity="0.8" font-size="12" text-anchor="end">Before the hit</text>
+<text x="310.6" y="275" fill="currentColor" fill-opacity="0.8" font-size="12" text-anchor="start">After the hit</text>
+</svg>
+<figcaption>A short low hit through a crossover in both modes.</figcaption>
+</figure>
+<h2 id="files-and-formats">Files and formats</h2>
+<div class="table"><table><thead><tr><th>Format</th><th>AudioBatch</th><th>AudioBatchRs</th></tr></thead><tbody>
+<tr><td>WAV, AIFF, FLAC, MP3</td><td>Yes</td><td>Yes</td></tr>
+<tr><td>AAC, Apple Lossless</td><td>On macOS</td><td>Yes</td></tr>
+<tr><td>Ogg Vorbis, Opus</td><td>Yes</td><td>No</td></tr>
+</tbody></table>
+</div>
+<figure>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 96" role="img" aria-label="The steps from a source file to the written AIFF file" font-family="system-ui, sans-serif">
+<rect x="5" y="20" width="118" height="56" rx="6" fill="#808890" fill-opacity="0.16" stroke="#808890" stroke-width="1.5"/><text x="64" y="45" fill="currentColor" fill-opacity="1" font-size="14" text-anchor="middle" font-weight="600">Source</text><text x="64" y="63" fill="currentColor" fill-opacity="0.8" font-size="12" text-anchor="middle">WAV, FLAC, MP3 …</text>
+<rect x="139" y="20" width="118" height="56" rx="6" fill="#3b8fd9" fill-opacity="0.16" stroke="#3b8fd9" stroke-width="1.5"/><text x="198" y="45" fill="currentColor" fill-opacity="1" font-size="14" text-anchor="middle" font-weight="600">Analysis</text><text x="198" y="63" fill="currentColor" fill-opacity="0.8" font-size="12" text-anchor="middle">levels, waveform</text>
+<path d="M123 48L133 48" fill="none" stroke="currentColor" stroke-width="2" stroke-opacity="0.8"/><path d="M139 48L130.8 44.3L130.8 51.7Z" fill="currentColor" fill-opacity="0.8"/>
+<rect x="273" y="20" width="118" height="56" rx="6" fill="#35a86b" fill-opacity="0.16" stroke="#35a86b" stroke-width="1.5"/><text x="332" y="45" fill="currentColor" fill-opacity="1" font-size="14" text-anchor="middle" font-weight="600">Gain</text><text x="332" y="63" fill="currentColor" fill-opacity="0.8" font-size="12" text-anchor="middle">file or Normalize</text>
+<path d="M257 48L267 48" fill="none" stroke="currentColor" stroke-width="2" stroke-opacity="0.8"/><path d="M273 48L264.8 44.3L264.8 51.7Z" fill="currentColor" fill-opacity="0.8"/>
+<rect x="407" y="20" width="118" height="56" rx="6" fill="#e0803a" fill-opacity="0.16" stroke="#e0803a" stroke-width="1.5"/><text x="466" y="45" fill="currentColor" fill-opacity="1" font-size="14" text-anchor="middle" font-weight="600">Plugin chain</text><text x="466" y="63" fill="currentColor" fill-opacity="0.8" font-size="12" text-anchor="middle">optional</text>
+<path d="M391 48L401 48" fill="none" stroke="currentColor" stroke-width="2" stroke-opacity="0.8"/><path d="M407 48L398.8 44.3L398.8 51.7Z" fill="currentColor" fill-opacity="0.8"/>
+<rect x="541" y="20" width="118" height="56" rx="6" fill="#3b8fd9" fill-opacity="0.16" stroke="#3b8fd9" stroke-width="1.5"/><text x="600" y="45" fill="currentColor" fill-opacity="1" font-size="14" text-anchor="middle" font-weight="600">AIFF</text><text x="600" y="63" fill="currentColor" fill-opacity="0.8" font-size="12" text-anchor="middle">next to the source</text>
+<path d="M525 48L535 48" fill="none" stroke="currentColor" stroke-width="2" stroke-opacity="0.8"/><path d="M541 48L532.8 44.3L532.8 51.7Z" fill="currentColor" fill-opacity="0.8"/>
+<rect x="675" y="20" width="118" height="56" rx="6" fill="#808890" fill-opacity="0.16" stroke="#808890" stroke-width="1.5"/><text x="734" y="45" fill="currentColor" fill-opacity="1" font-size="14" text-anchor="middle" font-weight="600">Tags</text><text x="734" y="63" fill="currentColor" fill-opacity="0.8" font-size="12" text-anchor="middle">and artwork</text>
+<path d="M659 48L669 48" fill="none" stroke="currentColor" stroke-width="2" stroke-opacity="0.8"/><path d="M675 48L666.8 44.3L666.8 51.7Z" fill="currentColor" fill-opacity="0.8"/>
+</svg>
+<figcaption>The way of a file through AudioBatch.</figcaption>
+</figure>
+<ul>
+<li>Normalizing keeps the sample rate, and the bit depth where AIFF supports it.
+32-bit float becomes 24-bit, and MP3 becomes 16-bit.</li>
+<li>Another file with the name of the output is kept, unless <strong>Overwrite</strong> is on.</li>
+<li>If the tags cannot be copied, the original stays as it was.</li>
+<li><strong>Cancel Run</strong> keeps the finished files and leaves the others untouched.</li>
+</ul>
+<p>On Windows, drives without a recycle bin, such as network shares, cannot take the original.
+Copy the files to a local drive first.</p>
+<h2 id="recipes">Recipes</h2>
+<h3 id="normalize-an-album">Normalize an album</h3>
+<p>Normalizing each file of an album to one loudness makes its quiet songs as loud as its loud ones.
+To keep the differences, find the file with the highest <strong>True Peak</strong>, note how far it is from −0.3 dBTP,
+select all files, and set that same gain for them.
+Then press <strong>Process</strong>.
+The chain needs at least one enabled plugin, such as a limiter that the gain does not reach.</p>
+<h3 id="find-damaged-files">Find damaged files</h3>
+<ol>
+<li>Show the columns <strong>Clips</strong>, <strong>DC</strong>, and <strong>Correlation</strong>.</li>
+<li>Sort by <strong>Clips</strong>. Many clips mean that the file was recorded or limited too loud.</li>
+<li>Sort by <strong>Correlation</strong>. A value below 0 means that the file loses sound in mono.</li>
+<li>A <strong>DC</strong> of more than about 1% costs headroom. A high-pass filter removes it.</li>
+</ol>
+<h3 id="compare-a-chain-with-the-original">Compare a chain with the original</h3>
+<ol>
+<li>Select a file and play it.</li>
+<li>Turn <strong>Preview Plugin Chain</strong> on and off.</li>
+<li>Compare at the same loudness, because the louder one nearly always seems better.</li>
+</ol>
+<h2 id="command-line">Command line</h2>
+<p>The commands are <code>audiobatch</code> and <code>audiobatch-rs</code>, with the same options.</p>
+<pre><code class="language-shell"># Measure a folder with its subfolders, loudest first
+audiobatch -r -s lufs --reverse music
+
+# Save the levels for a spreadsheet
+audiobatch -r -o csv music &gt; levels.csv
+
+# Normalize to a peak, or to a loudness
+audiobatch -n --peak -1 song.wav
+audiobatch -r -n --lufs -14 album
+
+# Render through a saved chain
+audiobatch process --preset Master -r album
+
+# List the known plugins, after a new scan
+audiobatch list --rescan
+</code></pre>
+<div class="table"><table><thead><tr><th>Option</th><th>What it does</th></tr></thead><tbody>
+<tr><td><code>-r</code>, <code>--recurse</code></td><td>Includes subfolders</td></tr>
+<tr><td><code>-f</code>, <code>--refresh</code></td><td>Measures again instead of using remembered values</td></tr>
+<tr><td><code>-n</code>, <code>--normalize</code></td><td>Normalizes the files</td></tr>
+<tr><td><code>--peak</code>, <code>--lufs</code></td><td>Sets the target</td></tr>
+<tr><td><code>-F</code>, <code>--force</code></td><td>Replaces an existing output file</td></tr>
+<tr><td><code>-D</code>, <code>--delete</code></td><td>Deletes the originals for good instead of moving them to the trash</td></tr>
+<tr><td><code>-j</code>, <code>--jobs</code></td><td>Sets how many files are handled at once</td></tr>
+<tr><td><code>-s</code>, <code>--sort</code></td><td>Sorts by <code>peak</code>, <code>lufs</code>, <code>name</code>, or <code>path</code></td></tr>
+<tr><td><code>-S</code>, <code>--reverse</code></td><td>Reverses the order</td></tr>
+<tr><td><code>-o</code>, <code>--output</code></td><td>Prints a <code>table</code>, <code>csv</code>, or <code>json</code></td></tr>
+</tbody></table>
+</div>
+<p><code>audiobatch help process</code> and <code>audiobatch help list</code> show the options of those commands.
+The exit code is 0 for success, 1 for wrong arguments, 2 when a file failed, and 130 after Ctrl-C.</p>
+<h2 id="settings">Settings</h2>
+<p>Audio Settings chooses the audio device, its sample rate, and its buffer size.
+On Windows, playback needs an ASIO device.</p>
+<div class="table"><table><thead><tr><th>Setting</th><th>What it does</th></tr></thead><tbody>
+<tr><td><strong>Preview view</strong></td><td>Shows the waveform, the spectrogram, or both</td></tr>
+<tr><td><strong>Preview plugin chain</strong></td><td>Plays files through the plugin chain</td></tr>
+<tr><td><strong>Compensate plugin latency</strong></td><td>Keeps the sound of the chain in step with the waveform</td></tr>
+<tr><td><strong>Continue playback when changing files</strong></td><td>Starts the next file that you select, if a file is playing</td></tr>
+<tr><td><strong>Play from first cue point</strong></td><td>Starts at the first Serato cue point when it is in the first half of the file</td></tr>
+<tr><td><strong>Serato waveform colours</strong></td><td>Colours the waveform from the Serato tag</td></tr>
+<tr><td><strong>Show loudness graph</strong></td><td>Draws the short-term loudness, within the limits that you set</td></tr>
+<tr><td><strong>Show custom gain estimates</strong></td><td>Shows the expected levels with the gain of a file</td></tr>
+</tbody></table>
+</div>
+<p>The <strong>Options</strong> menu has these too, together with <strong>Overload indicators</strong>, <strong>Show Album Artwork</strong>, and <strong>Columns</strong>.</p>
+<h2 id="keyboard-shortcuts">Keyboard shortcuts</h2>
+<div class="table"><table><thead><tr><th>Action</th><th>macOS</th><th>Windows</th></tr></thead><tbody>
+<tr><td>Choose a folder</td><td>Cmd+O</td><td>Ctrl+O</td></tr>
+<tr><td>Add a folder</td><td>Cmd+Shift+O</td><td>Ctrl+Shift+O</td></tr>
+<tr><td>Rescan</td><td>F5</td><td>F5</td></tr>
+<tr><td>Select all files</td><td>Cmd+A</td><td>Ctrl+A</td></tr>
+<tr><td>Play or stop</td><td>Space</td><td>Space</td></tr>
+<tr><td>Stop and return to the start</td><td>Escape</td><td>Escape</td></tr>
+<tr><td>Jump to a Serato hot cue</td><td>1 to 8</td><td>1 to 8</td></tr>
+<tr><td>Cancel the run</td><td>Cmd+.</td><td>Ctrl+.</td></tr>
+<tr><td>Show in the file manager</td><td>Cmd+R</td><td>Ctrl+R</td></tr>
+<tr><td>Remove from the list</td><td>Delete</td><td>Delete</td></tr>
+<tr><td>Move to the trash</td><td>Cmd+Backspace</td><td>Ctrl+Backspace</td></tr>
+<tr><td>Move to the trash without asking</td><td>Cmd+Shift+Backspace</td><td>Ctrl+Shift+Backspace</td></tr>
+<tr><td>Plugin chain</td><td>Cmd+E</td><td>Ctrl+E</td></tr>
+<tr><td>Audio Settings</td><td>Cmd+P</td><td>Ctrl+P</td></tr>
+<tr><td>Fold the bottom section</td><td>Cmd+Shift+Space</td><td>Ctrl+Shift+Space</td></tr>
+</tbody></table>
+</div>
+<h2 id="troubleshooting">Troubleshooting</h2>
+<div class="table"><table><thead><tr><th>Problem</th><th>What to check</th></tr></thead><tbody>
+<tr><td>A file stays below the loudness target</td><td>Its true peak reached −0.3 dBTP. Use a limiter in the chain</td></tr>
+<tr><td>A file already has the target and is skipped</td><td>An AIFF file that needs no change is not written again</td></tr>
+<tr><td>Nothing plays on Windows</td><td>Choose an ASIO device in Audio Settings</td></tr>
+<tr><td>Playback starts late with a chain</td><td>The plugins need their latency first. Turn <strong>Compensate Preview Plugin Latency</strong> off to start at once</td></tr>
+<tr><td>A plugin is missing</td><td>Scan again. A plugin that crashed during a scan is on the blacklist</td></tr>
+<tr><td>A processed file sounds different from the preview</td><td>Some plugins work differently in offline rendering</td></tr>
+<tr><td>The output exists already</td><td>Turn <strong>Overwrite</strong> on, or move the old file away</td></tr>
+<tr><td>The application closes with a plugin</td><td>The plugin crashed. Remove it from the chain, and look for an update</td></tr>
+</tbody></table>
+</div>
+<h2 id="how-it-works">How it works</h2>
+<h3 id="decibels">Decibels</h3>
+<p>A level in decibels compares an amplitude <math><mi>a</mi></math> with full scale, which is 1:</p>
+<p><span class="formula"><math display="block"><mrow><mspace/><mi>dBFS</mi></mrow><mo>=</mo><mn>20</mn><mspace width="0.1667em"/><msub><mrow><mspace/><mi>log</mi></mrow><mn>10</mn></msub><mspace width="0.1667em"/><mo stretchy="false" lspace="0" rspace="0">|</mo><mi>a</mi><mo stretchy="false" lspace="0" rspace="0">|</mo></math></span></p>
+<p>6 dB is twice the amplitude, and a gain of <math><mi>g</mi></math> dB multiplies the samples by <math><msup><mn>10</mn><mrow><mi>g</mi><mo lspace="0" rspace="0">/</mo><mn>20</mn></mrow></msup></math>.</p>
+<h3 id="true-peak">True peak</h3>
+<p>The wave that a converter plays runs smoothly between the samples, and can be higher than all of them.
+The true peak is measured with a filter that calculates points between the samples, four per sample at 44.1 and 48 kHz.</p>
+<figure>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 235" role="img" aria-label="A wave whose peak lies between the samples" font-family="system-ui, sans-serif">
+<path d="M60 130L740 130" fill="none" stroke="currentColor" stroke-width="1" stroke-opacity="0.35"/>
+<path d="M60 69.9L61.7 69L63.4 68L65.1 67.1L66.8 66.2L68.5 65.4L70.2 64.5L71.9 63.6L73.6 62.8L75.3 62L77 61.2L78.7 60.4L80.5 59.7L82.2 58.9L83.9 58.2L85.6 57.5L87.3 56.8L89 56.1L90.7 55.5L92.4 54.9L94.1 54.2L95.8 53.6L97.5 53.1L99.2 52.5L100.9 52L102.6 51.4L104.3 50.9L106 50.5L107.7 50L109.4 49.6L111.1 49.1L112.8 48.7L114.5 48.3L116.2 48L117.9 47.6L119.6 47.3L121.4 47L123.1 46.7L124.8 46.5L126.5 46.2L128.2 46L129.9 45.8L131.6 45.7L133.3 45.5L135 45.4L136.7 45.3L138.4 45.2L140.1 45.1L141.8 45L143.5 45L145.2 45L146.9 45L148.6 45L150.3 45.1L152 45.2L153.7 45.3L155.4 45.4L157.1 45.5L158.8 45.7L160.6 45.9L162.3 46.1L164 46.3L165.7 46.5L167.4 46.8L169.1 47.1L170.8 47.4L172.5 47.7L174.2 48.1L175.9 48.4L177.6 48.8L179.3 49.2L181 49.7L182.7 50.1L184.4 50.6L186.1 51.1L187.8 51.6L189.5 52.1L191.2 52.6L192.9 53.2L194.6 53.8L196.3 54.4L198 55L199.7 55.6L201.5 56.3L203.2 57L204.9 57.7L206.6 58.4L208.3 59.1L210 59.9L211.7 60.6L213.4 61.4L215.1 62.2L216.8 63L218.5 63.9L220.2 64.7L221.9 65.6L223.6 66.5L225.3 67.4L227 68.3L228.7 69.2L230.4 70.1L232.1 71.1L233.8 72.1L235.5 73L237.2 74.1L238.9 75.1L240.7 76.1L242.4 77.1L244.1 78.2L245.8 79.3L247.5 80.3L249.2 81.4L250.9 82.5L252.6 83.6L254.3 84.8L256 85.9L257.7 87.1L259.4 88.2L261.1 89.4L262.8 90.6L264.5 91.8L266.2 93L267.9 94.2L269.6 95.4L271.3 96.6L273 97.9L274.7 99.1L276.4 100.4L278.1 101.6L279.8 102.9L281.6 104.1L283.3 105.4L285 106.7L286.7 108L288.4 109.3L290.1 110.6L291.8 111.9L293.5 113.2L295.2 114.5L296.9 115.8L298.6 117.2L300.3 118.5L302 119.8L303.7 121.1L305.4 122.5L307.1 123.8L308.8 125.2L310.5 126.5L312.2 127.8L313.9 129.2L315.6 130.5L317.3 131.8L319 133.2L320.8 134.5L322.5 135.9L324.2 137.2L325.9 138.5L327.6 139.8L329.3 141.2L331 142.5L332.7 143.8L334.4 145.1L336.1 146.5L337.8 147.8L339.5 149.1L341.2 150.4L342.9 151.7L344.6 153L346.3 154.3L348 155.5L349.7 156.8L351.4 158.1L353.1 159.3L354.8 160.6L356.5 161.8L358.2 163.1L359.9 164.3L361.7 165.5L363.4 166.7L365.1 167.9L366.8 169.1L368.5 170.3L370.2 171.5L371.9 172.6L373.6 173.8L375.3 174.9L377 176.1L378.7 177.2L380.4 178.3L382.1 179.4L383.8 180.5L385.5 181.5L387.2 182.6L388.9 183.6L390.6 184.7L392.3 185.7L394 186.7L395.7 187.7L397.4 188.7L399.1 189.6L400.9 190.6L402.6 191.5L404.3 192.4L406 193.3L407.7 194.2L409.4 195.1L411.1 195.9L412.8 196.8L414.5 197.6L416.2 198.4L417.9 199.2L419.6 199.9L421.3 200.7L423 201.4L424.7 202.1L426.4 202.8L428.1 203.5L429.8 204.2L431.5 204.8L433.2 205.5L434.9 206.1L436.6 206.7L438.3 207.2L440.1 207.8L441.8 208.3L443.5 208.8L445.2 209.3L446.9 209.8L448.6 210.2L450.3 210.7L452 211.1L453.7 211.5L455.4 211.8L457.1 212.2L458.8 212.5L460.5 212.8L462.2 213.1L463.9 213.4L465.6 213.6L467.3 213.9L469 214.1L470.7 214.3L472.4 214.4L474.1 214.6L475.8 214.7L477.5 214.8L479.2 214.9L481 214.9L482.7 215L484.4 215L486.1 215L487.8 215L489.5 214.9L491.2 214.9L492.9 214.8L494.6 214.7L496.3 214.5L498 214.4L499.7 214.2L501.4 214L503.1 213.8L504.8 213.6L506.5 213.3L508.2 213.1L509.9 212.8L511.6 212.4L513.3 212.1L515 211.7L516.7 211.4L518.4 211L520.2 210.6L521.9 210.1L523.6 209.7L525.3 209.2L527 208.7L528.7 208.2L530.4 207.6L532.1 207.1L533.8 206.5L535.5 205.9L537.2 205.3L538.9 204.7L540.6 204L542.3 203.4L544 202.7L545.7 202L547.4 201.3L549.1 200.5L550.8 199.8L552.5 199L554.2 198.2L555.9 197.4L557.6 196.6L559.3 195.7L561.1 194.9L562.8 194L564.5 193.1L566.2 192.2L567.9 191.3L569.6 190.3L571.3 189.4L573 188.4L574.7 187.4L576.4 186.5L578.1 185.4L579.8 184.4L581.5 183.4L583.2 182.3L584.9 181.3L586.6 180.2L588.3 179.1L590 178L591.7 176.9L593.4 175.8L595.1 174.7L596.8 173.5L598.5 172.4L600.3 171.2L602 170L603.7 168.8L605.4 167.6L607.1 166.4L608.8 165.2L610.5 164L612.2 162.8L613.9 161.5L615.6 160.3L617.3 159L619 157.8L620.7 156.5L622.4 155.2L624.1 153.9L625.8 152.6L627.5 151.4L629.2 150.1L630.9 148.8L632.6 147.4L634.3 146.1L636 144.8L637.7 143.5L639.4 142.2L641.2 140.8L642.9 139.5L644.6 138.2L646.3 136.9L648 135.5L649.7 134.2L651.4 132.8L653.1 131.5L654.8 130.2L656.5 128.8L658.2 127.5L659.9 126.2L661.6 124.8L663.3 123.5L665 122.1L666.7 120.8L668.4 119.5L670.1 118.2L671.8 116.8L673.5 115.5L675.2 114.2L676.9 112.9L678.6 111.6L680.4 110.3L682.1 109L683.8 107.7L685.5 106.4L687.2 105.1L688.9 103.8L690.6 102.6L692.3 101.3L694 100L695.7 98.8L697.4 97.5L699.1 96.3L700.8 95.1L702.5 93.9L704.2 92.7L705.9 91.5L707.6 90.3L709.3 89.1L711 87.9L712.7 86.8L714.4 85.6L716.1 84.5L717.8 83.4L719.5 82.3L721.3 81.2L723 80.1L724.7 79L726.4 77.9L728.1 76.9L729.8 75.8L731.5 74.8L733.2 73.8L734.9 72.8L736.6 71.8L738.3 70.8L740 69.9" fill="none" stroke="#3b8fd9" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M60 130L60 69.9" fill="none" stroke="#e0803a" stroke-width="2" stroke-opacity="1"/>
+<circle cx="60" cy="69.9" r="6" fill="#e0803a"/>
+<path d="M230 130L230 69.9" fill="none" stroke="#e0803a" stroke-width="2" stroke-opacity="1"/>
+<circle cx="230" cy="69.9" r="6" fill="#e0803a"/>
+<path d="M400 130L400 190.1" fill="none" stroke="#e0803a" stroke-width="2" stroke-opacity="1"/>
+<circle cx="400" cy="190.1" r="6" fill="#e0803a"/>
+<path d="M570 130L570 190.1" fill="none" stroke="#e0803a" stroke-width="2" stroke-opacity="1"/>
+<circle cx="570" cy="190.1" r="6" fill="#e0803a"/>
+<path d="M740 130L740 69.9" fill="none" stroke="#e0803a" stroke-width="2" stroke-opacity="1"/>
+<circle cx="740" cy="69.9" r="6" fill="#e0803a"/>
+<path d="M60 45L740 45" fill="none" stroke="#3b8fd9" stroke-width="1" stroke-opacity="0.7" stroke-dasharray="6 4"/>
+<text x="740" y="36" fill="#3b8fd9" fill-opacity="1" font-size="13" text-anchor="end">True peak</text>
+<path d="M60 69.9L740 69.9" fill="none" stroke="#e0803a" stroke-width="1" stroke-opacity="0.7" stroke-dasharray="6 4"/>
+<text x="400" y="63.9" fill="#e0803a" fill-opacity="1" font-size="13" text-anchor="middle">Sample peak, 3 dB lower</text>
+</svg>
+<figcaption>The samples miss the top of this wave by 3 dB.</figcaption>
+</figure>
+<p>A true peak above 0 dBTP can distort in a converter or when the file is compressed to MP3 or AAC.</p>
+<h3 id="loudness">Loudness</h3>
+<p>Loudness follows ITU-R BS.1770 and EBU R 128.
+A filter first turns the sound into what the ear notices, with more highs and less deep bass.
+The mean square <math><msub><mi>z</mi><mi>i</mi></msub></math> of each channel <math><mi>i</mi></math> then gives the loudness in LUFS:</p>
+<p><span class="formula"><math display="block"><mi>L</mi><mo>=</mo><mo lspace="0" rspace="0">−</mo><mn>0.691</mn><mo>+</mo><mn>10</mn><mspace width="0.1667em"/><mrow><msub><mrow><mspace/><mi>log</mi></mrow><mn>10</mn></msub><mo lspace="0.1667em">&ApplyFunction;</mo><mrow><munder><mo lspace="0">∑</mo><mi>i</mi></munder><msub><mi>G</mi><mi>i</mi></msub></mrow></mrow><mspace width="0.16666667em"/><msub><mi>z</mi><mi>i</mi></msub></math></span></p>
+<p><math><msub><mi>G</mi><mi>i</mi></msub></math> is 1 for the left, right, and centre channels, and 1.41 for the surround channels.</p>
+<div class="table"><table><thead><tr><th>Value</th><th>Measured over</th></tr></thead><tbody>
+<tr><td>Short-term loudness</td><td>The last three seconds, ten times per second</td></tr>
+<tr><td>Integrated loudness</td><td>The whole file, without its quiet parts</td></tr>
+</tbody></table>
+</div>
+<p>Integrated loudness is measured in blocks of 400 ms that start every 100 ms.
+Two gates leave the quiet parts out.
+Blocks below −70 LUFS never count.
+The rest gives a first loudness <math><msub><mi>L</mi><mn>1</mn></msub></math>, and blocks more than 10 LU below that do not count either:</p>
+<p><span class="formula"><math display="block"><msub><mi>L</mi><mi>I</mi></msub><mo>=</mo><mo lspace="0" rspace="0">−</mo><mn>0.691</mn><mo>+</mo><mn>10</mn><mspace width="0.1667em"/><mrow><msub><mrow><mspace/><mi>log</mi></mrow><mn>10</mn></msub><mo lspace="0.1667em">&ApplyFunction;</mo><mrow><mo>(</mo><mfrac><mn>1</mn><mi>N</mi></mfrac><munder><mo>∑</mo><mrow><msub><mi>L</mi><mi>j</mi></msub><mspace width="0.16666667em"/><mo lspace="0" rspace="0">&gt;</mo><mspace width="0.16666667em"/><mrow><mrow><mspace/><mi>max</mi></mrow><mo>&ApplyFunction;</mo><mo stretchy="false">(</mo></mrow><mo lspace="0" rspace="0">−</mo><mn>70</mn><mo rspace="0">,</mo><mspace width="0.2777778em"/><msub><mi>L</mi><mn>1</mn></msub><mo lspace="0" rspace="0">−</mo><mn>10</mn><mo stretchy="false">)</mo></mrow></munder><mspace width="0.2777778em"/><munder><mo lspace="0">∑</mo><mi>i</mi></munder><msub><mi>G</mi><mi>i</mi></msub><mspace width="0.16666667em"/><msub><mi>z</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><mo>)</mo></mrow></mrow></math></span></p>
+<p><math><mi>N</mi></math> is the number of blocks that count.
+A mono file is measured as if it played on both speakers, so it reads the same as the same sound in stereo.</p>
+<h3 id="statistics">Statistics</h3>
+<p>With the true peak <math><msub><mi>P</mi><mi>T</mi></msub></math>, the sample peak <math><msub><mi>P</mi><mi>S</mi></msub></math>, the integrated loudness <math><msub><mi>L</mi><mi>I</mi></msub></math>,
+the highest short-term loudness <math><msub><mi>L</mi><mi>S</mi></msub></math>, and the RMS value of all samples:</p>
+<p><span class="formula"><math display="block"><mrow><mspace/><mi>PLR</mi></mrow><mo>=</mo><msub><mi>P</mi><mi>T</mi></msub><mo>−</mo><msub><mi>L</mi><mi>I</mi></msub><mo>,</mo><mspace width="2em"/><mrow><mspace/><mi>PSR</mi></mrow><mo>=</mo><msub><mi>P</mi><mi>T</mi></msub><mo>−</mo><msub><mi>L</mi><mi>S</mi></msub><mo>,</mo><mspace width="2em"/><mrow><mspace/><mi>Crest</mi></mrow><mo>=</mo><mn>20</mn><mspace width="0.1667em"/><mrow><msub><mrow><mspace/><mi>log</mi></mrow><mn>10</mn></msub><mo lspace="0.1667em">&ApplyFunction;</mo><mfrac><mrow><mo stretchy="false" lspace="0" rspace="0">|</mo><mi>a</mi><msub><mo stretchy="false" lspace="0" rspace="0">|</mo><mrow><mspace/><mi>max</mi></mrow></msub></mrow><mrow><mspace/><mi>RMS</mi></mrow></mfrac></mrow></math></span></p>
+<p>The correlation of the channels, with their means <math><mover accent="true"><mi>L</mi><mo stretchy="false">¯</mo></mover></math> and <math><mover accent="true"><mi>R</mi><mo stretchy="false">¯</mo></mover></math>:</p>
+<p><span class="formula"><math display="block"><mi>ρ</mi><mo>=</mo><mfrac><mrow><munder><mo lspace="0" rspace="0">∑</mo><mi>n</mi></munder><mo stretchy="false">(</mo><msub><mi>L</mi><mi>n</mi></msub><mo>−</mo><mover accent="true"><mi>L</mi><mo stretchy="false">¯</mo></mover><mo stretchy="false">)</mo><mo stretchy="false">(</mo><msub><mi>R</mi><mi>n</mi></msub><mo>−</mo><mover accent="true"><mi>R</mi><mo stretchy="false">¯</mo></mover><mo stretchy="false">)</mo></mrow><msqrt><mrow><munder><mo lspace="0" rspace="0">∑</mo><mi>n</mi></munder><mo stretchy="false">(</mo><msub><mi>L</mi><mi>n</mi></msub><mo>−</mo><mover accent="true"><mi>L</mi><mo stretchy="false">¯</mo></mover><msup><mo stretchy="false">)</mo><mn>2</mn></msup><mspace width="0.16666667em"/><munder><mo rspace="0">∑</mo><mi>n</mi></munder><mo stretchy="false">(</mo><msub><mi>R</mi><mi>n</mi></msub><mo>−</mo><mover accent="true"><mi>R</mi><mo stretchy="false">¯</mo></mover><msup><mo stretchy="false">)</mo><mn>2</mn></msup></mrow></msqrt></mfrac></math></span></p>
+<h3 id="the-gain-of-normalizing">The gain of normalizing</h3>
+<p>For a target <math><mi>T</mi></math>, Peak and Loudness use these gains in dB:</p>
+<p><span class="formula"><math display="block"><msub><mi>g</mi><mrow><mspace/><mi>peak</mi></mrow></msub><mo>=</mo><mi>T</mi><mo>−</mo><msub><mi>P</mi><mi>S</mi></msub><mo>,</mo><mspace width="2em"/><msub><mi>g</mi><mrow><mspace/><mi>loudness</mi></mrow></msub><mo>=</mo><mrow><mrow><mspace/><mi>min</mi></mrow><mo>&ApplyFunction;</mo><mrow><mo stretchy="false">(</mo><mi>T</mi><mo>−</mo><msub><mi>L</mi><mi>I</mi></msub><mo>,</mo><mspace width="0.2777778em"/><mo lspace="0" rspace="0">−</mo><mn>0.3</mn><mo>−</mo><msub><mi>P</mi><mi>T</mi></msub><mo stretchy="false">)</mo></mrow></mrow></math></span></p>
+<p>The first part of the minimum reaches the target, and the second keeps the true peak at −0.3 dBTP or lower.
+A file at −20 LUFS with a true peak of −5 dBTP and a target of −14 LUFS needs 6 dB.
+It gets 4.7 dB, and ends at −15.3 LUFS.</p>
+<h3 id="estimates-with-gain">Estimates with gain</h3>
+<p><strong>Show custom gain estimates</strong> measures the file again with its gain and with every sample cut at full scale.
+Its loudness <math><msub><mi>L</mi><mi>C</mi></msub></math> is what hard clipping would give.
+For gains from 0 to 6 dB, a formula that was fitted to a real limiter adds what a limiter costs:</p>
+<p><span class="formula"><math display="block"><msub><mi>L</mi><mrow><mspace/><mi>limiter</mi></mrow></msub><mo>=</mo><msub><mi>L</mi><mi>C</mi></msub><mo>−</mo><mn>0.3</mn><mo>−</mo><mn>1.348</mn><mspace width="0.16666667em"/><msup><mi>d</mi><mrow><mspace width="0.16666667em"/><mn>0.704</mn></mrow></msup><mo>,</mo><mspace width="2em"/><mi>d</mi><mo>=</mo><mrow><mrow><mspace/><mi>max</mi></mrow><mo>&ApplyFunction;</mo><mrow><mo stretchy="false">(</mo><mn>0</mn><mo>,</mo><mspace width="0.2777778em"/><msub><mi>L</mi><mi>I</mi></msub><mo>+</mo><mi>g</mi><mo>−</mo><msub><mi>L</mi><mi>C</mi></msub><mo stretchy="false">)</mo></mrow></mrow></math></span></p>
+<p>It was measured on a few songs with one limiter, so take it as a hint.</p>
+<h3 id="spectrogram">Spectrogram</h3>
+<p>Each column analyzes 4096 samples, and the next column starts 1024 samples later.
+At 44.1 kHz that is 93 ms of sound every 23 ms.
+The frequency axis follows the mel scale, which is close to how the ear hears pitch:</p>
+<p><span class="formula"><math display="block"><mi>m</mi><mo>=</mo><mn>2595</mn><mspace width="0.1667em"/><mrow><msub><mrow><mspace/><mi>log</mi></mrow><mn>10</mn></msub><mo lspace="0.1667em">&ApplyFunction;</mo><mrow><mo>(</mo><mn>1</mn><mo>+</mo><mfrac><mi>f</mi><mrow><mn>700</mn><mspace width="0.16666667em"/><mrow><mspace/><mi>Hz</mi></mrow></mrow></mfrac><mo>)</mo></mrow></mrow></math></span></p>
+</main>
+</body>
+</html>

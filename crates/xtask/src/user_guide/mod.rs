@@ -24,7 +24,11 @@ const INCLUDE_PREFIX: &str = "<!-- include: ";
 const INCLUDE_SUFFIX: &str = " -->";
 
 /// Every guide.
-const GUIDES: &[Guide] = &[
+const GUIDES: [Guide; 3] = [
+    Guide {
+        source: "audiobatch.md",
+        page: "AudioBatch-User-Guide.html",
+    },
     Guide {
         source: "image-control.md",
         page: "ImageControl-User-Guide.html",

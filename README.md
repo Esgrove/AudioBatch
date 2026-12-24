@@ -5,6 +5,10 @@ Measure sample peak, true peak, and integrated loudness (EBU R128), cache result
 and normalize or process files through plugin chains.
 Both applications provide a GUI with waveform and spectrogram previews, artwork, and playback, plus a CLI.
 
+The user guides explain how to use [AudioBatch](docs/user-guide/audiobatch.md),
+[ImageControl](docs/user-guide/image-control.md), and [MS Control](docs/user-guide/ms-control.md),
+with the calculations behind them.
+
 ## Projects
 
 - [`cpp/audiobatch/`](cpp/audiobatch/README.md): the C++23 and JUCE application, `AudioBatch` and `audiobatch`.
