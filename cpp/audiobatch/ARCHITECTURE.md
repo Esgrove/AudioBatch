@@ -266,8 +266,8 @@ The destructor of `PluginRunChains` posts the instances back to the message thre
 ## Analysis
 
 `AnalysisCoordinator::start` plans the run on a worker, so the message thread never waits for the file system.
-The cache key is the file path, and a cached row only counts while source size, modification time,
-and the coordinated measurement contract still match.
+The cache key is the file path, with composed accents on macOS.
+A cached row only counts while source size, modification time, and the coordinated measurement contract still match.
 Both applications read and write `file_analysis` in the main AudioBatch `analysis.db`.
 On macOS it lives at `~/Library/AudioBatch/analysis.db`, and on Windows at `%APPDATA%\\AudioBatch\\analysis.db`.
 Contract version 17 accepts either producer's successful measurements with validated stream geometry,

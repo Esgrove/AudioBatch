@@ -94,8 +94,8 @@ C++ also registers Ogg Vorbis and uses Core Audio for AAC and Apple Lossless on 
 Rust reads AAC and Apple Lossless on both platforms, using a native macOS backend for selected AAC streams.
 See the project READMEs for format boundaries.
 A few rare variants open in only one application, and the other one reports the file as unreadable.
-Only Rust reads 64-bit float WAV, 20-bit AIFF, and AIFC with big-endian integer or 64-bit float audio of its own type.
-Only C++ reads RF64, 24-bit little-endian AIFC, and WAV files whose headers have unusual sizes.
+Only Rust reads 64-bit float WAV, 20-bit AIFF, and AIFC of the types `in24`, `in32`, and `fl64`.
+Only C++ reads RF64, 24-bit `sowt` AIFC, and WAV files whose headers have unusual sizes.
 
 Lossless normalization is sample-exact between implementations in peak mode
 and differs by at most one PCM step in loudness mode.

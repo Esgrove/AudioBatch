@@ -211,10 +211,13 @@ The source lists in `CMakeLists.txt` decide which target builds each file.
       without a loudness meter or a second pool.
     - `ArtworkLoader.*` reads the album artwork of the selected file on its own worker,
       checks the image header before decoding a bounded thumbnail, and drops results of replaced or changed files.
+    - `FileListRoots.*` holds the folders and the individually added files that every scan reads,
+      and the removed files that stay out of the list.
     - `ResultsModel.*` holds the rows of the results table with an index from path to row,
       and merges, removes, and sorts them.
       `AudioFileTableModel.*` shows those rows in the sortable table, and `ResultsSorting.*` compares and sorts records.
       `SecondarySortTableHeader.*` implements the table header's secondary-sort interaction.
+    - `UserGuide.*` opens the embedded user guide in the browser.
     - `FileActivity.*` holds the per-file activity types and labels shared by the tracker and table.
       `FileActivityTracker.*` holds their active progress and operation messages.
 - `src/gui/components/` holds the reusable UI pieces the main component is built from:
@@ -272,7 +275,7 @@ Tests:
   and `--vst3-benchmark` for `../scripts/vst3_benchmark.sh`.
 - `AudioBatchIntegrationTests`, built from `tests/IntegrationMain.cpp`, holds the driven GUI integration workflows,
   which run the real main view with copied fixtures and temporary storage.
-  `tests/MessagePump.*` dispatches native messages for them,
+  `tests/MessagePump.*` dispatches native messages for them and for the unit suites that wait for queued callbacks,
   because JUCE's own function needs an option that would also change its dialogs.
 - `AudioBatchRealtimeTests`, built from `tests/RealtimeTests.cpp` only in the `app-macos-rtsan` preset,
   holds the RealtimeSanitizer preview callback scenarios that `cargo xtask cpp-rtsan` runs.
@@ -349,6 +352,8 @@ Tests:
 
 ### macOS And Windows Portability
 
+- Every Windows executable links `cmake/LongPaths.manifest`, so paths can be longer than 260 characters.
+  Do not add fixed `MAX_PATH` buffers.
 - Keep every shared source and test compatible with Apple Clang and libc++ on macOS and MSVC and its STL on Windows.
   A macOS build or clang-tidy pass does not establish Windows compatibility.
   Consider both Debug and Release, since checked iterators and optimizer diagnostics differ between them.
