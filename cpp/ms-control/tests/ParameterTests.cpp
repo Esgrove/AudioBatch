@@ -126,6 +126,17 @@ std::vector<ExpectedParameter> expectedParameters()
         .defaultValue = 0.0F,
         .versionHint = BAND_PARAMETER_VERSION,
     });
+    for (int band = 1; band <= 4; ++band) {
+        for (const auto* suffix : {"_swap", "_invert_left", "_invert_right"}) {
+            expected.push_back({
+                .id = "band" + juce::String(band) + suffix,
+                .minimum = 0.0F,
+                .maximum = 1.0F,
+                .defaultValue = 0.0F,
+                .versionHint = 5,
+            });
+        }
+    }
     return expected;
 }
 

@@ -130,6 +130,11 @@ ImageControlProcessor::ImageControlProcessor() :
     recoverValues(getRawValues(getParameters(), recoverParameterId, std::make_index_sequence<BAND_COUNT> {})),
     sideGainValues(getRawValues(getParameters(), sideGainParameterId, std::make_index_sequence<BAND_COUNT> {})),
     soloValues(getRawValues(getParameters(), soloParameterId, std::make_index_sequence<BAND_COUNT> {})),
+    bandSwapValues(getRawValues(getParameters(), swapParameterId, std::make_index_sequence<BAND_COUNT> {})),
+    bandInvertLeftValues(getRawValues(getParameters(), invertLeftParameterId, std::make_index_sequence<BAND_COUNT> {})),
+    bandInvertRightValues(
+        getRawValues(getParameters(), invertRightParameterId, std::make_index_sequence<BAND_COUNT> {})
+    ),
     widthValues(getRawValues(getParameters(), widthParameterId, std::make_index_sequence<BAND_COUNT> {})),
     fullMidValue(getRawValue(getParameters(), FULL_MID_ID)),
     fullSideValue(getRawValue(getParameters(), FULL_SIDE_ID)),
@@ -406,6 +411,11 @@ void ImageControlProcessor::updateProcessingTargets(const bool bypassed)
     raw.widths.fill(1.0F);
     if (!bypassed) {
         for (std::size_t band = 0; band < BAND_COUNT; ++band) {
+            raw.routing[band] = {
+                .swap = bandSwapValues[band].get().load(std::memory_order_relaxed) >= 0.5F,
+                .invertLeft = bandInvertLeftValues[band].get().load(std::memory_order_relaxed) >= 0.5F,
+                .invertRight = bandInvertRightValues[band].get().load(std::memory_order_relaxed) >= 0.5F,
+            };
             raw.solos[band] = soloValues[band].get().load(std::memory_order_relaxed) >= 0.5F;
             raw.mid[band] = midGainValues[band].get().load(std::memory_order_relaxed);
             raw.side[band] = sideGainValues[band].get().load(std::memory_order_relaxed);
@@ -507,6 +517,10 @@ void ImageControlProcessor::updateProcessingTargets(const bool bypassed)
     }
     if (recoveriesChanged) {
         imager.setRecoveries(cachedProcessingTargets.recoveries);
+    }
+    if (!processingControlsValid || raw.routing != cachedRawControls.routing) {
+        cachedRawControls.routing = raw.routing;
+        imager.setRouting(raw.routing);
     }
     if (!processingControlsValid || raw.solos != cachedRawControls.solos) {
         cachedRawControls.solos = raw.solos;

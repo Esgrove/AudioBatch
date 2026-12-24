@@ -25,6 +25,8 @@ constexpr std::size_t MID_SIGNAL {0};
 constexpr std::size_t SIDE_SIGNAL {1};
 /// Index of the quadrature Side in the splitter arrays.
 constexpr std::size_t QUADRATURE_SIGNAL {2};
+/// Rotated Mid shares the crossover coefficients but keeps its own history.
+constexpr std::size_t QUADRATURE_MID_SIGNAL {5};
 /// Index of the unprocessed Mid in the splitter arrays, which also splits the unprocessed mono to mono signal.
 constexpr std::size_t DRY_MID_SIGNAL {3};
 /// Index of the unprocessed Side in the splitter arrays.
@@ -54,16 +56,23 @@ MidSideSample sumBands(
     const StripValues& values,
     const BandSamples& mids,
     const BandSamples& sides,
+    const BandSamples& quadratureMids,
     const BandSamples& quadratureSides,
     const std::size_t bandCount
 )
 {
     MidSideSample sum;
     for (std::size_t band = 0; band < bandCount; ++band) {
-        const auto processed = processBand(
+        const auto routed = values.routing[band].apply(
             static_cast<float>(mids[band]),
             static_cast<float>(sides[band]),
-            static_cast<float>(quadratureSides[band]),
+            static_cast<float>(quadratureMids[band]),
+            static_cast<float>(quadratureSides[band])
+        );
+        const auto processed = processBand(
+            routed.mid,
+            routed.side,
+            routed.quadratureSide,
             values.midGain * values.bandMidGains[band],
             values.sideGain * values.bandSideGains[band],
             values.width * values.bandWidths[band],
@@ -119,6 +128,7 @@ void MidSideStrip::prepare(const double sampleRate)
     referenceSide.configure(design.reference, design.referenceSections, false);
     dryReferenceMid.configure(design.reference, design.referenceSections, false);
     dryReferenceSide.configure(design.reference, design.referenceSections, false);
+    quadratureMid.configure(design.quadrature, design.quadratureSections, true);
     quadratureSide.configure(design.quadrature, design.quadratureSections, true);
     reset();
 }
@@ -204,6 +214,7 @@ FilteredSample MidSideStrip::filter(const float left, const float right) noexcep
         .referenceMid = static_cast<float>(referenceMid.process(static_cast<double>(mid))),
         .referenceSide = static_cast<float>(referenceSide.process(static_cast<double>(side))),
         .quadratureSide = static_cast<float>(quadratureSide.process(static_cast<double>(side))),
+        .quadratureMid = static_cast<float>(quadratureMid.process(static_cast<double>(mid))),
     };
 }
 
@@ -267,7 +278,7 @@ bool MidSideStrip::hasFiniteFilters() const noexcept
         return std::ranges::all_of(splitters, &plugin_shared::LinkwitzRileySplitter::hasFiniteState);
     };
     return referenceMid.hasFiniteState() && referenceSide.hasFiniteState() && quadratureSide.hasFiniteState()
-        && dryReferenceMid.hasFiniteState() && dryReferenceSide.hasFiniteState()
+        && quadratureMid.hasFiniteState() && dryReferenceMid.hasFiniteState() && dryReferenceSide.hasFiniteState()
         && std::ranges::all_of(bandSplitters, finiteSplitters);
 }
 
@@ -329,6 +340,7 @@ MidSideSample MidSideStrip::processBands(const StripValues& values, const Filter
             bandValues,
             splitters[MID_SIGNAL].process(static_cast<double>(sourceMid), coefficients),
             splitters[SIDE_SIGNAL].process(static_cast<double>(sourceSide), coefficients),
+            splitters[QUADRATURE_MID_SIGNAL].process(static_cast<double>(filtered.quadratureMid), coefficients),
             splitters[QUADRATURE_SIGNAL].process(static_cast<double>(filtered.quadratureSide), coefficients),
             topology + 1
         );
@@ -387,6 +399,7 @@ void MidSideStrip::clearFilters() noexcept
 {
     referenceMid.reset();
     referenceSide.reset();
+    quadratureMid.reset();
     quadratureSide.reset();
     dryReferenceMid.reset();
     dryReferenceSide.reset();

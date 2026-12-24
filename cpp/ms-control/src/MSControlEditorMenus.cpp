@@ -87,6 +87,9 @@ void MSControlEditor::configureContextMenus()
             contextMenus.addSection(slider, plugin_shared::sliderMenuSection(slider, parameterOf(slider)));
         }
         contextMenus.addSection(row.solo, plugin_shared::parameterButtonMenuSection(row.solo, parameterOf(row.solo)));
+        for (auto* button : row.channels.buttons()) {
+            contextMenus.addSection(*button, plugin_shared::parameterButtonMenuSection(*button, parameterOf(*button)));
+        }
     }
 
     auto& panSlider = pan.control.slider;
@@ -114,7 +117,10 @@ void MSControlEditor::configureContextMenus()
         );
     }
 
-    for (auto* toggle : {&swap, &invertLeft, &invertRight, &mono, &delta, &bypass}) {
+    for (auto* button : inputChannels.buttons()) {
+        contextMenus.addSection(*button, plugin_shared::parameterButtonMenuSection(*button, parameterOf(*button)));
+    }
+    for (auto* toggle : {&mono, &delta, &bypass}) {
         auto& button = toggle->button;
         contextMenus.addSection(button, plugin_shared::parameterButtonMenuSection(button, parameterOf(button)));
     }

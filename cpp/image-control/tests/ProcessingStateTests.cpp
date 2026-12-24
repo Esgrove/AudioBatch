@@ -3,6 +3,7 @@
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
 #include "plugin-shared/state/EditableProcessor.h"
+#include "plugin-shared/state/SoundSchema.h"
 #include "ProcessingState.h"
 
 #include <gtest/gtest.h>
@@ -22,6 +23,19 @@ namespace esgrove::image_control::test
 {
 namespace
 {
+/// Removes the switches absent from older sounds and returns their expected migrated values to neutral.
+void removeRouting(juce::XmlElement& xml, plugin_shared::ProcessingSnapshot& expected)
+{
+    for (std::size_t band = 0; band < BAND_COUNT; ++band) {
+        for (const auto& parameterId :
+             {swapParameterId(band), invertLeftParameterId(band), invertRightParameterId(band)})
+        {
+            xml.removeChildElement(xml.getChildByAttribute("id", parameterId), true);
+            expected.at(parameterId) = 0.0F;
+        }
+    }
+}
+
 /// Generated continuous values lie on a grid of this many steps across each parameter range, including both ends.
 constexpr int LEGAL_VALUE_STEPS {1'000'000};
 /// Out-of-range values sit this share of the parameter range beyond its nearest end.
@@ -288,8 +302,8 @@ TEST(ProcessingState, SoundScopeExcludesAuditionAndIncludesMonoAndOutput)
     ImageControlProcessor processor;
     const auto sound = captureProcessingState(processor.getParameters());
     const auto all = captureProcessingState(processor.getParameters(), false);
-    EXPECT_EQ(sound.size(), 30U);
-    EXPECT_EQ(all.size(), 36U);
+    EXPECT_EQ(sound.size(), 42U);
+    EXPECT_EQ(all.size(), 48U);
     EXPECT_TRUE(sound.contains(MONO_ID));
     for (const auto* parameterId : {FULL_MID_ID, FULL_SIDE_ID, FULL_WIDTH_ID, PHASE_ID, SLOPE_ID}) {
         EXPECT_TRUE(sound.contains(parameterId));
@@ -353,7 +367,7 @@ TEST(ProcessingState, RejectsIncompleteUnknownDuplicateNonFiniteAndOutOfRangeDat
     xml = processingStateToXml(sound);
     xml->removeChildElement(xml->getFirstChildElement(), true);
     EXPECT_FALSE(processingStateFromXml(*xml, processor.getParameters()));
-    for (const auto* unsupported : {"0", "4", "3.0", ""}) {
+    for (const auto* unsupported : {"0", "5", "4.0", ""}) {
         xml = processingStateToXml(sound);
         xml->setAttribute("version", unsupported);
         EXPECT_FALSE(processingStateFromXml(*xml, processor.getParameters()));
@@ -432,6 +446,7 @@ TEST(ProcessingState, VersionTwoStatesLoadInLinearPhaseMode)
     for (const auto& [parameterId, neutral] : PHASE_NEUTRALS) {
         xml->removeChildElement(xml->getChildByAttribute("id", parameterId), true);
     }
+    removeRouting(*xml, sound);
     xml->setAttribute("version", 2);
     const auto parsed = processingStateFromXml(*xml, processor.getParameters());
     if (!parsed.has_value()) {
@@ -445,6 +460,7 @@ TEST(ProcessingState, VersionTwoStatesLoadInLinearPhaseMode)
     xml->setAttribute("version", 3);
     EXPECT_FALSE(processingStateFromXml(*xml, processor.getParameters()));
     const auto withPhase = processingStateToXml(sound);
+    removeRouting(*withPhase, sound);
     withPhase->setAttribute("version", 2);
     EXPECT_FALSE(processingStateFromXml(*withPhase, processor.getParameters()));
     const auto withoutSlope = processingStateToXml(sound);
@@ -462,13 +478,14 @@ TEST(ProcessingState, VersionOneStatesLoadWithNeutralFullBandValues)
     sound.at(widthParameterId(2)) = 0.4F;
     const auto xml = processingStateToXml(sound);
     ASSERT_NE(xml, nullptr);
-    EXPECT_EQ(xml->getStringAttribute("version"), "3");
+    EXPECT_EQ(xml->getStringAttribute("version"), "4");
     for (const auto& [parameterId, neutral] : FULL_BAND_NEUTRALS) {
         xml->removeChildElement(xml->getChildByAttribute("id", parameterId), true);
     }
     for (const auto& [parameterId, neutral] : PHASE_NEUTRALS) {
         xml->removeChildElement(xml->getChildByAttribute("id", parameterId), true);
     }
+    removeRouting(*xml, sound);
     xml->setAttribute("version", 1);
     const auto parsed = processingStateFromXml(*xml, processor.getParameters());
     if (!parsed.has_value()) {
@@ -491,6 +508,7 @@ TEST(ProcessingState, VersionOneStatesLoadWithNeutralFullBandValues)
     for (const auto& [parameterId, neutral] : PHASE_NEUTRALS) {
         mixed->removeChildElement(mixed->getChildByAttribute("id", parameterId), true);
     }
+    removeRouting(*mixed, sound);
     mixed->setAttribute("version", 1);
     EXPECT_FALSE(processingStateFromXml(*mixed, processor.getParameters()));
 }
@@ -513,6 +531,7 @@ TEST(ProcessingStateProperties, VersionOneSnapshotsMigrateToNeutralFullBandValue
             xml->removeChildElement(xml->getChildByAttribute("id", parameterId), true);
             snapshot.at(parameterId) = neutral;
         }
+        removeRouting(*xml, snapshot);
         xml->setAttribute("version", 1);
         const auto parsed = processingStateFromXml(*xml, parameters);
         RC_ASSERT(parsed.has_value());
@@ -536,6 +555,7 @@ TEST(ProcessingStateProperties, VersionTwoSnapshotsMigrateToLinearPhase)
             xml->removeChildElement(xml->getChildByAttribute("id", parameterId), true);
             snapshot.at(parameterId) = neutral;
         }
+        removeRouting(*xml, snapshot);
         xml->setAttribute("version", 2);
         const auto parsed = processingStateFromXml(*xml, parameters);
         RC_ASSERT(parsed.has_value());

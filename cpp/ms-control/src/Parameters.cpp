@@ -26,7 +26,11 @@ constexpr auto GRID_NAME_SEPARATOR {","};
 /// Version 1 sounds lack Phase and Slope, which restore to Minimum and 24 dB/oct, the processing they were made with.
 /// Sounds before version 3 lack the third crossover and the fourth band and count their bands from one,
 /// which migrateOlderSound turns into the count from two.
-constexpr int SOUND_STATE_VERSION {3};
+constexpr int SOUND_STATE_VERSION {4};
+/// First sound version with per-band channel routing.
+constexpr int ROUTING_SOUND_STATE_VERSION {4};
+/// Host version of the per-band routing switches.
+constexpr int ROUTING_PARAMETER_VERSION {5};
 /// Sound state version that added the Phase and Slope parameters.
 constexpr int PHASE_SOUND_STATE_VERSION {2};
 /// Sound state version that added the third crossover and the fourth band, and counts the bands from two.
@@ -215,7 +219,7 @@ plugin_shared::SoundSchema makeSoundSchema()
     for (std::size_t band = 0; band < MAX_BANDS; ++band) {
         audition.push_back(bandSoloParameterId(band));
     }
-    return {
+    plugin_shared::SoundSchema schema {
         .pluginIdentity = "com.esgrove.mscontrol",
         .soundStateVersion = SOUND_STATE_VERSION,
         .addedParameters = {
@@ -240,6 +244,16 @@ plugin_shared::SoundSchema makeSoundSchema()
             .lockFolder = "Library/Caches/com.esgrove.mscontrol",
         },
     };
+    for (std::size_t band = 0; band < MAX_BANDS; ++band) {
+        for (const auto& parameterId :
+             {swapParameterId(band), invertLeftParameterId(band), invertRightParameterId(band)})
+        {
+            schema.addedParameters.push_back(
+                {.id = parameterId, .neutralValue = 0.0F, .version = ROUTING_SOUND_STATE_VERSION}
+            );
+        }
+    }
+    return schema;
 }
 
 /// Reads the displays of the scope's grid from their comma-separated names.
@@ -331,7 +345,42 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
         addBandTrims(layout, band, BAND_PARAMETER_VERSION);
         addBandSolo(layout, band, BAND_PARAMETER_VERSION);
     }
+    for (std::size_t band = 0; band < MAX_BANDS; ++band) {
+        layout.add(
+            plugin_shared::makeBooleanParameter(
+                swapParameterId(band), bandParameterName(band, "Swap L/R"), ROUTING_PARAMETER_VERSION
+            )
+        );
+        layout.add(
+            plugin_shared::makeBooleanParameter(
+                invertLeftParameterId(band), bandParameterName(band, "Invert Left"), ROUTING_PARAMETER_VERSION
+            )
+        );
+        layout.add(
+            plugin_shared::makeBooleanParameter(
+                invertRightParameterId(band), bandParameterName(band, "Invert Right"), ROUTING_PARAMETER_VERSION
+            )
+        );
+    }
     return layout;
+}
+
+/// Returns the stable id of the Swap L/R switch for a zero-based band.
+juce::String swapParameterId(const std::size_t band)
+{
+    return bandParameterId(band, "swap");
+}
+
+/// Returns the stable id of the Invert Left switch for a zero-based band.
+juce::String invertLeftParameterId(const std::size_t band)
+{
+    return bandParameterId(band, "invert_left");
+}
+
+/// Returns the stable id of the Invert Right switch for a zero-based band.
+juce::String invertRightParameterId(const std::size_t band)
+{
+    return bandParameterId(band, "invert_right");
 }
 
 /// Orders requested crossover frequencies so the bands keep their order and at least a third of an octave each,

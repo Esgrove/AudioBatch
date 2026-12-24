@@ -225,6 +225,9 @@ void storeWindowSize(juce::ValueTree& editorState, WindowSize size);
 
 [[nodiscard]] juce::String bandMidParameterId(std::size_t band);
 [[nodiscard]] juce::String bandSideParameterId(std::size_t band);
+[[nodiscard]] juce::String invertLeftParameterId(std::size_t band);
+[[nodiscard]] juce::String invertRightParameterId(std::size_t band);
+[[nodiscard]] juce::String swapParameterId(std::size_t band);
 [[nodiscard]] juce::String bandSoloParameterId(std::size_t band);
 [[nodiscard]] juce::String bandWidthParameterId(std::size_t band);
 [[nodiscard]] juce::String crossoverParameterId(std::size_t crossover);

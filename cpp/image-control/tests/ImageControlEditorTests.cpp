@@ -352,6 +352,64 @@ TEST(ImageControlEditorLayout, MaximizedSpectrogramIsOptionalPersistentAndIndepe
     EXPECT_EQ(view->getPlotBounds(), standard);
 }
 
+/// The expanded strips keep their channel switches bound across compact mode and host bus changes.
+TEST(ImageControlEditorLifecycle, BandChannelButtonsFollowAutomationAndInputLayout)
+{
+    ImageControlProcessor processor;
+    ImageControlEditor editor(processor);
+    ImageControlEditorTestAccess access(editor);
+    access.disableDisplayCallbacks();
+    std::vector<juce::DrawableButton*> buttons;
+    for (std::size_t band = 0; band < BAND_COUNT; ++band) {
+        auto* strip = dynamic_cast<BandStrip*>(childWithTitle(editor, bandName(band) + " band controls"));
+        ASSERT_NE(strip, nullptr);
+        strip->setCompact(false);
+        strip->setSize(167, BAND_STRIP_MIN_HEIGHT);
+        for (const auto& parameterId :
+             {swapParameterId(band), invertLeftParameterId(band), invertRightParameterId(band)})
+        {
+            auto* button = dynamic_cast<juce::DrawableButton*>(strip->findChildWithID(parameterId));
+            ASSERT_NE(button, nullptr) << parameterId;
+            EXPECT_TRUE(strip->getLocalBounds().contains(button->getBounds()));
+            EXPECT_GE(button->getHeight(), 18);
+            for (const auto* sibling : strip->getChildren()) {
+                if (sibling != button && sibling->isVisible()) {
+                    EXPECT_FALSE(sibling->getBounds().intersects(button->getBounds()));
+                }
+            }
+            strip->setCompact(true);
+            EXPECT_TRUE(button->isVisible());
+            strip->setCompact(false);
+            buttons.push_back(button);
+            EXPECT_TRUE(button->isVisible());
+            EXPECT_TRUE(button->isEnabled());
+            EXPECT_TRUE(button->getWantsKeyboardFocus());
+            EXPECT_TRUE(button->getTitle().startsWith(bandName(band)));
+            EXPECT_TRUE(button->getTooltip().isNotEmpty());
+            EXPECT_NE(button->getCurrentImage(), nullptr);
+            auto& parameter = *processor.getParameters().getParameter(parameterId);
+            parameter.setValueNotifyingHost(1.0F);
+            EXPECT_TRUE(button->getToggleState());
+            EXPECT_FALSE(processor.getHistory().canUndo());
+            button->setToggleState(false, juce::sendNotificationSync);
+            EXPECT_FLOAT_EQ(parameter.getValue(), 0.0F);
+            ASSERT_TRUE(processor.getHistory().undo());
+            EXPECT_TRUE(button->getToggleState());
+        }
+    }
+    for (const auto& channels : {juce::AudioChannelSet::mono(), juce::AudioChannelSet::stereo()}) {
+        juce::AudioProcessor::BusesLayout layout;
+        layout.inputBuses.add(channels);
+        layout.outputBuses.add(channels);
+        ASSERT_TRUE(processor.setBusesLayout(layout));
+        access.applySettings();
+        for (const auto* button : buttons) {
+            EXPECT_EQ(button->isEnabled(), channels.size() == 2);
+            EXPECT_TRUE(button->getToggleState());
+        }
+    }
+}
+
 /// No-op property writes and refreshes do not copy settings into the worker again, but changed values still do.
 TEST(ImageControlEditorLifecycle, UnchangedViewSettingsDoNotRepublishWorkerCopy)
 {

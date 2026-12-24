@@ -56,6 +56,8 @@ struct ProcessingControlValues final {
     BandRecoveries recoveries {};
     /// Solo switches before their combined audible-band conversion.
     BandSolos solos {};
+    /// Effective stereo routing before the band gains.
+    std::array<plugin_shared::BandRouting, BAND_COUNT> routing {};
     /// Full-band Mid gain, in dB for raw controls and linear amplitude for converted targets.
     float fullMid {0.0F};
     /// Full-band Side gain, in dB for raw controls and linear amplitude for converted targets.
@@ -149,6 +151,12 @@ private:
     std::array<std::reference_wrapper<std::atomic<float>>, BAND_COUNT> sideGainValues;
     /// Raw Solo values, owned by the parameter tree and valid for this processor's lifetime.
     std::array<std::reference_wrapper<std::atomic<float>>, BAND_COUNT> soloValues;
+    /// Per-band swap switches owned by the parameter tree.
+    std::array<std::reference_wrapper<std::atomic<float>>, BAND_COUNT> bandSwapValues;
+    /// Per-band invertLeft switches owned by the parameter tree.
+    std::array<std::reference_wrapper<std::atomic<float>>, BAND_COUNT> bandInvertLeftValues;
+    /// Per-band invertRight switches owned by the parameter tree.
+    std::array<std::reference_wrapper<std::atomic<float>>, BAND_COUNT> bandInvertRightValues;
     /// Raw Width values, owned by the parameter tree and valid for this processor's lifetime.
     std::array<std::reference_wrapper<std::atomic<float>>, BAND_COUNT> widthValues;
     /// Raw full-band Mid gain, owned by the parameter tree and valid for this processor's lifetime.

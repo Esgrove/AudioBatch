@@ -2,10 +2,13 @@
 /// for several kernels sharing one input history.
 
 #include "plugin-shared/dsp/CrossoverDesign.h"
+#include "plugin-shared/dsp/LinearPhaseBank.h"
 #include "plugin-shared/dsp/PartitionedConvolver.h"
 #include "tests/TestSignals.h"
 
 #include <gtest/gtest.h>
+
+#include <juce_audio_basics/juce_audio_basics.h>
 
 #include <algorithm>
 #include <cmath>
@@ -143,5 +146,39 @@ TEST(Convolver, CrossoverKernelRoundingStaysBelowTheNoiseFloorBound)
     const double floorDecibels = 10.0 * std::log10(errorPower / signalPower);
     RecordProperty("noise_floor_db", juce::String(floorDecibels, 1).toStdString());
     EXPECT_LT(floorDecibels, -135.0);
+}
+
+/// A left-only signal has identical Mid and Side histories.
+/// A late Mid request must therefore reproduce the Side convolutions exactly,
+/// without writing any Mid scratch on a Side-only request.
+TEST(Convolver, QuadratureMidIsIndependentAndCanBeRequestedLate)
+{
+    constexpr int size = plugin_shared::PARTITION_SIZE;
+    constexpr plugin_shared::BankCrossovers crossovers {120.0F, 500.0F, 5000.0F};
+    plugin_shared::LinearPhaseBank bank;
+    bank.prepare(TEST_SAMPLE_RATE, 2, crossovers);
+    plugin_shared::BandSignals signals;
+    for (auto* group : {&signals.quadratureLowpassed, &signals.quadratureMidLowpassed}) {
+        for (auto& lowpass : *group) {
+            lowpass.assign(size, -9.0F);
+        }
+    }
+    signals.quadratureFull.resize(size);
+    signals.quadratureMidFull.assign(size, -9.0F);
+    juce::AudioBuffer<float> delayed(2, size);
+    const auto input = makeBuffer({makeNoise(0.5F, size, 47), std::vector<float>(size)});
+    for (int block = 0; block < 40; ++block) {
+        bank.pushPartition(input, delayed);
+        bank.computeSignals({.lowpasses = false, .quadrature = true}, signals);
+    }
+    const std::vector<float> untouched(size, -9.0F);
+    EXPECT_EQ(signals.quadratureMidFull, untouched);
+    for (const auto& lowpass : signals.quadratureMidLowpassed) {
+        EXPECT_EQ(lowpass, untouched);
+    }
+    bank.computeSignals({.lowpasses = false, .quadratureMid = true}, signals);
+    EXPECT_EQ(signals.quadratureMidFull, signals.quadratureFull);
+    EXPECT_EQ(signals.quadratureMidLowpassed, signals.quadratureLowpassed);
+    bank.release();
 }
 }  // namespace esgrove::image_control::test

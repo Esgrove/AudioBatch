@@ -1,5 +1,5 @@
 /// Declares MinimumPhaseSplit, the zero-latency band split of ImageControl's minimum-phase mode.
-/// It splits Mid, Side, and the quadrature Side with the shared Linkwitz-Riley splitters
+/// It splits Mid, Side, and both quadrature signals with the shared Linkwitz-Riley splitters
 /// and writes the same BandSignals as the linear-phase bank, so the imager mixes either mode the same way.
 
 #pragma once
@@ -17,8 +17,8 @@
 
 namespace esgrove::image_control
 {
-/// Number of signals the split filters: Mid, the ordinary Side, and the quadrature Side.
-constexpr std::size_t MINIMUM_PHASE_SIGNAL_COUNT {3};
+/// Number of signals the split filters: Mid, the ordinary Side, and both quadrature signals.
+constexpr std::size_t MINIMUM_PHASE_SIGNAL_COUNT {4};
 
 /// Minimum-phase band split of a mono or stereo signal with three Linkwitz-Riley crossovers.
 /// For each signal it writes the cumulative sums of its bands as the lowpasses of BandSignals,
@@ -57,12 +57,14 @@ private:
     plugin_shared::AllpassPath referenceSide;
     /// Quadrature allpass path of the Side that recovery adds to Mid.
     plugin_shared::AllpassPath quadratureSide;
+    /// Matched quadrature path for Mid.
+    plugin_shared::AllpassPath quadratureMid;
     /// Coefficients of the three crossovers, which every splitter shares.
     plugin_shared::SplitCoefficients coefficients;
     /// Weight of the allpass-filtered Mid and Side against the direct ones, 1 while recovery is engaged.
     plugin_shared::SmoothedGain allpassSmoother;
 
-    /// Splitters of Mid, the ordinary Side, and the quadrature Side.
+    /// Splitters of Mid, the ordinary Side, and both quadrature signals.
     std::array<plugin_shared::LinkwitzRileySplitter, MINIMUM_PHASE_SIGNAL_COUNT> splitters;
     /// Glides of the crossover frequencies in Hz.
     std::array<plugin_shared::SmoothedGain, CROSSOVER_COUNT> crossoverSmoothers;

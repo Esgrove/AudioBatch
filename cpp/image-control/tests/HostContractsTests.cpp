@@ -7,6 +7,7 @@
 #include "Parameters.h"
 #include "plugin-shared/analysis/StereoSampleFifo.h"
 #include "plugin-shared/dsp/CrossoverDesign.h"
+#include "plugin-shared/tests/BandRoutingTestSupport.h"
 #include "tests/TestSignals.h"
 
 #include <gtest/gtest.h>
@@ -371,7 +372,7 @@ TEST(HostContracts, WidthAndRecoverAppendAfterEveryExistingParameterWithStableMe
 {
     ImageControlProcessor processor;
     const auto& hostParameters = static_cast<juce::AudioProcessor&>(processor).getParameters();
-    ASSERT_EQ(hostParameters.size(), 36);
+    ASSERT_EQ(hostParameters.size(), 48);
     EXPECT_EQ(hostParameters[19], processor.getParameters().getParameter(OUTPUT_GAIN_ID));
     EXPECT_EQ(hostParameters[20], processor.getParameters().getParameter(BYPASS_ID));
     EXPECT_EQ(hostParameters[21], processor.getParameters().getParameter(DELTA_ID));
@@ -452,7 +453,7 @@ TEST(HostContracts, FullBandParametersAppendAfterRecoverWithStableMetadata)
 {
     ImageControlProcessor processor;
     const auto& hostParameters = static_cast<juce::AudioProcessor&>(processor).getParameters();
-    ASSERT_EQ(hostParameters.size(), 36);
+    ASSERT_EQ(hostParameters.size(), 48);
     const std::array<const char*, 3> ids {FULL_MID_ID, FULL_SIDE_ID, FULL_WIDTH_ID};
     const std::array<const char*, 3> names {"Full Band: Mid", "Full Band: Side", "Full Band: Width"};
     for (std::size_t index = 0; index < ids.size(); ++index) {
@@ -518,7 +519,7 @@ TEST(HostContracts, PhaseAndSlopeAppendAfterFullBandAsNonAutomatableChoices)
 {
     ImageControlProcessor processor;
     const auto& hostParameters = static_cast<juce::AudioProcessor&>(processor).getParameters();
-    ASSERT_EQ(hostParameters.size(), 36);
+    ASSERT_EQ(hostParameters.size(), 48);
     const std::array<const char*, 2> ids {PHASE_ID, SLOPE_ID};
     const std::array<const char*, 2> names {"Phase", "Slope"};
     const std::array<std::array<const char*, 2>, 2> choices {{{"Linear", "Minimum"}, {"24 dB/oct", "48 dB/oct"}}};
@@ -795,5 +796,34 @@ TEST(ParameterNotifications, RejectedValuesNeverReachListenersOrAttachments)
     EXPECT_TRUE(soloListener.allFinite);
     pan.removeListener(&panListener);
     solo.removeListener(&soloListener);
+}
+/// All original parameters precede the neutral routing switches in band order.
+TEST(HostContracts, BandRoutingAppendsAutomatableSwitches)
+{
+    ImageControlProcessor processor;
+    const auto& parameters = processor.getParameters();
+    int index = 36;
+    for (int band = 1; band <= 4; ++band) {
+        for (const auto* suffix : {"_swap", "_invert_left", "_invert_right"}) {
+            const auto* parameter = parameters.getParameter("band" + juce::String(band) + suffix);
+            ASSERT_NE(parameter, nullptr);
+            EXPECT_EQ(parameter->getParameterIndex(), index++);
+            EXPECT_EQ(parameter->getVersionHint(), 10);
+            EXPECT_FLOAT_EQ(parameter->getDefaultValue(), 0.0F);
+            EXPECT_TRUE(parameter->isAutomatable());
+        }
+    }
+}
+
+/// Routing precedes band trims and recovery, even when automated after preparation.
+TEST(HostContracts, BandRoutingPrecedesRecoveryAndIgnoresMonoInput)
+{
+    plugin_shared::test::expectBandRouting<ImageControlProcessor>(recoverParameterId(1), false);
+}
+
+/// Delta subtracts the unrouted solo and returns to exact silence after releasing all switches.
+TEST(HostContracts, BandRoutingGlidesAgainstDryDelta)
+{
+    plugin_shared::test::expectRoutingDelta<ImageControlProcessor>(PARTITION_SIZE);
 }
 }  // namespace esgrove::image_control::test

@@ -74,7 +74,7 @@ private:
     [[nodiscard]] float processMonoBands(const StripValues& values, float mid, std::size_t index) const noexcept;
 
     void advancePartition();
-    void prepareSignals(const StripValues& values, bool stereo);
+    [[nodiscard]] bool prepareSignals(const StripValues& values, bool stereo);
     void processMono(std::span<float> samples);
     void processStereo(std::span<float> left, std::span<float> right);
 
@@ -112,7 +112,9 @@ private:
     bool offline {false};
     /// Whether the lowpasses of the partition being read out are computed.
     bool lowpassesReady {false};
-    /// Whether the quadrature outputs of the partition being read out are computed.
+    /// Whether the current partition already has quadrature Mid for inverted bands.
+    bool quadratureMidReady {false};
+    /// Whether the quadrature Side outputs of the partition being read out are computed.
     bool quadratureReady {false};
     /// Number of channels the strip was prepared for, one or two.
     int channelCount {2};

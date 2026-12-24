@@ -9,6 +9,7 @@
 #include "plugin-shared/state/PresetLibrary.h"
 #include "plugin-shared/state/ProcessingState.h"
 #include "plugin-shared/state/SoundSchema.h"
+#include "plugin-shared/tests/BandRoutingTestSupport.h"
 
 #include <gtest/gtest.h>
 
@@ -138,19 +139,27 @@ juce::File scratchDirectory()
 }
 }  // namespace
 
-/// A committed version-three sound reads as a complete sound and writes back byte for byte.
-TEST(StateFormat, VersionThreeSoundRoundTripsTheCommittedFormat)
+/// A committed version-three sound gains only the neutral routing switches.
+TEST(StateFormat, VersionThreeSoundGainsNeutralRouting)
 {
-    EXPECT_EQ(rewrittenSound(FOUR_BAND_SOUND_VERSION_THREE), FOUR_BAND_SOUND_VERSION_THREE);
+    EXPECT_EQ(
+        rewrittenSound(FOUR_BAND_SOUND_VERSION_THREE),
+        plugin_shared::test::withNeutralRouting(FOUR_BAND_SOUND_VERSION_THREE)
+    );
 }
 
 /// A committed version-one sound loads in minimum-phase mode at 24 dB per octave,
 /// a committed version-two sound keeps its phase mode and slope,
-/// and both write back as version three with their single band as two neutral bands.
-TEST(StateFormat, OlderSoundsMigrateToTheCommittedVersionThreeFormat)
+/// and both write back as version four with their single band as two neutral bands.
+TEST(StateFormat, OlderSoundsMigrateToVersionFour)
 {
-    EXPECT_EQ(rewrittenSound(WIDE_SOUND_VERSION_ONE), WIDE_SOUND_FROM_VERSION_ONE);
-    EXPECT_EQ(rewrittenSound(WIDE_SOUND_VERSION_TWO_LINEAR), WIDE_SOUND_FROM_VERSION_TWO);
+    EXPECT_EQ(
+        rewrittenSound(WIDE_SOUND_VERSION_ONE), plugin_shared::test::withNeutralRouting(WIDE_SOUND_FROM_VERSION_ONE)
+    );
+    EXPECT_EQ(
+        rewrittenSound(WIDE_SOUND_VERSION_TWO_LINEAR),
+        plugin_shared::test::withNeutralRouting(WIDE_SOUND_FROM_VERSION_TWO)
+    );
 }
 
 /// Sounds before version three count their bands from one.
@@ -257,8 +266,8 @@ TEST(StateFormat, VersionOneComparisonKeepsItsCommittedLayout)
     );
     ASSERT_NE(xml, nullptr);
     const auto expected = juce::String(R"(<ComparisonState version="1" active="1"><Slot id="0">)")
-        + WIDE_SOUND_FROM_VERSION_ONE + R"(</Slot><Slot id="1">)" + WIDE_SOUND_FROM_VERSION_TWO
-        + "</Slot></ComparisonState>";
+        + plugin_shared::test::withNeutralRouting(WIDE_SOUND_FROM_VERSION_ONE) + R"(</Slot><Slot id="1">)"
+        + plugin_shared::test::withNeutralRouting(WIDE_SOUND_FROM_VERSION_TWO) + "</Slot></ComparisonState>";
     EXPECT_EQ(singleLine(*xml), expected);
 }
 
@@ -287,7 +296,7 @@ TEST(StateFormat, VersionOnePresetFileLoads)
         ASSERT_TRUE(loaded.has_value());
         const auto xml = plugin_shared::processingStateToXml(msControlSoundSchema(), loaded->snapshot);
         ASSERT_NE(xml, nullptr);
-        EXPECT_EQ(singleLine(*xml), WIDE_SOUND_FROM_VERSION_ONE);
+        EXPECT_EQ(singleLine(*xml), plugin_shared::test::withNeutralRouting(WIDE_SOUND_FROM_VERSION_ONE));
     }
     EXPECT_TRUE(scratch.deleteRecursively());
 }
@@ -309,7 +318,7 @@ TEST(StateFormat, HostStateKeepsItsCommittedLayout)
     const auto sound = plugin_shared::processingStateToXml(msControlSoundSchema(), processor.getSoundSnapshot());
     ASSERT_NE(sound, nullptr);
     EXPECT_TRUE(sound->hasTagName("SoundState"));
-    EXPECT_EQ(sound->getStringAttribute("version"), "3");
+    EXPECT_EQ(sound->getStringAttribute("version"), "4");
     const auto expected = juce::String(R"(<ComparisonState version="1" active="0"><Slot id="0">)") + singleLine(*sound)
         + R"(</Slot><Slot id="1">)" + singleLine(*sound) + "</Slot></ComparisonState>";
     EXPECT_EQ(singleLine(*comparison), expected);

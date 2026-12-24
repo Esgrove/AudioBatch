@@ -11,6 +11,8 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for code organization, DSP, rendering, an
 
 - Four frequency bands: Low, Low Mid, High Mid, and High, with three adjustable crossovers.
 - Linear-phase crossovers by default, or zero-latency minimum-phase Linkwitz-Riley crossovers at 24 or 48 dB/oct.
+- Per-band Swap L/R, then independent left and right polarity inversion before the source trims.
+  These switches are disabled on mono input.
 - Independent Mid and Side source trims, Width, and Recover per band.
   Width 0 removes Side, 1 leaves it unchanged, and 2 doubles it after the source trim.
   Recover defaults to 0% and adds a quadrature-rotated share of removed Side to Mid only below Width 1.
@@ -46,14 +48,15 @@ Hover either analysis section to reveal its collapse chevron, or focus it with t
 Hidden sections expand when clicking anywhere along their collapsed row,
 with small chevrons beside the label and at the right.
 The same visibility choices are available in Settings.
-The band controls' chevron switches between full strips and a compact Mid/Side/Width/Pan value row.
+The band controls' chevron switches between full strips and a compact view.
+The compact view keeps Solo and the three channel switches above the Mid, Side, Width, and Pan values.
 Compact controls give their space to the spectrogram without resizing its window or changing sound settings.
 `Editor scale` in Settings enlarges every control and the window together,
 and the host project keeps the scale and the window size.
 
 A and B hold independently editable sound settings, with a copy action for the other slot.
 Both slots and the selected slot are saved with the host project.
-A/B and presets recall crossovers, Phase, Slope, Mid, Side, Width, Recover, Pan, the full-band controls,
+A/B and presets recall crossovers, Phase, Slope, band routing, Mid, Side, Width, Recover, Pan, the full-band controls,
 output gain, and Mono.
 Solo, Delta, Bypass, Link, and display preferences stay unchanged.
 Switching A/B, copying a slot, and loading a preset each form one undo step.
@@ -119,7 +122,7 @@ Pan shows `C` at centre, or an amount followed by `L` or `R`, such as `25L` or `
 When width permits, full control names sit beside their values on the same line.
 The concise view has no band headings or separate label rows.
 All four retain wheel, arrow-key, fine-adjustment, numeric-entry, and reset gestures.
-Recover, Solo, and Link retain their settings. Expand the full strips to edit those controls directly.
+Recover and Link retain their settings. Expand the full strips to edit them directly.
 
 ### Spectrogram gestures
 
@@ -150,7 +153,7 @@ neutral settings shift its phase with frequency, and the crossovers glide when m
 Phase and Slope are not automatable, because they change the latency and the filters.
 Changing either fades the output out over 10 ms, switches while it is silent,
 and fades the input of the new path in over 10 ms.
-Gain, Width, Recover, pan, solo, full-band, Delta, Mono, and bypass changes are smoothed to avoid clicks.
+Band routing, gain, Width, Recover, pan, solo, full-band, Delta, Mono, and bypass changes are smoothed to avoid clicks.
 
 Delta monitors only what the processing changes, with the dry reference aligned to the output,
 and in Minimum passed through the same crossovers.
@@ -166,7 +169,8 @@ The plugin reports this finite tail to hosts so they can render it rather than t
 Minimum reports no tail.
 Recover uses finite quadrature FIRs in Linear, without adding a second cascaded filter delay,
 and a quadrature allpass pair in Minimum, which also phases Mid and Side while some band recovers.
-It can retain the audibility of Side-derived detail, such as some reverb tails, when narrowing.
+Recover follows the band's routed Side. Inverting just one channel turns the original Mid into Side, up to polarity.
+Recovery can retain the audibility of Side-derived detail, such as some reverb tails, when narrowing.
 Recover follows the amount of Side amplitude removed by Width, not a constant-power or automatic gain-compensation law.
 It does not turn on when pressing global Mono, and it cannot restore material already removed by the Side source trim.
 Arbitrary phase relationships can cause cancellation or higher peaks, and swapping L/R need not give the same result.
@@ -217,7 +221,7 @@ and [AnalyzerTests.cpp](tests/AnalyzerTests.cpp) for the analysis contract,
 and [test-signals/generate.py](test-signals/generate.py) for reference signals.
 
 The optional correlation row has one horizontal meter per band, from -1 for anti-phase to +1 for in-phase.
-It measures each processed band after its source trims, Width/Recover, and Pan,
+It measures each processed band after routing, source trims, Width/Recover, and Pan,
 before Delta and Mono, independently of Pre/Post.
 Silence or insufficient energy in either channel gives an unavailable reading.
 Readings also clear when processing stops, the meters are hidden, or no new callbacks arrive.

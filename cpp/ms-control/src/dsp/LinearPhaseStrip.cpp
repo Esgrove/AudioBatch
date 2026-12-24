@@ -42,6 +42,8 @@ struct TopologySplit final {
     BandSplit sides {};
     /// Quadrature Side of each band.
     BandSplit quadratures {};
+    /// Rotated Mid of each band before routing.
+    BandSplit quadratureMids {};
 };
 
 /// Returns the samples of one channel of a buffer.
@@ -97,7 +99,22 @@ bool usesBands(const StripValues& values, const bool stereo)
         if (!isUnity(values.bandMidGains[band])) {
             return true;
         }
-        if (stereo && (!isUnity(values.bandSideGains[band]) || !isUnity(values.bandWidths[band]))) {
+        if (stereo
+            && (!values.routing[band].neutral() || !isUnity(values.bandSideGains[band])
+                || !isUnity(values.bandWidths[band])))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// Checks the current glide positions across every audible topology, including a fading wider split.
+bool needsQuadratureMid(const StripValues& values)
+{
+    const auto bands = trimmedBands(values);
+    for (std::size_t band = 0; band < bands; ++band) {
+        if (values.routing[band].mixesMidIntoSide() && values.width * values.bandWidths[band] < 1.0F) {
             return true;
         }
     }
@@ -110,10 +127,13 @@ MidSideSample sumBands(const StripValues& values, const TopologySplit& split, co
 {
     MidSideSample sum;
     for (std::size_t band = 0; band < bandCount; ++band) {
+        const auto routed = values.routing[band].apply(
+            split.mids[band], split.sides[band], split.quadratureMids[band], split.quadratures[band]
+        );
         const auto processed = processBand(
-            split.mids[band],
-            split.sides[band],
-            split.quadratures[band],
+            routed.mid,
+            routed.side,
+            routed.quadratureSide,
             values.midGain * values.bandMidGains[band],
             values.sideGain * values.bandSideGains[band],
             values.width * values.bandWidths[band],
@@ -204,11 +224,14 @@ void LinearPhaseStrip::prepare(const double newSampleRate, const int channels)
         buffer->setSize(STAGE_VALUE_COUNT, plugin_shared::PARTITION_SIZE);
     }
     stageRing.setSize(STAGE_VALUE_COUNT, bank.getHalfLength());
-    for (auto* lowpasses : {&signals.midLowpassed, &signals.sideLowpassed, &signals.quadratureLowpassed}) {
+    for (auto* lowpasses :
+         {&signals.midLowpassed, &signals.sideLowpassed, &signals.quadratureLowpassed, &signals.quadratureMidLowpassed})
+    {
         for (std::size_t crossover = 0; crossover < CROSSOVER_COUNT; ++crossover) {
             (*lowpasses)[crossover].assign(PARTITION_SAMPLES, 0.0F);
         }
     }
+    signals.quadratureMidFull.assign(PARTITION_SAMPLES, 0.0F);
     signals.quadratureFull.assign(PARTITION_SAMPLES, 0.0F);
     offline = false;
     reset();
@@ -265,13 +288,17 @@ void LinearPhaseStrip::reset() noexcept
         std::ranges::fill(channelSamples(*buffer, STAGE_LEFT_POLARITY), values.leftPolarity);
         std::ranges::fill(channelSamples(*buffer, STAGE_RIGHT_POLARITY), values.rightPolarity);
     }
-    for (auto* lowpasses : {&signals.midLowpassed, &signals.sideLowpassed, &signals.quadratureLowpassed}) {
+    for (auto* lowpasses :
+         {&signals.midLowpassed, &signals.sideLowpassed, &signals.quadratureLowpassed, &signals.quadratureMidLowpassed})
+    {
         for (auto& lowpassed : *lowpasses) {
             std::ranges::fill(lowpassed, 0.0F);
         }
     }
+    std::ranges::fill(signals.quadratureMidFull, 0.0F);
     std::ranges::fill(signals.quadratureFull, 0.0F);
     lowpassesReady = true;
+    quadratureMidReady = true;
     quadratureReady = true;
     dryPosition = 0;
     position = 0;
@@ -321,6 +348,10 @@ MidSideSample LinearPhaseStrip::processBands(
             .mids = splitSample(mid, signals.midLowpassed, index, bandCount),
             .sides = splitSample(side, signals.sideLowpassed, index, bandCount),
         };
+        if (recovering && quadratureMidReady) {
+            split.quadratureMids
+                = splitSample(signals.quadratureMidFull[index], signals.quadratureMidLowpassed, index, bandCount);
+        }
         if (recovering) {
             split.quadratures = splitSample(quadratureSide, signals.quadratureLowpassed, index, bandCount);
         }
@@ -393,6 +424,7 @@ void LinearPhaseStrip::advancePartition()
     delayPartition(stageRing, stagePartition, delayedStagePartition, ringStart);
     dryPosition = static_cast<int>(delayPartition(dryRing, rawPartition, dryPartition, ringStart));
     lowpassesReady = false;
+    quadratureMidReady = false;
     quadratureReady = false;
 }
 
@@ -400,16 +432,23 @@ void LinearPhaseStrip::advancePartition()
 /// the lowpasses while a band trim of an audible topology differs from unity or the solos mute a band,
 /// and the quadrature outputs while recovery is engaged.
 /// The bank computes them from its retained history, so computing them late gives the same samples as early.
-void LinearPhaseStrip::prepareSignals(const StripValues& values, const bool stereo)
+/// Returns whether the sample uses the band split, so processing and filter requests share the same decision.
+bool LinearPhaseStrip::prepareSignals(const StripValues& values, const bool stereo)
 {
-    const bool lowpasses = usesBands(values, stereo) && !lowpassesReady;
-    const bool quadrature = stereo && !isZero(values.recovery) && !quadratureReady;
-    if (!lowpasses && !quadrature) {
-        return;
+    const bool bands = usesBands(values, stereo);
+    const bool lowpasses = bands && !lowpassesReady;
+    const bool recovering = stereo && !isZero(values.recovery);
+    const bool quadrature = recovering && !quadratureReady;
+    const bool quadratureMid = recovering && bands && !quadratureMidReady && needsQuadratureMid(values);
+    if (lowpasses || quadrature || quadratureMid) {
+        bank.computeSignals(
+            {.lowpasses = lowpasses, .quadrature = quadrature, .quadratureMid = quadratureMid}, signals
+        );
+        lowpassesReady = lowpassesReady || lowpasses;
+        quadratureReady = quadratureReady || quadrature;
+        quadratureMidReady = quadratureMidReady || quadratureMid;
     }
-    bank.computeSignals({.lowpasses = lowpasses, .quadrature = quadrature}, signals);
-    lowpassesReady = lowpassesReady || lowpasses;
-    quadratureReady = quadratureReady || quadrature;
+    return bands;
 }
 
 /// Processes a mono to mono block. A mono signal is its own Mid and has no Side,
@@ -435,13 +474,13 @@ void LinearPhaseStrip::processMono(const std::span<float> samples)
         raw[index] = sample;
         input[index] = isUnity(values.leftPolarity) ? sample : sample * values.leftPolarity;
         enteringPolarity[index] = values.leftPolarity;
-        prepareSignals(values, false);
+        const bool bands = prepareSignals(values, false);
         float processed = delayed[index];
         float reference = dry[index];
         if (!isZero(values.delta) && mutesBands(values, trimmedBands(values))) {
             reference -= delayedPolarity[index] * mutedBands(values, processed, 0.0F, index).mid;
         }
-        if (usesBands(values, false)) {
+        if (bands) {
             processed = processMonoBands(values, processed, index);
         } else if (!isUnity(values.midGain)) {
             processed *= values.midGain;
@@ -501,8 +540,7 @@ void LinearPhaseStrip::processStereo(const std::span<float> left, const std::spa
         enteringLeftPolarity[index] = values.leftPolarity;
         enteringRightPolarity[index] = values.rightPolarity;
 
-        prepareSignals(values, true);
-        const bool bands = usesBands(values, true);
+        const bool bands = prepareSignals(values, true);
         const bool recovering = !isZero(values.recovery);
         float processedLeft = delayedLeft[index];
         float processedRight = delayedRight[index];

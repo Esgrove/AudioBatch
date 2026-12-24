@@ -26,6 +26,8 @@ constexpr std::size_t MID_SIGNAL {0};
 constexpr std::size_t SIDE_SIGNAL {1};
 /// Index of the quadrature Side in the splitter array.
 constexpr std::size_t QUADRATURE_SIGNAL {2};
+/// Rotated Mid shares the crossover coefficients but keeps its own history.
+constexpr std::size_t QUADRATURE_MID_SIGNAL {3};
 
 /// Returns the weighted blend of a direct and an allpass-filtered sample. A settled weight returns either exactly.
 double blendFiltered(const float weight, const double direct, const double filtered)
@@ -69,6 +71,7 @@ void MinimumPhaseSplit::prepare(
     const auto design = plugin_shared::designQuadraturePair(sampleRate);
     referenceMid.configure(design.reference, design.referenceSections, false);
     referenceSide.configure(design.reference, design.referenceSections, false);
+    quadratureMid.configure(design.quadrature, design.quadratureSections, true);
     quadratureSide.configure(design.quadrature, design.quadratureSections, true);
     allpassSmoother.reset(sampleRate, GAIN_SMOOTHING_SECONDS);
     for (std::size_t crossover = 0; crossover < CROSSOVER_COUNT; ++crossover) {
@@ -120,6 +123,11 @@ void MinimumPhaseSplit::process(
             = writeCumulative(splitters[MID_SIGNAL].process(sourceMid, coefficients), signals.midLowpassed, sample);
         const double sideSum
             = writeCumulative(splitters[SIDE_SIGNAL].process(sourceSide, coefficients), signals.sideLowpassed, sample);
+        signals.quadratureMidFull[sample] = static_cast<float>(writeCumulative(
+            splitters[QUADRATURE_MID_SIGNAL].process(quadratureMid.process(mid), coefficients),
+            signals.quadratureMidLowpassed,
+            sample
+        ));
         signals.quadratureFull[sample] = static_cast<float>(writeCumulative(
             splitters[QUADRATURE_SIGNAL].process(quadrature, coefficients), signals.quadratureLowpassed, sample
         ));
@@ -127,7 +135,7 @@ void MinimumPhaseSplit::process(
         referenceRight[sample] = static_cast<float>(midSum - sideSum);
     }
     const bool finite = referenceMid.hasFiniteState() && referenceSide.hasFiniteState()
-        && quadratureSide.hasFiniteState()
+        && quadratureSide.hasFiniteState() && quadratureMid.hasFiniteState()
         && std::ranges::all_of(splitters, &plugin_shared::LinkwitzRileySplitter::hasFiniteState);
     if (!finite) {
         clearFilters();
@@ -139,6 +147,7 @@ void MinimumPhaseSplit::clearFilters() noexcept
 {
     referenceMid.reset();
     referenceSide.reset();
+    quadratureMid.reset();
     quadratureSide.reset();
     for (auto& splitter : splitters) {
         splitter.reset();

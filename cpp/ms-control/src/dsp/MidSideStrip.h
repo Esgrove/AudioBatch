@@ -22,9 +22,9 @@ namespace esgrove::ms_control
 /// Sample rate assumed until the host prepares the processing.
 constexpr double DEFAULT_SAMPLE_RATE {48'000.0};
 
-/// Number of signals the band topologies split: the processed Mid, the ordinary Side, and the quadrature Side,
+/// Number of signals the band topologies split: the processed Mid, the ordinary Side, and both quadrature signals,
 /// and the unprocessed Mid and Side that Delta subtracts.
-constexpr std::size_t SPLIT_SIGNAL_COUNT {5};
+constexpr std::size_t SPLIT_SIGNAL_COUNT {6};
 
 /// Number of band topologies that split the signal: two, three, and four bands.
 constexpr std::size_t SPLIT_TOPOLOGY_COUNT {TOPOLOGY_COUNT - 1};
@@ -47,6 +47,8 @@ struct FilteredSample final {
     float referenceSide {0.0F};
     /// Side through the quadrature path, 90 degrees behind the reference paths.
     float quadratureSide {0.0F};
+    /// Rotated Mid for recovery after a single-channel inversion.
+    float quadratureMid {0.0F};
 };
 
 /// One stereo sample of the unprocessed input after the same phase networks as the processed signal,
@@ -107,6 +109,8 @@ private:
     plugin_shared::AllpassPath referenceSide;
     /// Quadrature allpass path of the Side that recovery adds to Mid.
     plugin_shared::AllpassPath quadratureSide;
+    /// Matched quadrature path for Mid.
+    plugin_shared::AllpassPath quadratureMid;
     /// Reference allpass path of the unprocessed Mid, which Delta subtracts.
     plugin_shared::AllpassPath dryReferenceMid;
     /// Reference allpass path of the unprocessed Side.

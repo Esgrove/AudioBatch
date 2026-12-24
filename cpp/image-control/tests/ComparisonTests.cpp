@@ -343,7 +343,7 @@ TEST(Comparison, ProvenanceMetadataFallbackNeverDamagesValidComparisonOrSound)
         [](auto&, auto& metadata) { metadata.getFirstChildElement()->removeAttribute("name"); },
         [](auto&, auto& metadata) { metadata.getFirstChildElement()->deleteAllChildElements(); },
         [](auto&, auto& metadata) {
-            metadata.getFirstChildElement()->getFirstChildElement()->setAttribute("version", 4);
+            metadata.getFirstChildElement()->getFirstChildElement()->setAttribute("version", 5);
         },
         [](auto&, auto& metadata) {
             metadata.getFirstChildElement()->getFirstChildElement()->getFirstChildElement()->setAttribute(

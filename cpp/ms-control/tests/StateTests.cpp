@@ -21,6 +21,7 @@
 #include <juce_core/juce_core.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <memory>
 #include <rapidcheck.h>
 
@@ -28,6 +29,19 @@ namespace esgrove::ms_control::test
 {
 namespace
 {
+/// Removes the switches absent from older sounds and returns their expected migrated values to neutral.
+void removeRouting(juce::XmlElement& xml, plugin_shared::ProcessingSnapshot& expected)
+{
+    for (std::size_t band = 0; band < MAX_BANDS; ++band) {
+        for (const auto& parameterId :
+             {swapParameterId(band), invertLeftParameterId(band), invertRightParameterId(band)})
+        {
+            xml.removeChildElement(xml.getChildByAttribute("id", parameterId), true);
+            expected.at(parameterId) = 0.0F;
+        }
+    }
+}
+
 /// Number of evenly spaced values that a generated parameter value is drawn from.
 constexpr int LEGAL_VALUE_STEPS {1000};
 
@@ -154,7 +168,8 @@ TEST(State, VersionOneSoundsLoadWithMinimumPhaseAndTheGentlerSlope)
     sound.at(SIDE_ID) = 3.0F;
     const auto xml = plugin_shared::processingStateToXml(schema, sound);
     ASSERT_NE(xml, nullptr);
-    EXPECT_EQ(xml->getIntAttribute("version"), 3);
+    EXPECT_EQ(xml->getIntAttribute("version"), 4);
+    removeRouting(*xml, sound);
     for (const auto* added : {"crossover3", "band4_mid", "band4_side", "band4_width"}) {
         xml->removeChildElement(xml->getChildByAttribute("id", added), true);
     }

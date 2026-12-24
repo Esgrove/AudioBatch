@@ -65,7 +65,10 @@ int bandSliderLines(MSControlEditor& editor, const int band, const int bands)
         EXPECT_TRUE(crossover->isVisible());
         sliders.push_back(crossover->getBounds());
     }
-    const int oneLineWidth = (editor.getCards()[MAIN_CARD_COUNT].getWidth() - 24 - 92 - 36) / 4;
+    // The channel switches follow Solo: a four-unit gap, three square buttons and two two-unit gaps.
+    constexpr int channelSpace {4 + 3 * 20 + 2 * 2};
+    const int oneLineWidth = (editor.getCards()[MAIN_CARD_COUNT].getWidth() - 24 - 92 - channelSpace - 36) / 4;
+
     for (std::size_t slider = 0; slider < sliders.size(); ++slider) {
         EXPECT_GE(sliders.at(slider).getWidth(), oneLineWidth);
         if (slider > 0) {
@@ -260,6 +263,8 @@ TEST(EditorWindow, TheScopeMovesToTheChosenSide)
     setScopeShown(processor, true);
     MSControlEditor editor(processor);
     auto& state = processor.getEditorState();
+    setPlainValue(processor, BAND_COUNT_ID, 2.0F);
+    editor.refresh();
     for (const auto& [width, height] :
          {
              std::pair {878, 680},
@@ -277,6 +282,8 @@ TEST(EditorWindow, TheScopeMovesToTheChosenSide)
             EXPECT_EQ(std::ranges::find(places, scope.getBounds()), places.end());
             places.push_back(scope.getBounds());
             EXPECT_TRUE(control<juce::Component>(editor, MID_ID)->isVisible());
+            // Even beside a narrow scope, leave room for a 64-unit value field and 41 units of track.
+            EXPECT_GE(control<juce::Component>(editor, "band1_mid")->getWidth(), 105);
             for (const auto* button : {"scope-colours", "scope-rendering"}) {
                 EXPECT_EQ(scope.findChildWithID(button)->isVisible(), scope.getWidth() >= 340);
             }

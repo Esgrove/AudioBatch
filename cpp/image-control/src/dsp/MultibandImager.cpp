@@ -8,6 +8,7 @@
 
 #include "dsp/BandCorrelation.h"
 #include "Parameters.h"
+#include "plugin-shared/dsp/BandRouting.h"
 #include "plugin-shared/dsp/CrossoverDesign.h"
 #include "plugin-shared/dsp/LinearPhaseBank.h"
 #include "plugin-shared/dsp/LinkwitzRileySplitter.h"
@@ -191,11 +192,19 @@ void MultibandImager::prepare(
     outputBlock.setSize(channelCount, PARTITION_SIZE);
 
     const auto partitionSamples = static_cast<std::size_t>(PARTITION_SIZE);
-    for (auto* lowpasses : {&bands.midLowpassed, &bands.sideLowpassed, &bands.quadratureLowpassed}) {
+    for (auto* lowpasses :
+         {&bands.midLowpassed, &bands.sideLowpassed, &bands.quadratureLowpassed, &bands.quadratureMidLowpassed})
+    {
         for (auto& lowpassed : *lowpasses) {
             lowpassed.assign(partitionSamples, 0.0F);
         }
     }
+    for (auto& routing : routingGlides) {
+        for (auto* glide : {&routing.swap, &routing.invertLeft, &routing.invertRight}) {
+            glide->reset(sampleRate, GAIN_SMOOTHING_SECONDS);
+        }
+    }
+    bands.quadratureMidFull.assign(partitionSamples, 0.0F);
     bands.quadratureFull.assign(partitionSamples, 0.0F);
 
     for (auto& gain : midGainSmoothers) {
@@ -254,9 +263,18 @@ void MultibandImager::reset() noexcept
     delayedBlock.clear();
     inputBlock.clear();
     outputBlock.clear();
+    for (auto& lowpassed : bands.quadratureMidLowpassed) {
+        std::ranges::fill(lowpassed, 0.0F);
+    }
     for (auto& lowpassed : bands.quadratureLowpassed) {
         std::ranges::fill(lowpassed, 0.0F);
     }
+    for (auto& routing : routingGlides) {
+        for (auto* glide : {&routing.swap, &routing.invertLeft, &routing.invertRight}) {
+            glide->setCurrentAndTargetValue(glide->getTargetValue());
+        }
+    }
+    std::ranges::fill(bands.quadratureMidFull, 0.0F);
     std::ranges::fill(bands.quadratureFull, 0.0F);
     for (auto& width : widthSmoothers) {
         width.setCurrentAndTargetValue(width.getTargetValue());
@@ -389,6 +407,14 @@ void MultibandImager::setRecoveries(const BandRecoveries& recoveries)
     for (std::size_t band = 0; band < BAND_COUNT; ++band) {
         const float recovery = std::isfinite(recoveries[band]) ? std::clamp(recoveries[band], 0.0F, RECOVER_MAX) : 0.0F;
         recoverySmoothers[band].setTargetValueAfter(recovery, blockPosition);
+    }
+}
+
+/// Aligns stereo switches with the start of the incoming host block within the buffered partition.
+void MultibandImager::setRouting(const std::array<plugin_shared::BandRouting, BAND_COUNT>& routing)
+{
+    for (std::size_t band = 0; band < BAND_COUNT; ++band) {
+        routingGlides[band].set(routing[band], blockPosition);
     }
 }
 
@@ -527,6 +553,14 @@ bool MultibandImager::isCentred() const
     return std::ranges::all_of(panSmoothers, isSettledAtCentre);
 }
 
+/// A pending switch needs the split signals even if it starts midway through a partition.
+bool MultibandImager::isRoutingActive() const
+{
+    return channelCount == 2 && std::ranges::any_of(routingGlides, [](const auto& routing) {
+               return routing.moving() || !routing.current().neutral();
+           });
+}
+
 /// Returns whether every band is heard in full, so no solo mutes or fades any band.
 bool MultibandImager::isUnsoloed() const
 {
@@ -550,7 +584,7 @@ bool MultibandImager::isFullBandNeutral() const
 bool MultibandImager::isNeutral() const
 {
     return std::ranges::all_of(midGainSmoothers, isSettledAtUnity) && isSettledAtUnity(outputGainSmoother)
-        && isUnsoloed() && isFullBandNeutral()
+        && isUnsoloed() && isFullBandNeutral() && !isRoutingActive()
         && (channelCount == 1
             || (std::ranges::all_of(sideGainSmoothers, isSettledAtUnity)
                 && std::ranges::all_of(widthSmoothers, isSettledAtUnity) && isCentred()));

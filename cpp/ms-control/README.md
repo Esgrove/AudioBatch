@@ -24,7 +24,8 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the signal flow, the recovery and ban
   Each band adds Mid, Side, and Width trims that stack on the global controls,
   split by crossovers that default to 120 Hz, 500 Hz, and 5 kHz.
   Recover and Pan stay global.
-- Swap L/R and polarity inversion of either channel, applied at the input.
+- Swap L/R, then invert either channel's polarity at the input or independently in each band before its trims.
+  Recover uses the Side signal after routing.
 - Output gain from -24 dB to +12 dB.
 - Listen: Stereo, Mid, or Side.
 - Delta, which outputs only what the processing changes, and Mono, which folds the final output to mono.
@@ -42,13 +43,14 @@ Every control glides over 20 ms from the first sample of the block that changed 
 so real-time and offline renders give the same output for any host block size.
 The band count, Phase, Slope, and Pan law are not automatable.
 They change from the editor, a preset, A/B, undo, or a state restore, and crossfade between topologies.
-Band trims of bands above the current count keep their values but have no effect.
+Bands above the current count keep their trims and routing settings but have no effect.
 See [Parameters.h](src/Parameters.h) for the parameter ids, ranges, and defaults.
 
 ## Layouts
 
+Both mono input layouts disable band routing but retain its settings.
 Mono to stereo processes the input as a stereo signal with identical channels, so it has no Side.
-Mid, Pan, and the polarity switches act as on a dual-mono stereo track,
+Mid, Pan, and the input polarity switches act as on a dual-mono stereo track,
 and the editor dims Side, Width, Recover, Swap, and the band Side and Width trims.
 Inverting one channel makes the signal pure Side, so the editor dims Mid and the band Mid trims instead,
 and Swap stays dimmed.
@@ -61,14 +63,13 @@ Mono to mono applies Mid, the band Mid trims, Output, and Invert L, and dims eve
 `Phase` chooses Minimum, the default, or Linear.
 
 Minimum trades ImageControl's linear phase for zero latency and no tail.
-With neutral band trims and Recover at 0%, every path is a per-sample matrix, so the phase is unchanged.
+With the crossovers skipped and Recover at 0%, every path is a per-sample matrix, so the phase is unchanged.
 While Recover is above 0%, Mid and Side pass through an IIR allpass network,
 which shifts the phase of the whole signal with frequency but keeps its magnitude.
 Turning Recover on or off crossfades between the dry and allpass paths over 20 ms, which can briefly comb filter.
-While a band trim is off neutral or a Solo mutes a band, the signal passes the crossovers,
-whose bands sum to an allpass with a flat magnitude that shifts the phase with frequency.
-While every trim of the bands in use is neutral, the signal skips the crossovers, so neutral bands stay bit-exact,
-and the first trim edit crossfades the crossovers in over 20 ms.
+The signal skips the crossovers while all active bands have neutral trims and routing and no Solo mutes a band.
+Changing any of those conditions crossfades the crossovers in over 20 ms.
+Their bands sum to an allpass with a flat magnitude that shifts the phase with frequency.
 `Slope` chooses fourth- or eighth-order Linkwitz-Riley crossovers, 24 or 48 dB/oct.
 Delta subtracts the input passed through the same allpass networks, so it plays only what the controls change.
 With soloed bands it subtracts only those bands of the input, so it plays what changes in them.
@@ -77,7 +78,7 @@ so the two plugins agree on control semantics, not on sample values.
 
 Linear runs the bands through ImageControl's linear-phase crossovers,
 whose bands sum to the input delayed by the latency, about 90 ms at 48 kHz, which the plugin reports to the host.
-Recover adds ImageControl's linear-phase quadrature Side without filtering Mid, so engaging it never comb filters.
+Recover adds a quadrature copy of the routed Side without shifting the phase of the ordinary Mid and Side.
 At neutral settings the output is the delayed input, bit for bit, with any band count,
 and Delta subtracts the delayed input.
 Slope has no effect there, and Settings dim it.
@@ -97,7 +98,8 @@ Delta and Mono are separate switches that combine with it:
 Delta with Listen Mid plays what the processing changes in Mid, and Mono folds whatever plays, also while bypassed.
 Cards group the controls below them: Input with Swap and the polarity switches, Levels with Mid and Side,
 Image with Width and Recover, Output with Pan and the output gain,
-Bands with the band count and one row per band with its Solo button and trims, and Meters with the output readings.
+Bands with the band count and one row per band with Solo, channel switches,
+and trims, and Meters with the output readings.
 Soloing every band plays the same as soloing none.
 The window resizes freely from 740 by 512 to 2040 by 1200 pixels at a scale of 100%,
 and neither the band count nor the stereo scope changes its size.
@@ -123,7 +125,7 @@ The host project saves the scale, the meter range, and the scope options with th
 outside the sound settings.
 
 A/B, presets, and undo recall every sound setting,
-including the band count, the crossovers, Phase, Slope, and the Pan law.
+including the band count, band routing, crossovers, Phase, Slope, and the Pan law.
 Listen, Mono, Delta, the band solos, and Bypass stay live audition controls.
 The Listen parameter keeps a fourth choice, Delta, for hosts and older projects.
 It plays Stereo with Delta, and the editor shows it that way.

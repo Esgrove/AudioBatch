@@ -138,7 +138,7 @@ void expectCompactBoundaryValuesFit(plugin_shared::ControlSlider& slider)
 }
 }  // namespace
 
-/// One compact row fits four nonoverlapping fields and worst-case glyphs without any separate band or control labels.
+/// Compact strips keep four reachable icons above the full-width row of worst-case values.
 TEST(CompactBands, MinimumWidthGeometryAndBoundaryValuesRemainLegible)
 {
     ImageControlProcessor processor;
@@ -148,11 +148,13 @@ TEST(CompactBands, MinimumWidthGeometryAndBoundaryValuesRemainLegible)
         strip.setLookAndFeel(&lookAndFeel);
         strip.setCompact(true);
         strip.setHeaderDisclosureInset(24);
-        EXPECT_EQ(BAND_STRIP_COMPACT_HEIGHT, 28);
-        for (const auto size : {juce::Point<int> {180, 28}, {181, 28}, {240, 28}, {400, 28}}) {
+        strip.setVisible(true);
+        EXPECT_EQ(BAND_STRIP_COMPACT_HEIGHT, 50);
+        // The 760-unit editor leaves 167 units per strip after margins, gaps and the meter rail.
+        for (const int width : {167, 168, 180, 181, 240, 400}) {
             SCOPED_TRACE(band);
-            SCOPED_TRACE(size.toString().toStdString());
-            strip.setSize(size.x, size.y);
+            SCOPED_TRACE(width);
+            strip.setSize(width, BAND_STRIP_COMPACT_HEIGHT);
             const auto title = bandName(band);
             auto* mid = compactControl<plugin_shared::ControlSlider>(strip, title + " Mid");
             ASSERT_NE(mid, nullptr);
@@ -162,10 +164,11 @@ TEST(CompactBands, MinimumWidthGeometryAndBoundaryValuesRemainLegible)
                 ASSERT_NE(slider, nullptr);
                 EXPECT_TRUE(slider->isVisible());
                 EXPECT_EQ(slider->getY(), mid->getY());
-                EXPECT_EQ(slider->getY(), 2);
+                EXPECT_EQ(slider->getY(), 24);
                 EXPECT_EQ(slider->getHeight(), 24);
                 EXPECT_GT(slider->getX(), previousRight);
                 EXPECT_GE(slider->getWidth(), slider->getName() == "Pan" ? 30 : 40);
+                EXPECT_GE(slider->getWidth(), slider->compactValueRequiredWidth(false));
                 previousRight = slider->getRight();
                 expectCompactBoundaryValuesFit(*slider);
             }
@@ -182,7 +185,20 @@ TEST(CompactBands, MinimumWidthGeometryAndBoundaryValuesRemainLegible)
                     EXPECT_TRUE(strip.getLocalBounds().contains(child->getBounds()));
                 }
             }
-            EXPECT_EQ(visibleControls, 4);
+            EXPECT_EQ(visibleControls, 8);
+            previousRight = 0;
+            for (const auto* action : {"Solo", "Swap L/R", "Invert left polarity", "Invert right polarity"}) {
+                auto* button = compactControl<juce::DrawableButton>(strip, title + " " + action);
+                ASSERT_NE(button, nullptr);
+                EXPECT_TRUE(button->isVisible());
+                EXPECT_TRUE(button->getWantsKeyboardFocus());
+                EXPECT_GE(button->getWidth(), 20);
+                EXPECT_GE(button->getHeight(), 20);
+                EXPECT_GT(button->getX(), previousRight);
+                EXPECT_LT(button->getBottom(), mid->getY());
+                EXPECT_EQ(strip.getComponentAt(button->getBounds().getCentre()), button);
+                previousRight = button->getRight();
+            }
             EXPECT_TRUE(foundName);
         }
     }
@@ -408,7 +424,7 @@ TEST(CompactBands, SuffixesAndInlineFullNamesIdentifyAllFourValues)
             auto* slider = compactControl<plugin_shared::ControlSlider>(strip, titles.at(index));
             ASSERT_EQ(slider, controls.at(index).getComponent());
             EXPECT_EQ(slider->compactValueText(), expected.at(index));
-            EXPECT_EQ(slider->getY(), 2);
+            EXPECT_EQ(slider->getY(), 24);
             EXPECT_EQ(slider->getHeight(), 24);
             if (width == 400) {
                 EXPECT_GE(slider->getWidth(), slider->compactValueRequiredWidth(true));
@@ -513,7 +529,7 @@ TEST(CompactBands, FullLayoutRestoresWithoutReplacingControlsOrAttachments)
     mid->setValue(static_cast<double>(BAND_GAIN_MIN_DB), juce::dontSendNotification);
     EXPECT_EQ(mid->compactValueText(), "-infM");
     EXPECT_EQ(mid->getTextFromValue(mid->getValue()), "-inf dB");
-    for (const auto* title : {"Low Recover", "Low Solo", "Low Link"}) {
+    for (const auto* title : {"Low Recover", "Low Link"}) {
         auto* control = compactControl<juce::Component>(strip, title);
         ASSERT_NE(control, nullptr);
         EXPECT_FALSE(control->isVisible());

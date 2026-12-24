@@ -4,6 +4,7 @@
 
 #include "MSControlEditor.h"
 #include "Parameters.h"
+#include "plugin-shared/ui/ChannelButtons.h"
 #include "plugin-shared/ui/EditorScale.h"
 #include "plugin-shared/ui/PluginLookAndFeel.h"
 #include "plugin-shared/ui/ProcessingToolbar.h"
@@ -60,8 +61,8 @@ constexpr int AUDITION_BUTTON_WIDTH {60};
 constexpr int LISTEN_CAPTION_WIDTH {48};
 /// Width of the Listen segments, which share it equally.
 constexpr int LISTEN_WIDTH {186};
-/// Width of the Swap, Invert L, and Invert R buttons, which sets the width of the Input card.
-constexpr int INPUT_BUTTON_WIDTH {88};
+/// Width of the Input heading above the centred column of square switches.
+constexpr int INPUT_BUTTON_WIDTH {52};
 /// Number of switches in the Input card.
 constexpr int INPUT_BUTTON_COUNT {3};
 /// Width of the title of the Bands card before the band count.
@@ -358,7 +359,9 @@ void MSControlEditor::layoutBands(const juce::Rectangle<int> card)
     const int lines = bandLineCount(area.getHeight(), shown);
     const int columns = BAND_SLIDERS / lines;
     const bool inOneLine = lines == 1;
-    constexpr int slidersX {BAND_NAME_WIDTH + TIGHT_GAP + SOLO_BUTTON_SIZE + CONTROL_GAP};
+    constexpr int channelSize {20};
+    constexpr int channelWidth {plugin_shared::ChannelButtons::width(channelSize)};
+    constexpr int slidersX {BAND_NAME_WIDTH + TIGHT_GAP + SOLO_BUTTON_SIZE + TIGHT_GAP + channelWidth + CONTROL_GAP};
     const int columnWidth = (area.getWidth() - slidersX - CONTROL_GAP * (columns - 1)) / columns;
     const auto columnOf = [columns, columnWidth](const juce::Rectangle<int> line, const int slider) {
         const int offset = slidersX + (columnWidth + CONTROL_GAP) * (slider % columns);
@@ -397,6 +400,11 @@ void MSControlEditor::layoutBands(const juce::Rectangle<int> card)
             firstLine.removeFromLeft(SOLO_BUTTON_SIZE).withSizeKeepingCentre(SOLO_BUTTON_SIZE, SOLO_BUTTON_SIZE)
         );
         row.solo.setVisible(visible);
+        firstLine.removeFromLeft(TIGHT_GAP);
+        row.channels.place(firstLine, channelSize);
+        for (auto* button : row.channels.buttons()) {
+            button->setVisible(visible);
+        }
         const std::array<juce::Slider*, BAND_SLIDER_COUNT> sliders {
             &row.mid.slider,
             &row.side.slider,
@@ -523,8 +531,8 @@ void MSControlEditor::layoutMainCards(juce::Rectangle<int> area, const std::span
 
     auto input = belowTitle(0);
     const int buttonGap = (input.getHeight() - BUTTON_HEIGHT * INPUT_BUTTON_COUNT) / (INPUT_BUTTON_COUNT - 1);
-    for (auto* toggle : {&swap.button, &invertLeft.button, &invertRight.button}) {
-        toggle->setBounds(input.removeFromTop(BUTTON_HEIGHT));
+    for (auto* toggle : inputChannels.buttons()) {
+        toggle->setBounds(input.removeFromTop(BUTTON_HEIGHT).withSizeKeepingCentre(BUTTON_HEIGHT, BUTTON_HEIGHT));
         input.removeFromTop(buttonGap);
     }
     const std::array<CaptionedSlider*, sliderCards> upper {&mid, &width, &pan};
@@ -577,8 +585,8 @@ void MSControlEditor::showControlCards(const bool shown)
     for (auto& title : mainCardTitles) {
         title.setVisible(shown);
     }
-    for (auto* toggle : {&swap, &invertLeft, &invertRight}) {
-        toggle->button.setVisible(shown);
+    for (auto* toggle : inputChannels.buttons()) {
+        toggle->setVisible(shown);
     }
     for (auto* captioned : {&mid, &side, &width, &recover, &pan, &output}) {
         captioned->caption.setVisible(shown);
@@ -596,6 +604,9 @@ void MSControlEditor::showControlCards(const bool shown)
     for (auto& row : bandRows) {
         row.name.setVisible(false);
         row.solo.setVisible(false);
+        for (auto* button : row.channels.buttons()) {
+            button->setVisible(false);
+        }
         for (auto& caption : row.captions) {
             caption.setVisible(false);
         }

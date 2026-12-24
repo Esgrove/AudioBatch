@@ -42,6 +42,10 @@ struct BandSignals final {
     LowpassSignals midLowpassed;
     /// Lowpasses of Side for each crossover.
     LowpassSignals sideLowpassed;
+    /// Quadrature Mid lowpasses for a band whose polarity switches mix Mid into Side.
+    LowpassSignals quadratureMidLowpassed;
+    /// Fullband quadrature Mid for the highest band.
+    std::vector<float> quadratureMidFull;
     /// Quadrature lowpasses of Side for each crossover, sharing the ordinary crossover delay.
     LowpassSignals quadratureLowpassed;
     /// Fullband quadrature Side, the reference of the quadrature bands.
@@ -50,12 +54,14 @@ struct BandSignals final {
 
 /// Which outputs of one partition the caller needs. The raw signal history advances either way.
 /// The lowpasses are the ordinary Mid and Side lowpasses,
-/// and the quadrature outputs the quadrature Side lowpasses and the fullband quadrature Side.
+/// and the quadrature outputs the quadrature lowpasses and fullband outputs of Mid and Side.
 struct BankRequest final {
     /// Whether the ordinary Mid and Side lowpasses are computed.
     bool lowpasses {true};
-    /// Whether the quadrature lowpasses and the fullband quadrature Side are computed.
+    /// Whether to compute the quadrature Side lowpasses and fullband signal.
     bool quadrature {false};
+    /// Whether routing also needs the quadrature Mid lowpasses and fullband signal.
+    bool quadratureMid {false};
 };
 
 /// The background thread that designs kernels while the crossovers move during real-time playback.
@@ -175,7 +181,9 @@ private:
     bool partitionCrossfades {false};
     /// Whether buffers and initial kernels have been prepared and remain valid for processing.
     bool prepared {false};
-    /// Whether the latest pushed partition's quadrature outputs are computed.
+    /// Whether the latest pushed partition's quadrature Mid outputs are computed.
+    bool quadratureMidComputed {false};
+    /// Whether the latest pushed partition's quadrature Side outputs are computed.
     bool quadratureComputed {false};
     /// Sample rate the bank was prepared for.
     double sampleRate {REFERENCE_SAMPLE_RATE};

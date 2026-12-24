@@ -8,6 +8,7 @@
 
 #include "Parameters.h"
 #include "plugin-shared/ParameterSupport.h"
+#include "plugin-shared/ui/ChannelButtons.h"
 #include "plugin-shared/ui/ContextMenu.h"
 #include "plugin-shared/ui/ControlSlider.h"
 #include "plugin-shared/ui/CorrelationMeter.h"
@@ -91,6 +92,8 @@ inline constexpr std::size_t BAND_SLIDER_COUNT {4};
 struct BandTrimRow final {
     /// Name of the band, such as "Low", which depends on the band count.
     juce::Label name;
+    /// Channel routing for this band only, unavailable on mono input.
+    plugin_shared::ChannelButtons channels;
     /// Solos the band, shown as headphones.
     juce::DrawableButton solo {"Solo", juce::DrawableButton::ImageFitted};
     /// Binds the Solo button to the band's solo parameter. Declared after the button, so it detaches first.
@@ -269,12 +272,8 @@ private:
 
     /// Titles of the Input, Levels, Image, and Output cards.
     std::array<juce::Label, MAIN_CARD_COUNT> mainCardTitles;
-    /// Swap of the input channels.
-    ParameterToggle swap;
-    /// Polarity inversion of the left input.
-    ParameterToggle invertLeft;
-    /// Polarity inversion of the right input.
-    ParameterToggle invertRight;
+    /// Global input routing, independent of the band controls.
+    plugin_shared::ChannelButtons inputChannels;
     /// Mid source trim.
     CaptionedSlider mid;
     /// Side source trim.

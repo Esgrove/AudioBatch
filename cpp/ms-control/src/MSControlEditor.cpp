@@ -507,6 +507,15 @@ void MSControlEditor::configureBands()
             "With Delta, only what the processing changes in them"
         );
         content.addAndMakeVisible(row.solo);
+        row.channels.bind(
+            content,
+            owner.getParameters(),
+            owner.getHistory(),
+            prefix,
+            swapParameterId(band),
+            invertLeftParameterId(band),
+            invertRightParameterId(band)
+        );
         row.soloAttachment = std::make_unique<plugin_shared::HistoryButtonAttachment>(
             owner.getParameters(), bandSoloParameterId(band), row.solo, owner.getHistory()
         );
@@ -665,26 +674,8 @@ void MSControlEditor::configureMainControls()
     for (std::size_t card = 0; card < mainCardTitles.size(); ++card) {
         configureCardTitle(mainCardTitles.at(card), MAIN_CARD_TITLES.at(card), MAIN_CARD_TITLE_IDS.at(card), content);
     }
-    bindToggle(
-        swap, content, owner, SWAP_ID, "Swap L/R", "Swap L/R", "Swaps the input channels before the other processing"
-    );
-    bindToggle(
-        invertLeft,
-        content,
-        owner,
-        INVERT_LEFT_ID,
-        "Invert L",
-        "Invert left polarity",
-        "Inverts the polarity of the left input"
-    );
-    bindToggle(
-        invertRight,
-        content,
-        owner,
-        INVERT_RIGHT_ID,
-        "Invert R",
-        "Invert right polarity",
-        "Inverts the polarity of the right input"
+    inputChannels.bind(
+        content, owner.getParameters(), owner.getHistory(), {}, SWAP_ID, INVERT_LEFT_ID, INVERT_RIGHT_ID
     );
     bindCaptionedSlider(
         mid, content, owner, MID_ID, "Mid", "Level of Mid, what both channels share. Double-click to reset"
@@ -858,7 +849,7 @@ void MSControlEditor::updateDimming()
     {
         setDimmed(*control, noSide);
     }
-    setDimmed(swap.button, monoInput);
+    setDimmed(inputChannels.swap, monoInput);
     setDimmed(mid.caption, noMid);
     setDimmed(mid.control.slider, noMid);
     setDimmed(recover.control.slider, noSide || !recoveryPossible);
@@ -870,6 +861,9 @@ void MSControlEditor::updateDimming()
     };
     dimBandCaptions(bandColumnCaptions);
     for (auto& row : bandRows) {
+        for (auto* button : row.channels.buttons()) {
+            button->setEnabled(!monoInput);
+        }
         dimBandCaptions(row.captions);
         setDimmed(row.mid.slider, noMid);
         setDimmed(row.side.slider, noSide);
@@ -879,7 +873,7 @@ void MSControlEditor::updateDimming()
          std::array<juce::Component*, 8> {
              &pan.control.slider,
              &pan.caption,
-             &invertRight.button,
+             &inputChannels.invertRight,
              &mono.button,
              &sideMeter,
              &correlationMeter,

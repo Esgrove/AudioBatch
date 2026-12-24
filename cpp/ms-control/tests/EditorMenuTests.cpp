@@ -209,6 +209,9 @@ juce::StringArray parameterButtonIds()
     juce::StringArray ids {SWAP_ID, INVERT_LEFT_ID, INVERT_RIGHT_ID, MONO_ID, DELTA_ID, BYPASS_ID};
     for (std::size_t band = 0; band < MAX_BANDS; ++band) {
         ids.add(bandSoloParameterId(band));
+        ids.add(swapParameterId(band));
+        ids.add(invertLeftParameterId(band));
+        ids.add(invertRightParameterId(band));
     }
     return ids;
 }

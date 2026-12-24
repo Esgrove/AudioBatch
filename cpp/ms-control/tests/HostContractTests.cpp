@@ -5,6 +5,7 @@
 
 #include "MSControlProcessor.h"
 #include "Parameters.h"
+#include "plugin-shared/tests/BandRoutingTestSupport.h"
 
 #include <gtest/gtest.h>
 
@@ -185,5 +186,16 @@ TEST(HostContracts, ProcessingBeforePreparationStaysFinite)
             processor.releaseResources();
         }
     }
+}
+/// Routing precedes band trims and recovery, even when automated after preparation.
+TEST(HostContracts, BandRoutingPrecedesRecoveryAndIgnoresMonoInput)
+{
+    plugin_shared::test::expectBandRouting<MSControlProcessor>(RECOVER_ID, true);
+}
+
+/// Delta subtracts the unrouted solo and returns to exact silence after releasing all switches.
+TEST(HostContracts, BandRoutingGlidesAgainstDryDelta)
+{
+    plugin_shared::test::expectRoutingDelta<MSControlProcessor>(0);
 }
 }  // namespace esgrove::ms_control::test

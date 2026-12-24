@@ -105,6 +105,9 @@ void activate(MSControlProcessor& processor, const bool recovery)
     setPlain(processor, PAN_ID, -30.0F);
     setPlain(processor, OUTPUT_GAIN_ID, -2.0F);
     for (std::size_t band = 0; band < MAX_BANDS; ++band) {
+        setPlain(processor, swapParameterId(band), 1.0F);
+        setPlain(processor, invertLeftParameterId(band), 1.0F);
+        setPlain(processor, invertRightParameterId(band), band == 0 ? 1.0F : 0.0F);
         setPlain(processor, bandMidParameterId(band), -1.0F + static_cast<float>(band));
         setPlain(processor, bandSideParameterId(band), 1.5F);
         setPlain(processor, bandWidthParameterId(band), 0.8F + 0.2F * static_cast<float>(band));

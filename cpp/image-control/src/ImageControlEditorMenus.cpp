@@ -146,6 +146,9 @@ void ImageControlEditor::configureContextMenus()
             addSlider(slider, parameterId);
         }
         addButton(strip.getSoloButton(), soloParameterId(band));
+        for (auto* button : strip.getChannelButtons()) {
+            addButton(*button, button->getComponentID());
+        }
         contextMenus.addSection(*correlationMeters.at(band), correlationSection(*correlationMeters.at(band)));
         contextMenus.addSection(*historyLanes.at(band), bandHistory);
     }

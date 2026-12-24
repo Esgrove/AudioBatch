@@ -88,6 +88,8 @@ Read the architecture section of the area you change before changing DSP, state,
   the linear-phase filter design, partitioned convolution, and crossover bank,
   the minimum-phase Linkwitz-Riley splitter and quadrature allpass pair,
   and the phase switch that fades between the modes.
+  `plugin-shared/dsp/BandRouting.h` applies the same gliding channel switches to ordinary and quadrature Mid and Side.
+  `plugin-shared/ui/ChannelButtons.h` binds the switches to each band and to MS Control's global input.
   `plugin-shared/state/` holds the `EditableProcessor` base,
   the sound snapshots and codecs, the history, and the preset library,
   and `plugin-shared/ui/` the slider, the radio choice with its indicator and segment styles, the band Solo button,
@@ -163,8 +165,13 @@ Shared code must keep both plugins' contracts, so test a shared change against b
 
 - **Parameter ids and version hints are persistence and automation contracts.**
   Never rename, remove, reorder, or re-hint an existing parameter.
-  Append a new parameter at the end of the layout in `Parameters.cpp` with the next version hint, currently 10,
+  The band routing switches have hint 10.
+  Append a new parameter at the end of the layout in `Parameters.cpp` with the next version hint, currently 11,
   and give it a default that keeps older projects sounding the same.
+- **Band routing precedes the source trims.** Swap L/R first, then invert left and right independently.
+  Recover uses the routed quadrature Side, which can come from Mid. Keep the Delta reference unrouted.
+  Disable band routing on mono input without changing saved values.
+  ImageControl's compact strips keep Solo and the three routing buttons above the four values.
 - **Every parameter is a `FiniteParameter`.**
   It rejects non-finite values and invalid text while keeping the previous value.
 - **Neutral settings are bit-exact transparent in linear-phase mode**, the default.
@@ -190,6 +197,7 @@ Shared code must keep both plugins' contracts, so test a shared change against b
 - **Saved state stays loadable.**
   Host state holds the parameter tree, the comparison state, and the editor state.
   Sound snapshots, comparison state, and preset files carry their own version constants.
+  Both plugins save band routing in sound state version 4. Versions 1 through 3 load with all routing switches off.
   Missing properties and parameters restore from fixed defaults, and older states load without a gain-derived migration.
   Bump a version constant only with a tested migration or fallback for the older format.
 - **Threads keep their ownership.**
@@ -207,7 +215,7 @@ Shared code must keep both plugins' contracts, so test a shared change against b
 - **Parameter ids and version hints are persistence and automation contracts**, as in ImageControl.
   Every parameter of the first version has hint 1, Phase and Slope have hint 2,
   Delta, Mono, and the band solos have hint 3, the third crossover and the fourth band have hint 4,
-  and new parameters append with the next hint, currently 5.
+  and the band routing switches have hint 5. Append new parameters with the next hint, currently 6.
   The band count keeps its id and position, and its choices are two, three, and four bands.
   The Listen parameter keeps its Delta choice, which plays Stereo with Delta, for hosts and saved projects.
 - **Zero latency and no tail in minimum-phase mode**, the default.
@@ -218,12 +226,12 @@ Shared code must keep both plugins' contracts, so test a shared change against b
   and the processor publishes the latency of a Phase change as ImageControl does.
 - **Neutral settings are bit-exact transparent** for every layout.
   In minimum-phase mode the output is the input with zero latency, through `MidSideStrip::isSettledNeutral`,
-  for every band count, because bands with neutral trims and no muting Solo skip the crossovers.
+  for every band count, because bands with neutral trims and routing and no muting Solo skip the crossovers.
   In linear-phase mode the output is the input delayed by the latency, bit for bit, for every band count.
 - **Every control glides from the first sample of the block that changed it**,
   so real-time and offline renders and any host block split give the same output.
 - **Mono to mono, stereo to stereo, and mono to stereo main buses are supported.**
-  Mono to stereo is stereo processing of identical channels.
+  Mono to stereo processes identical channels with band routing disabled, but the input polarity switches still act.
   A block processed before preparation never reads past the buffer's channels,
   and linear-phase mode clears it until the bank is prepared, as ImageControl does.
 - **Real-time callbacks do not allocate, lock, block, print, or log.**

@@ -159,7 +159,7 @@ void LinearPhaseBank::completePartition() noexcept
 /// The outputs only read the retained history, so a caller may compute them any time before the next push,
 /// such as when a control that needs them changes partway through reading the partition.
 /// The lowpasses are the ordinary Mid and Side lowpasses,
-/// and the quadrature outputs the quadrature Side lowpasses and the fullband quadrature Side, for stereo only.
+/// and the quadrature outputs the quadrature lowpasses and fullband outputs of Mid and Side, for stereo only.
 /// Every output of one partition uses the same kernels, with the crossfade captured when it was pushed.
 void LinearPhaseBank::computeSignals(const BankRequest& request, BandSignals& signals)
 {
@@ -170,6 +170,16 @@ void LinearPhaseBank::computeSignals(const BankRequest& request, BandSignals& si
             lowpassSignal(sideConvolver, std::span(signals.sideLowpassed).first(crossoverCount), partitionCrossfades);
         }
         lowpassesComputed = true;
+    }
+    if (request.quadratureMid && stereo && !quadratureMidComputed) {
+        lowpassSignal(
+            midConvolver,
+            std::span(signals.quadratureMidLowpassed).first(crossoverCount),
+            partitionCrossfades,
+            crossoverCount
+        );
+        convolveSignal(midConvolver, crossoverCount * 2, signals.quadratureMidFull, partitionCrossfades);
+        quadratureMidComputed = true;
     }
     if (request.quadrature && stereo && !quadratureComputed) {
         lowpassSignal(
@@ -246,7 +256,9 @@ void LinearPhaseBank::processPartition(
 )
 {
     pushPartition(input, delayed);
-    computeSignals({.lowpasses = request.lowpasses, .quadrature = request.lowpasses && request.quadrature}, signals);
+    if (request.lowpasses) {
+        computeSignals(request, signals);
+    }
     completePartition();
 }
 
@@ -289,6 +301,7 @@ void LinearPhaseBank::pushPartition(const juce::AudioBuffer<float>& input, juce:
     }
     partitionCrossfades = switchPending.load(std::memory_order_acquire);
     lowpassesComputed = false;
+    quadratureMidComputed = false;
     quadratureComputed = false;
 }
 

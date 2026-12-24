@@ -200,6 +200,9 @@ enum class HistoryTraces : std::uint8_t {
 [[nodiscard]] juce::String panParameterId(std::size_t band);
 [[nodiscard]] juce::String recoverParameterId(std::size_t band);
 [[nodiscard]] juce::String sideGainParameterId(std::size_t band);
+[[nodiscard]] juce::String invertLeftParameterId(std::size_t band);
+[[nodiscard]] juce::String invertRightParameterId(std::size_t band);
+[[nodiscard]] juce::String swapParameterId(std::size_t band);
 [[nodiscard]] juce::String soloParameterId(std::size_t band);
 [[nodiscard]] juce::String widthParameterId(std::size_t band);
 

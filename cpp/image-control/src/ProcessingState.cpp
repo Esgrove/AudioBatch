@@ -17,8 +17,10 @@ namespace esgrove::image_control
 {
 namespace
 {
-/// Sound state version written by this version, which added the phase mode and the slope.
-constexpr int SOUND_STATE_VERSION {3};
+/// Sound state version written by this version, which added band routing.
+constexpr int SOUND_STATE_VERSION {4};
+/// First sound version with per-band channel routing.
+constexpr int ROUTING_SOUND_STATE_VERSION {4};
 /// First sound state version with the full-band parameters.
 constexpr int FULL_BAND_SOUND_STATE_VERSION {2};
 /// First sound state version with the phase mode and slope parameters.
@@ -31,7 +33,7 @@ plugin_shared::SoundSchema makeSoundSchema()
     for (std::size_t band = 0; band < BAND_COUNT; ++band) {
         audition.push_back(soloParameterId(band));
     }
-    return {
+    plugin_shared::SoundSchema schema {
         .pluginIdentity = "com.esgrove.imagecontrol",
         .soundStateVersion = SOUND_STATE_VERSION,
         // Version-one states lack the full-band stage, which the unity gains and Width leave unchanged.
@@ -52,6 +54,16 @@ plugin_shared::SoundSchema makeSoundSchema()
             .lockFolder = "Library/Caches/com.esgrove.imagecontrol",
         },
     };
+    for (std::size_t band = 0; band < BAND_COUNT; ++band) {
+        for (const auto& parameterId :
+             {swapParameterId(band), invertLeftParameterId(band), invertRightParameterId(band)})
+        {
+            schema.addedParameters.push_back(
+                {.id = parameterId, .neutralValue = 0.0F, .version = ROUTING_SOUND_STATE_VERSION}
+            );
+        }
+    }
+    return schema;
 }
 }  // namespace
 

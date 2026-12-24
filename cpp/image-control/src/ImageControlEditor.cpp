@@ -484,6 +484,12 @@ void ImageControlEditor::applyViewSettings()
     // Keep consuming preset completions and observing edits even while the second row is collapsed.
     processingToolbar.refresh();
     updateHistoryButtons();
+    const bool stereoInput = imageControlProcessor.getMainBusNumInputChannels() == 2;
+    for (const auto& strip : bandStrips) {
+        for (auto* button : strip->getChannelButtons()) {
+            button->setEnabled(stereoInput);
+        }
+    }
     // Flush any queued host restore before observing the dirty flag its live-tree callbacks update.
     const auto& editorState = imageControlProcessor.getEditorState();
     if (viewSettingsDirty || layoutGeneration != imageControlProcessor.getHistory().generation()) {
@@ -533,8 +539,9 @@ void ImageControlEditor::updateDisplayDisclosures()
     spectrogramDisclosure.setExpanded(!spectrogramHidden);
     correlationDisclosure.setExpanded(correlationShown);
     historyDisclosure.setExpanded(historyShown);
-    const juce::String bandAction
-        = compactBandControls ? "Expand band controls" : "Collapse band controls to Mid, Side, Width, and Pan";
+    const juce::String bandAction = compactBandControls
+        ? "Expand band controls"
+        : "Collapse band controls to Solo, channel switches, Mid, Side, Width, and Pan";
     if (bandControlsDisclosure.getToggleState() == compactBandControls
         || bandControlsDisclosure.getTitle() != bandAction)
     {

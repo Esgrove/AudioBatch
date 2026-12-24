@@ -5,6 +5,7 @@
 
 #include "Parameters.h"
 #include "plugin-shared/state/ParameterHistory.h"
+#include "plugin-shared/ui/ChannelButtons.h"
 #include "plugin-shared/ui/Explanations.h"
 #include "plugin-shared/ui/HistoryAttachments.h"
 #include "plugin-shared/ui/PluginLookAndFeel.h"
@@ -16,6 +17,7 @@
 #include <cmath>
 #include <cstddef>
 #include <memory>
+#include <numeric>
 #include <utility>
 
 namespace esgrove::image_control
@@ -57,16 +59,20 @@ constexpr double RECOVER_WHEEL_STEP_PERCENT {1.0};
 constexpr double PAN_WHEEL_STEP {1.0};
 /// Height of the compact editable value row, in pixels.
 constexpr int COMPACT_VALUE_HEIGHT {24};
-/// Narrow inset leaves room for four compact values at the minimum 180-pixel column width.
+/// Narrow inset leaves room for four compact values at the minimum 167-pixel column width.
 constexpr int COMPACT_MARGIN {2};
 /// Gap between compact numeric fields, in pixels.
 constexpr int COMPACT_VALUE_GAP {2};
-/// Relative field widths at a 180-pixel column: gains keep signed tenths, Width keeps hundredths, and Pan four glyphs.
-constexpr std::array COMPACT_FIELD_WEIGHTS {49, 49, 40, 32};
+/// Field widths in the narrowest column: gains keep signed tenths, Width keeps hundredths, and Pan four glyphs.
+constexpr std::array COMPACT_FIELD_WEIGHTS {43, 43, 40, 31};
 /// Total field allocation units, excluding gaps.
-constexpr int COMPACT_TOTAL_FIELD_WEIGHT {170};
+constexpr int COMPACT_TOTAL_FIELD_WEIGHT {
+    std::accumulate(COMPACT_FIELD_WEIGHTS.begin(), COMPACT_FIELD_WEIGHTS.end(), 0),
+};
 
-static_assert(BAND_STRIP_COMPACT_HEIGHT == COMPACT_MARGIN * 2 + COMPACT_VALUE_HEIGHT);
+static_assert(
+    BAND_STRIP_COMPACT_HEIGHT == COMPACT_MARGIN * 2 + HEADER_ROW_HEIGHT + COMPACT_VALUE_GAP + COMPACT_VALUE_HEIGHT
+);
 
 static_assert(
     BAND_STRIP_MIN_HEIGHT == MARGIN * 2 + HEADER_ROW_HEIGHT * 2 + SLIDER_ROWS * (SLIDER_LABEL_HEIGHT + SLIDER_HEIGHT),
@@ -175,6 +181,15 @@ BandStrip::BandStrip(
         parameters, soloParameterId(band), soloButton, history
     );
     addAndMakeVisible(soloButton);
+    channels.bind(
+        *this,
+        parameters,
+        history,
+        bandName(band) + " ",
+        swapParameterId(band),
+        invertLeftParameterId(band),
+        invertRightParameterId(band)
+    );
 
     midSlider.onDragStart = [this] {
         linkedGeneration = history.generation();
@@ -227,9 +242,12 @@ BandStrip::BandStrip(
     linkButton.setWantsKeyboardFocus(true);
     int focusOrder = 1;
     for (auto* control :
-         std::array<juce::Component*, 7> {
+         std::array<juce::Component*, 10> {
              &soloButton,
              &linkButton,
+             &channels.swap,
+             &channels.invertLeft,
+             &channels.invertRight,
              &midSlider,
              &sideSlider,
              &widthSlider,
@@ -257,6 +275,12 @@ BandStrip::~BandStrip()
     widthAttachment.reset();
     recoverAttachment.reset();
     soloAttachment.reset();
+}
+
+/// Exposes the switches for host menus and live bus layout updates without transferring ownership.
+std::array<plugin_shared::ChannelButton*, 3> BandStrip::getChannelButtons() noexcept
+{
+    return channels.buttons();
 }
 
 /// Returns every slider of the strip with its parameter, in the order of the rows.
@@ -296,7 +320,7 @@ void BandStrip::discardPendingEdits()
 }
 
 /// Finishes edits before changing geometry, retaining controls, attachments, tooltips, and editor-only Link state.
-/// Focus on controls hidden by compaction moves to Mid. Focus on the four retained values stays on its slider.
+/// Focus on hidden controls moves to Mid. The icons and the four retained values keep focus.
 void BandStrip::setCompact(const bool shouldBeCompact)
 {
     if (compact == shouldBeCompact) {
@@ -304,7 +328,10 @@ void BandStrip::setCompact(const bool shouldBeCompact)
     }
     juce::Component::SafePointer<juce::Component> focusedControl;
     for (auto* control :
-         std::array<juce::Component*, 7> {
+         std::array<juce::Component*, 10> {
+             &channels.swap,
+             &channels.invertLeft,
+             &channels.invertRight,
              &midSlider,
              &sideSlider,
              &widthSlider,
@@ -329,7 +356,7 @@ void BandStrip::setCompact(const bool shouldBeCompact)
     widthSlider.setCompactValue(compact ? "W" : "");
     panSlider.setCompactValue(compact ? "P" : "");
     for (auto* control :
-         std::array<juce::Component*, 10> {
+         std::array<juce::Component*, 9> {
              &nameLabel,
              &rangeLabel,
              &midLabel,
@@ -338,7 +365,6 @@ void BandStrip::setCompact(const bool shouldBeCompact)
              &recoverLabel,
              &panLabel,
              &recoverSlider,
-             &soloButton,
              &linkButton,
          })
     {
@@ -346,9 +372,7 @@ void BandStrip::setCompact(const bool shouldBeCompact)
     }
     resized();
     if (focusedControl != nullptr && isShowing()) {
-        if (compact && focusedControl.getComponent() != &midSlider && focusedControl.getComponent() != &sideSlider
-            && focusedControl.getComponent() != &widthSlider && focusedControl.getComponent() != &panSlider)
-        {
+        if (!focusedControl->isVisible()) {
             midSlider.grabKeyboardFocus();
         } else {
             focusedControl->grabKeyboardFocus();
@@ -388,14 +412,23 @@ void BandStrip::paint(juce::Graphics& graphics)
     graphics.fillRoundedRectangle(getLocalBounds().toFloat(), plugin_shared::corner_radius::PANEL);
 }
 
-/// Uses one compact row of four values, with inline full names only when their worst-case glyphs fit together.
+/// Compact strips keep Solo and routing above the four values so even the narrowest fields retain their full width.
 /// Expanded headings share a row only when both full labels fit and the editor permits the shared inline layout.
 /// Otherwise the range keeps its own row. A gap takes at most 16 spare pixels before the five fixed-font slider rows,
 /// which share the remaining height evenly without interrupting their editors or gestures.
 void BandStrip::resized()
 {
     if (compact) {
-        auto values = getLocalBounds().reduced(COMPACT_MARGIN).removeFromTop(COMPACT_VALUE_HEIGHT);
+        auto content = getLocalBounds().reduced(COMPACT_MARGIN);
+        constexpr int iconWidth {
+            HEADER_ROW_HEIGHT + SOLO_GAP + plugin_shared::ChannelButtons::width(HEADER_ROW_HEIGHT),
+        };
+        auto icons = content.removeFromTop(HEADER_ROW_HEIGHT).withSizeKeepingCentre(iconWidth, HEADER_ROW_HEIGHT);
+        soloButton.setBounds(icons.removeFromLeft(HEADER_ROW_HEIGHT));
+        icons.removeFromLeft(SOLO_GAP);
+        channels.place(icons, HEADER_ROW_HEIGHT);
+        content.removeFromTop(COMPACT_VALUE_GAP);
+        auto values = content.removeFromTop(COMPACT_VALUE_HEIGHT);
         const int fieldSpace = std::max(0, values.getWidth() - COMPACT_VALUE_GAP * 3);
         const std::array controls {&midSlider, &sideSlider, &widthSlider, &panSlider};
         std::array<int, controls.size()> fullNameWidths {};
@@ -447,7 +480,12 @@ void BandStrip::resized()
     static_assert(rows.size() == SLIDER_ROWS);
     for (const auto& [label, slider] : rows) {
         auto row = area.removeFromTop(rowHeight);
-        label->setBounds(row.removeFromTop(SLIDER_LABEL_HEIGHT));
+        auto caption = row.removeFromTop(SLIDER_LABEL_HEIGHT);
+        if (label == &midLabel) {
+            constexpr int channelWidth {plugin_shared::ChannelButtons::width(SLIDER_LABEL_HEIGHT)};
+            channels.place(caption.removeFromRight(channelWidth), SLIDER_LABEL_HEIGHT);
+        }
+        label->setBounds(caption);
         slider->setBounds(row.removeFromTop(SLIDER_HEIGHT));
     }
 }

@@ -7,6 +7,7 @@
 #pragma once
 
 #include "Parameters.h"
+#include "plugin-shared/dsp/BandRouting.h"
 #include "plugin-shared/dsp/SmoothedGain.h"
 
 #include <array>
@@ -51,6 +52,8 @@ struct StripTargets final {
     BandValues bandWidths {UNITY_BANDS};
     /// Whether each band is soloed. Solos of the bands in use mute the other bands.
     BandSolos bandSolos {};
+    /// Stereo routing after splitting and before trims.
+    std::array<plugin_shared::BandRouting, MAX_BANDS> routing {};
     /// Number of bands, from MIN_BANDS to MAX_BANDS.
     int bandCount {static_cast<int>(MIN_BANDS)};
     /// How Pan moves the signal.
@@ -116,6 +119,8 @@ struct StripValues final {
     BandValues bandWidths {UNITY_BANDS};
     /// How much of each band is heard, 1 unless the solos of other bands mute it.
     BandValues bandLevels {UNITY_BANDS};
+    /// Stereo routing after splitting and before trims.
+    std::array<plugin_shared::RoutingWeights, MAX_BANDS> routing {};
     /// Weight of the single band, and of the two-, three-, and four-band topologies after it. They sum to 1.
     /// The single band carries the whole weight while every trim of the bands in use is neutral and no solo mutes one.
     std::array<float, TOPOLOGY_COUNT> topologies {1.0F};
@@ -196,6 +201,8 @@ private:
     std::array<plugin_shared::SmoothedGain, MAX_BANDS> bandWidthSmoothers;
     /// How much of each band is heard.
     std::array<plugin_shared::SmoothedGain, MAX_BANDS> bandLevelSmoothers;
+    /// Stereo routing after splitting and before trims.
+    std::array<plugin_shared::RoutingGlides, MAX_BANDS> routingGlides {};
     /// Weight of each band topology.
     std::array<plugin_shared::SmoothedGain, TOPOLOGY_COUNT> topologySmoothers;
     /// Crossover frequencies in Hz.

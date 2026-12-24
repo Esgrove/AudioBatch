@@ -18,6 +18,7 @@
 
 #include <gtest/gtest.h>
 
+#include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include <algorithm>
@@ -392,6 +393,35 @@ TEST(LinearPhase, RecoveryAddsTheQuadratureSideWithoutFilteringMid)
     EXPECT_NEAR(std::sqrt(midEnergy / inputEnergy), 1.0, 0.01);
     EXPECT_LT(sideEnergy, 1.0e-12);
     EXPECT_LT(std::abs(crossEnergy) / inputEnergy, 0.01);
+}
+
+/// Recovery already reads quadrature Side when an inversion starts partway through a partition.
+/// Muting Mid and narrowing the soloed band isolates the new quadrature Mid contribution.
+TEST(LinearPhase, InversionRequestsWarmQuadratureMidAfterSideInTheSamePartition)
+{
+    constexpr int start = 40 * plugin_shared::PARTITION_SIZE + 37;
+    constexpr int samples = start + 5 * plugin_shared::PARTITION_SIZE;
+    auto actual = midSideSine(samples, 1000.0, 0.5, 0.0);
+    StripTargets targets {.midGain = 0.0F, .width = 0.0F, .recovery = 1.0F};
+    targets.bandSolos[1] = true;
+    LinearPhaseStrip strip;
+    strip.setTargets(targets);
+    strip.prepare(TEST_SAMPLE_RATE, 2);
+    juce::AudioBuffer<float> before(actual.getArrayOfWritePointers(), 2, start);
+    strip.process(before, 2);
+    targets.routing[1].invertRight = true;
+    strip.setTargets(targets);
+    juce::AudioBuffer<float> after(actual.getArrayOfWritePointers(), 2, start, samples - start);
+    strip.process(after, 2);
+    strip.release();
+    const auto reference = renderStrip(targets, midSideSine(samples, 1000.0, 0.5, 0.0));
+    ASSERT_GT(reference.getMagnitude(start, plugin_shared::PARTITION_SIZE), 0.4F);
+    juce::SmoothedValue<float> weight(0.0F);
+    weight.reset(TEST_SAMPLE_RATE, SMOOTHING_SECONDS);
+    weight.setTargetValue(1.0F);
+    for (int sample = start; sample < samples; ++sample) {
+        ASSERT_EQ(actual.getSample(0, sample), weight.getNextValue() * reference.getSample(0, sample)) << sample;
+    }
 }
 
 /// Delta subtracts the delayed input, so neutral band trims with recovery engaged at Width 1 are silent,

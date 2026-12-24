@@ -4,6 +4,7 @@
 #include "dsp/StripControls.h"
 
 #include "Parameters.h"
+#include "plugin-shared/dsp/BandRouting.h"
 #include "plugin-shared/dsp/SmoothedGain.h"
 
 #include <juce_core/juce_core.h>
@@ -62,8 +63,8 @@ std::size_t playedTopology(const StripTargets& targets, const BandValues& levels
 {
     const std::size_t bands = usedBands(targets);
     for (std::size_t band = 0; band < bands; ++band) {
-        if (!isUnity(targets.bandMidGains[band]) || !isUnity(targets.bandSideGains[band])
-            || !isUnity(targets.bandWidths[band]) || !isUnity(levels[band]))
+        if (targets.routing[band] != plugin_shared::BandRouting {} || !isUnity(targets.bandMidGains[band])
+            || !isUnity(targets.bandSideGains[band]) || !isUnity(targets.bandWidths[band]) || !isUnity(levels[band]))
         {
             return bands - 1;
         }
@@ -106,6 +107,11 @@ void StripControls::forEachSmoother(const Function& function)
             function(smoother);
         }
     }
+    for (auto& routing : routingGlides) {
+        function(routing.swap);
+        function(routing.invertLeft);
+        function(routing.invertRight);
+    }
     for (auto& smoother : crossoverSmoothers) {
         function(smoother);
     }
@@ -145,6 +151,7 @@ StripValues StripControls::currentValues() const noexcept
         values.bandSideGains[band] = bandSideSmoothers[band].getCurrentValue();
         values.bandWidths[band] = bandWidthSmoothers[band].getCurrentValue();
         values.bandLevels[band] = bandLevelSmoothers[band].getCurrentValue();
+        values.routing[band] = routingGlides[band].current();
     }
     for (std::size_t topology = 0; topology < TOPOLOGY_COUNT; ++topology) {
         values.topologies[topology] = topologySmoothers[topology].getCurrentValue();
@@ -182,6 +189,7 @@ StripValues StripControls::nextValues() noexcept
         values.bandSideGains[band] = bandSideSmoothers[band].getNextValue();
         values.bandWidths[band] = bandWidthSmoothers[band].getNextValue();
         values.bandLevels[band] = bandLevelSmoothers[band].getNextValue();
+        values.routing[band] = routingGlides[band].next();
     }
     for (std::size_t topology = 0; topology < TOPOLOGY_COUNT; ++topology) {
         values.topologies[topology] = topologySmoothers[topology].getNextValue();
@@ -200,14 +208,15 @@ bool StripControls::isSmoothing() const noexcept
             return smoother.isSmoothing();
         });
     };
-    return swapSmoother.isSmoothing() || leftPolaritySmoother.isSmoothing() || rightPolaritySmoother.isSmoothing()
-        || midGainSmoother.isSmoothing() || sideGainSmoother.isSmoothing() || widthSmoother.isSmoothing()
-        || recoverySmoother.isSmoothing() || allpassSmoother.isSmoothing() || panSmoother.isSmoothing()
-        || transferSmoother.isSmoothing() || outputGainSmoother.isSmoothing() || stereoSmoother.isSmoothing()
-        || midListenSmoother.isSmoothing() || sideListenSmoother.isSmoothing() || deltaSmoother.isSmoothing()
-        || wetSmoother.isSmoothing() || monoSmoother.isSmoothing() || moving(bandMidSmoothers)
-        || moving(bandSideSmoothers) || moving(bandWidthSmoothers) || moving(bandLevelSmoothers)
-        || moving(topologySmoothers) || moving(crossoverSmoothers);
+    return std::ranges::any_of(routingGlides, &plugin_shared::RoutingGlides::moving) || swapSmoother.isSmoothing()
+        || leftPolaritySmoother.isSmoothing() || rightPolaritySmoother.isSmoothing() || midGainSmoother.isSmoothing()
+        || sideGainSmoother.isSmoothing() || widthSmoother.isSmoothing() || recoverySmoother.isSmoothing()
+        || allpassSmoother.isSmoothing() || panSmoother.isSmoothing() || transferSmoother.isSmoothing()
+        || outputGainSmoother.isSmoothing() || stereoSmoother.isSmoothing() || midListenSmoother.isSmoothing()
+        || sideListenSmoother.isSmoothing() || deltaSmoother.isSmoothing() || wetSmoother.isSmoothing()
+        || monoSmoother.isSmoothing() || moving(bandMidSmoothers) || moving(bandSideSmoothers)
+        || moving(bandWidthSmoothers) || moving(bandLevelSmoothers) || moving(topologySmoothers)
+        || moving(crossoverSmoothers);
 }
 
 /// Jumps every glide to its target, so processing continues without a glide.
@@ -258,6 +267,7 @@ void StripControls::setTargets(const StripTargets& targets) noexcept
         bandMidSmoothers[band].setTargetValue(targets.bandMidGains[band]);
         bandSideSmoothers[band].setTargetValue(targets.bandSideGains[band]);
         bandWidthSmoothers[band].setTargetValue(targets.bandWidths[band]);
+        routingGlides[band].set(targets.routing[band]);
         bandLevelSmoothers[band].setTargetValue(levels[band]);
     }
     const std::size_t played = playedTopology(targets, levels);

@@ -402,7 +402,7 @@ TEST(CompactBands, ModeSwitchClosesActiveGesturesInBothDirections)
     }
 }
 
-/// Hidden controls hand focus to Mid, while retained Mid/Side/Width/Pan keep focus across both presentations.
+/// Hidden controls hand focus to Mid, while retained values and icons keep focus across both presentations.
 TEST(CompactBands, FocusMovesFromHiddenControlsAndRetainedValuesKeepFocus)
 {
     ImageControlProcessor processor;
@@ -415,7 +415,20 @@ TEST(CompactBands, FocusMovesFromHiddenControlsAndRetainedValuesKeepFocus)
     strip.toFront(true);
     auto* mid = compactControl<plugin_shared::ControlSlider>(strip, "Low Mid");
     ASSERT_NE(mid, nullptr);
-    for (const auto* title : {"Low Recover", "Low Pan", "Low Solo", "Low Link", "Low Mid", "Low Side", "Low Width"}) {
+    for (const auto* title :
+         {
+             "Low Recover",
+             "Low Pan",
+             "Low Solo",
+             "Low Link",
+             "Low Mid",
+             "Low Side",
+             "Low Width",
+             "Low Swap L/R",
+             "Low Invert left polarity",
+             "Low Invert right polarity",
+         })
+    {
         strip.setCompact(false);
         strip.setSize(240, BAND_STRIP_MIN_HEIGHT);
         auto* control = compactControl<juce::Component>(strip, title);

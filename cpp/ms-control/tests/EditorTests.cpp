@@ -348,6 +348,66 @@ TEST(Editor, BandRowsFollowTheBandCount)
     expectNames({"Middle"}, false);
 }
 
+/// Input and band switches use the same icons, but only the band switches require stereo input.
+TEST(Editor, ChannelIconsFollowAutomationBandCountAndInputLayout)
+{
+    MSControlProcessor processor;
+    MSControlEditor editor(processor);
+    editor.setSize(EDITOR_MIN_WIDTH, EDITOR_MIN_HEIGHT);
+    for (const auto* parameterId : {SWAP_ID, INVERT_LEFT_ID, INVERT_RIGHT_ID}) {
+        auto* button = control<juce::DrawableButton>(editor, parameterId);
+        ASSERT_NE(button, nullptr);
+        EXPECT_NE(button->getCurrentImage(), nullptr);
+        EXPECT_TRUE(button->getTooltip().isNotEmpty());
+    }
+    std::vector<juce::DrawableButton*> buttons;
+    for (std::size_t band = 0; band < MAX_BANDS; ++band) {
+        for (const auto& parameterId :
+             {swapParameterId(band), invertLeftParameterId(band), invertRightParameterId(band)})
+        {
+            auto* button = control<juce::DrawableButton>(editor, parameterId);
+            ASSERT_NE(button, nullptr) << parameterId;
+            buttons.push_back(button);
+            EXPECT_EQ(button->isVisible(), band < MIN_BANDS);
+            EXPECT_TRUE(button->isEnabled());
+            EXPECT_TRUE(button->getWantsKeyboardFocus());
+            EXPECT_TRUE(button->getTitle().startsWith("Band " + juce::String(band + 1) + " "));
+            EXPECT_TRUE(button->getTooltip().isNotEmpty());
+            EXPECT_NE(button->getCurrentImage(), nullptr);
+            setPlainValue(processor, parameterId, 1.0F);
+            EXPECT_TRUE(button->getToggleState());
+            EXPECT_FALSE(processor.getHistory().canUndo());
+            button->setToggleState(false, juce::sendNotificationSync);
+            EXPECT_FLOAT_EQ(processor.getParameters().getParameter(parameterId)->getValue(), 0.0F);
+            ASSERT_TRUE(processor.getHistory().undo());
+            EXPECT_TRUE(button->getToggleState());
+        }
+    }
+    setPlainValue(processor, BAND_COUNT_ID, 2.0F);
+    editor.refresh();
+    expectTidyLayout(editor);
+    juce::AudioProcessor::BusesLayout layout;
+    layout.inputBuses.add(juce::AudioChannelSet::mono());
+    layout.outputBuses.add(juce::AudioChannelSet::stereo());
+    ASSERT_TRUE(processor.setBusesLayout(layout));
+    editor.refresh();
+    for (const auto* button : buttons) {
+        EXPECT_TRUE(button->isVisible());
+        EXPECT_GE(button->getWidth(), 18);
+        EXPECT_FALSE(button->isEnabled());
+        EXPECT_TRUE(button->getToggleState());
+    }
+    EXPECT_TRUE(control<juce::Button>(editor, INVERT_LEFT_ID)->isEnabled());
+    EXPECT_TRUE(control<juce::Button>(editor, INVERT_RIGHT_ID)->isEnabled());
+    juce::Component& focused = *buttons.front();
+    EXPECT_FALSE(focused.keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    layout.inputBuses.set(0, juce::AudioChannelSet::stereo());
+    ASSERT_TRUE(processor.setBusesLayout(layout));
+    editor.refresh();
+    EXPECT_TRUE(focused.keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    EXPECT_TRUE(focused.keyPressed(juce::KeyPress(juce::KeyPress::returnKey)));
+}
+
 /// Selecting a band count in the editor writes the parameter as one undoable edit.
 TEST(Editor, BandCountChoiceIsOneUndoableEdit)
 {
@@ -626,6 +686,19 @@ TEST(Editor, FollowsAThemeChange)
         EXPECT_EQ(editor.findColour(juce::ResizableWindow::backgroundColourId), juce::Colour(palette.window));
         EXPECT_EQ(bypass->findColour(juce::TextButton::buttonOnColourId), juce::Colour(palette.alert));
         EXPECT_EQ(meter->colour(), juce::Colour(palette.accent));
+        for (const auto& parameterId : {juce::String(SWAP_ID), invertLeftParameterId(0), invertRightParameterId(0)}) {
+            auto* button = control<juce::DrawableButton>(editor, parameterId);
+            ASSERT_NE(button, nullptr);
+            for (const bool active : {true, false}) {
+                setPlainValue(processor, parameterId, active ? 1.0F : 0.0F);
+                const auto* image = button->getCurrentImage();
+                ASSERT_NE(image, nullptr);
+                const auto* icon = dynamic_cast<const juce::DrawablePath*>(&image->getDrawable());
+                ASSERT_NE(icon, nullptr);
+                const auto colour = active ? juce::TextButton::textColourOnId : juce::TextButton::textColourOffId;
+                EXPECT_EQ(icon->getFill().colour, button->findColour(colour));
+            }
+        }
         const juce::Label* valueBox = nullptr;
         for (auto* child : mid->getChildren()) {
             if (const auto* label = dynamic_cast<juce::Label*>(child)) {

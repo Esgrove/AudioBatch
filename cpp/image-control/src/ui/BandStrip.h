@@ -5,6 +5,7 @@
 #pragma once
 
 #include "Parameters.h"
+#include "plugin-shared/ui/ChannelButtons.h"
 #include "plugin-shared/ui/ControlSlider.h"
 #include "plugin-shared/ui/CorrelationMeter.h"
 #include "plugin-shared/ui/HistoryAttachments.h"
@@ -24,8 +25,8 @@ namespace esgrove::image_control
 /// Smallest height of a band strip that fits its margins, its name and range rows, and its five slider rows, in pixels.
 constexpr int BAND_STRIP_MIN_HEIGHT {280};
 
-/// Height of the compact editable Mid, Side, Width, and Pan value row with its margins, in pixels.
-constexpr int BAND_STRIP_COMPACT_HEIGHT {28};
+/// Height of the compact icon and value rows with their gap and margins, in pixels.
+constexpr int BAND_STRIP_COMPACT_HEIGHT {50};
 
 /// Height of the independent band correlation row, in pixels.
 constexpr int BAND_CORRELATION_HEIGHT {48};
@@ -66,6 +67,7 @@ public:
     BandStrip& operator=(const BandStrip&) = delete;
     BandStrip& operator=(BandStrip&&) = delete;
 
+    [[nodiscard]] std::array<plugin_shared::ChannelButton*, 3> getChannelButtons() noexcept;
     [[nodiscard]] std::array<ParameterSlider, BAND_SLIDER_COUNT> getParameterSliders();
     [[nodiscard]] juce::Button& getSoloButton() noexcept;
     [[nodiscard]] bool canFitInlineRange();
@@ -109,6 +111,8 @@ private:
     /// Independent side multiplier after the source trims.
     plugin_shared::ControlSlider widthSlider;
 
+    /// Stereo channel switches above the Mid slider.
+    plugin_shared::ChannelButtons channels;
     /// Solos the band: toggles its solo parameter, shown as headphones.
     juce::DrawableButton soloButton {"Solo", juce::DrawableButton::ImageFitted};
     /// Keeps Side moving with Mid while Mid is dragged.
@@ -149,7 +153,7 @@ private:
     bool linkedHistoryEditing {false};
     /// Whether the current Mid gesture opened a matching Side gesture, captured before Link can change.
     bool linkedSideGesture {false};
-    /// Whether only editable Mid, Side, Width, and Pan values with inline identities are visible.
+    /// Whether the strip shows just the icons and the editable Mid, Side, Width, and Pan values.
     bool compact {false};
     /// Editor-wide heading decision keeps every range on a second row whenever any band needs it.
     bool rangeOnSecondRow {false};

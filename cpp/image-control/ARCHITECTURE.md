@@ -115,7 +115,7 @@ Neither worker uses timeout-based forcible termination.
 
 ## Host parameters and controls
 
-APVTS owns three crossover parameters and each band's Mid, Side, Width, Recover, Pan, and Solo parameters,
+APVTS owns three crossover parameters and each band's routing, Mid, Side, Width, Recover, Pan, and Solo parameters,
 plus output gain, Bypass, Delta, Mono, and the full-band Mid, Side, and Width,
 and the Phase and Slope choices.
 Version hints distinguish parameter generations for hosts that use ordering hints, including Audio Unit hosts.
@@ -123,11 +123,12 @@ Existing IDs and version hints are persistence and automation contracts, not ref
 The Width parameters append with version hint 6 after the existing Mono generation at hint 5,
 then the Recover parameters append with hint 7.
 `full_mid`, `full_side`, and `full_width` append with hint 8, after every Recover parameter,
-and `phase` and `slope` append last with hint 9.
+and `phase` and `slope` follow with hint 9.
+Each band's `bandN_swap`, `bandN_invert_left`, and `bandN_invert_right` append with hint 10, for N from 1 to 4.
 Phase selects Linear or Minimum and Slope 24 or 48 dB/oct, defaulting to Linear and 24 dB/oct.
 Neither is automatable, because they change the latency and the filter topology.
 They change from the editor, A/B, presets, undo, or a state restore,
-and sound state version 3 saves them, so older states load in linear-phase mode.
+and sound states from version 3 onward save them, so earlier states load in linear-phase mode.
 The full-band gains share the band gain range and default to 0 dB.
 Width ranges from 0 to 2 and defaults to 1. Recover ranges from 0% to 200% and defaults to 0%.
 `widthParameterId(band)` and `recoverParameterId(band)` name `band1_width` through `band4_width`
@@ -150,7 +151,7 @@ Rejecting only `setValue` would be insufficient because `setValueNotifyingHost` 
 Crossovers are ordered and separated by a minimum one-third-octave ratio.
 The processor, DSP, and editor use the same ordering helper.
 Host parameters are sampled by block.
-Gain, Width, Recover, Pan, Solo, and Delta glides start at the first sample of the block that changed them,
+Routing, gain, Width, Recover, Pan, Solo, and Delta glides start at the first sample of the block that changed them,
 even when that block begins partway through a convolution partition,
 so their timing does not depend on how the host splits its blocks.
 The shared [`SmoothedGain`](../plugin-shared/dsp/SmoothedGain.h)
@@ -171,7 +172,7 @@ Gesture ownership is captured at pointer-down so Link changes or teardown cannot
 `ProcessingState.*` represents detached plain-unit parameter snapshots using stable IDs.
 Its versioned XML codec validates sound settings before applying them.
 Sound recall includes crossovers, Mid, Side, Width, Recover, Pan, the full-band controls, output gain, Mono, Phase, and Slope.
-Sound states are version 3.
+Sound state version 4 also recalls all twelve band routing switches. Versions 1 through 3 load with them off.
 Version-2 states must be complete without Phase and Slope, which then load in linear-phase mode at 24 dB per octave.
 Version-1 states must be complete without the full-band parameters, which then load at 0 dB and Width 1,
 so older presets, A/B slots, and provenance baselines keep their sound.
@@ -255,6 +256,11 @@ $$
 
 Each signal is divided into four complementary bands,
 by the linear-phase bank or, in minimum-phase mode, by the Linkwitz-Riley split described below.
+On stereo input, [`BandRouting.h`](../plugin-shared/dsp/BandRouting.h) swaps L/R in each band,
+then inverts either channel independently. The dry Delta reference skips routing.
+The same matrix acts on ordinary and quadrature Mid and Side,
+since inverting one channel exchanges Mid and Side up to a sign.
+The formulas below use the routed signals.
 Source Mid and Side gains are applied before Width/Recover, followed by reconstruction into left and right,
 then per-band Pan and Solo contribution, summation, the full-band stage, output gain, Delta,
 the global Mono fold, and the Post tap.
@@ -273,10 +279,11 @@ There is no square-root power-transfer law, signal-dependent gain compensation, 
 Recovery is independently controlled and defaults to off, rather than being inferred from gain ratios.
 Side Off removes both ordinary and recovered Side. Mid Off removes source Mid but leaves recovered content.
 Width 0 eliminates ordinary Side before Pan, Width 1 preserves it, and Width 2 doubles it after the source trim.
-Recover has no effect at or above Width 1.
+Recover adds no quadrature signal at or above Width 1.
+In minimum-phase mode, nonzero Recover can still change the phase of the reference paths.
 The global Mono parameter does not activate recovery or change Width.
 It folds whatever the band processing produces, so recovery must be enabled on a narrowed band to preserve its contribution.
-A stereo source with identical channels has no Side to recover, and these controls do not synthesize new stereo content.
+Identical stereo channels have no Side before routing, but inverting one channel turns Mid into Side.
 Mono input uses the Mid path and ignores Width, Recover, and Pan.
 Only matching mono-to-mono and stereo-to-stereo main bus layouts are supported.
 
@@ -296,9 +303,9 @@ Side and Width glide as one product. Mono input has no Side, so only the full-ba
 With centred Pans the sum is already Mid and Side, and unity gains multiply exactly.
 A panned sum is converted to Mid and Side only while the stage is away from unity,
 because that round trip is not bit-exact, so neutral full-band settings keep the exact pass-through.
-Delta subtracts the delayed input after the stage, so it carries what the full-band controls change too.
+Delta subtracts the aligned, unrouted dry reference of the audible bands after the full-band stage and output gain.
 
-Gain, Width, Recover, Pan, Solo, full-band, output gain, Delta, and Mono transitions use linear 20 ms ramps.
+Routing, gain, Width, Recover, Pan, Solo, full-band, output gain, Delta, and Mono transitions use linear 20 ms ramps.
 Preparation and reset read the current parameter targets before settling the imager smoothers,
 so saved recovery applies even to the first FIR pre-ring rather than starting a fresh callback ramp.
 In minimum-phase mode they also settle the reference allpass that recovery engages,
@@ -356,8 +363,8 @@ The design produces three quadrature lowpass kernels and a fullband quadrature k
 Its low band is the first quadrature lowpass.
 The middle bands are differences of neighboring quadrature lowpasses.
 The high band is the fullband quadrature output minus the highest quadrature lowpass.
-Their algebraic sum is the fullband quadrature output, not the delayed original Side.
-The ordinary and quadrature Side kernels read the same raw Side spectral history.
+For both Mid and Side, the bands sum to the fullband quadrature output, not the delayed original signal.
+Each signal's ordinary and quadrature kernels share its raw spectral history.
 The quadrature branch does not filter an already filtered or delayed band, so it is not a cascaded Hilbert stage.
 Its fixed finite support adds no extra convolution delay or tail.
 Latency remains $H+P$, with a tail of $\frac{H}{f_s}$.
@@ -385,13 +392,13 @@ The processing partition $P$ is 256 samples and the transform size is $2P=512$.
 Each kernel partition is zero-padded and transformed once during kernel design.
 Each Mid or Side input partition is transformed together with the previous partition and retained in a spectral ring.
 All three ordinary filters reuse that input transform and history.
-The three quadrature lowpasses and fullband quadrature kernel reuse the raw Side history as parallel filters.
+The quadrature filters run in parallel on those same Mid and Side histories.
 `isRecoveryActive` checks current and target Width/Recover ramps before deciding whether outputs are required.
 This includes fades into and out of recovery, rather than only the settled parameter values.
-If any stereo band can recover, the bank's partition request computes all three quadrature lowpasses
-and the fullband reference.
+If any stereo band can recover, the bank computes three quadrature lowpasses and the fullband output for Side.
+It computes the corresponding Mid outputs only if an active or pending inversion can route Mid into recovered Side.
 Selecting fewer bands changes their mix coefficients but does not currently prune individual recovery kernels.
-When recovery is inactive, all four extra output convolutions are skipped while raw Side history stays warm.
+When recovery is inactive, the bank skips all eight extra output convolutions but keeps both histories warm.
 Activation therefore needs no second filter warmup, and neither meter visibility nor an open editor enables this DSP.
 The exact-neutral shortcut still advances inactive Recover ramps, preserving later automation behavior.
 
@@ -438,9 +445,9 @@ It is not a real-time-safe mode switch policy for a host that mislabels its call
 
 ### Minimum-phase mode
 
-[`MinimumPhaseSplit`](src/dsp/MinimumPhaseSplit.h) splits Mid, Side,
-and the quadrature Side with three shared [`LinkwitzRileySplitter`](../plugin-shared/dsp/LinkwitzRileySplitter.h)
-trees per sample, fourth- or eighth-order as Slope selects,
+[`MinimumPhaseSplit`](src/dsp/MinimumPhaseSplit.h) splits ordinary and quadrature Mid
+and Side with four [`LinkwitzRileySplitter`](../plugin-shared/dsp/LinkwitzRileySplitter.h)
+trees sharing one coefficient set, fourth- or eighth-order as Slope selects,
 built from topology-preserving-transform state variable filters whose state stays bounded
 while their coefficients glide.
 Each band is the highpasses of every crossover below it and the lowpass above it.
@@ -457,7 +464,7 @@ The overlay model limits its crossovers the same way.
 A block that leaves any filter history non-finite, such as after one NaN input sample,
 clears every allpass and splitter state at its end, so the next block is finite again without a per-sample check.
 
-The quadrature Side comes from the shared [`QuadratureAllpass`](../plugin-shared/dsp/QuadratureAllpass.h) pair.
+Mid and Side use separate instances of the shared [`QuadratureAllpass`](../plugin-shared/dsp/QuadratureAllpass.h) design.
 While some band's recovery is engaged, Mid and the ordinary Side pass its reference path,
 so the recovered Side stays 90 degrees from them,
 and engaging or releasing recovery crossfades between the direct and the allpass-filtered signals over 20 ms.
@@ -490,7 +497,7 @@ while retaining raw input spectra, delay history, control progression, and pendi
 Exact neutral Delta clears the output partition rather than reconstructing a nearly zero difference.
 These shortcuts also operate during crossover crossfades.
 
-Bypass supplies unity source gains, unity Width, Recover off, centered Pans, all bands audible,
+Bypass supplies neutral routing, unity source gains, unity Width, Recover off, centered Pans, all bands audible,
 and Delta off through the same ramps.
 It does not skip processing or change latency.
 In minimum-phase mode it also crossfades to the dry input, since the crossovers' allpass is not transparent.
@@ -508,7 +515,7 @@ Pre analysis remains the unprocessed input.
 ## Correlation, width, and peak meters
 
 [`BandCorrelation`](src/dsp/BandCorrelation.h) measures each processed band's stereo signal
-after source trims, Width/Recover, Solo, and Pan,
+after routing, source trims, Width/Recover, Solo, and Pan,
 before global Delta and Mono processing.
 It reuses the existing ordinary and quadrature outputs and copies control smoothers for observation,
 without advancing the audio path's ramps or adding another filter bank.
@@ -628,7 +635,7 @@ Because each hop is shorter than its window, successive windows overlap and reus
 The following durations are at 48 kHz, rounded to one decimal place:
 
 | Frequency range | Window samples | Hop samples | Window duration (ms) | Approx. center lag (ms) | Update interval (ms) |
-|-----------------|----------------|-------------|----------------------|-------------------------|----------------------|
+| --------------- | -------------- | ----------- | -------------------- | ----------------------- | -------------------- |
 | 20 to 80 Hz     | 32768          | 2048        | 682.7                | 341.3                   | 42.7                 |
 | 80 to 160 Hz    | 16384          | 1024        | 341.3                | 170.7                   | 21.3                 |
 | 160 to 320 Hz   | 8192           | 512         | 170.7                | 85.3                    | 10.7                 |
@@ -786,6 +793,7 @@ Its separate `SpatialSpectrogramViewInput.cpp` owns hit testing and parameter ge
 The plot itself is left unpainted so the GPU image beneath the components remains visible.
 `BandStrip` owns APVTS slider/button attachments, including independent Width and Recover sliders,
 and gain-only Link gesture behavior.
+The shared `ChannelButtons` sit beside the Mid label in full strips and are disabled on mono input.
 Band names and frequency ranges share a heading only when every band's text fits beside Solo and Link.
 Otherwise all ranges move to the second line together, keeping the slider rows aligned.
 Resizing and live range changes update that shared layout without committing numeric drafts.
@@ -847,15 +855,17 @@ and parts around the correlation handle that shares the middle of the divider.
 Spectrum Left/Right keys move a hovered crossover or proportionally move a whole band.
 Ordinary steps use ten percent of the crossover or geometric band-centre frequency, and Shift uses one percent,
 with each reference-frequency step bounded to 1–1000 Hz.
-The band-control disclosure replaces full strips with a compact Mid/Side/Width/Pan row,
-using the same sliders and attachments.
+The band-control disclosure switches to 50-unit compact strips with Solo
+and the three channel switches above the Mid, Side, Width, and Pan values.
+Both layouts reuse the same controls and attachments.
+Focus stays on visible controls and moves to Mid if the focused control disappears.
 Its persisted `compactBandControls` choice defaults to false, leaving legacy projects in the full view.
 Compacting retains the window dimensions and saved full-strip height, releasing the remaining space to the spectrogram.
-A single 28-pixel row uses value suffixes and directional pan text, without band headings.
+The value row uses suffixes and directional pan text, without band headings.
 Its values and inline editors use embedded Roboto Mono SemiBold, with measured widths for complete signed values.
 Wider columns use full inline control names based on measured text widths, never a separate label row.
 The brand title uses embedded Roboto SemiBold rather than synthetic font weight.
-With the spectrogram hidden, the fixed-height editor instead follows the compact value row.
+With the spectrogram hidden, the fixed-height editor instead follows the compact strip height.
 A/B and preset controls reuse the same live toolbar when the header's controls and minimum preset width fit.
 The dedicated second row closes automatically while inline and returns only when its saved visibility preference is on.
 Automatic placement never changes that preference or the saved expanded height.

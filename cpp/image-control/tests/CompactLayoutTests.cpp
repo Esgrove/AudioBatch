@@ -116,7 +116,7 @@ void expectCompactColumns(const ImageControlEditor& editor, const int expectedHe
     for (const auto* child : editor.getContent().getChildren()) {
         if (const auto* strip = dynamic_cast<const BandStrip*>(child)) {
             for (const auto* control : strip->getChildren()) {
-                if (dynamic_cast<const plugin_shared::ControlSlider*>(control) != nullptr && control->isVisible()) {
+                if (control->isVisible()) {
                     const auto bounds = editor.getLocalArea(control, control->getLocalBounds());
                     EXPECT_FALSE(bounds.intersects(toggle->getBounds()));
                 }
@@ -339,8 +339,8 @@ TEST(CompactLayout, ModeChangingHostRestoreDiscardsUnchangedParameterText)
     EXPECT_FALSE(processor.getHistory().canUndo());
 }
 
-/// Changing vertical space never adds a second concise row or interrupts a focused value.
-TEST(CompactLayout, ConciseControlsStaySingleRowAcrossEditorHeights)
+/// Changing vertical space never stretches the compact rows or interrupts a focused value.
+TEST(CompactLayout, CompactRowsKeepTheirHeightAcrossEditorHeights)
 {
     ImageControlProcessor processor;
     processor.getEditorState().setProperty(COMPACT_BAND_CONTROLS_PROPERTY, true, nullptr);

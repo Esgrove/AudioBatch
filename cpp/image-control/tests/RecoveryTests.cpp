@@ -6,11 +6,14 @@
 #include "dsp/MultibandImager.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
+#include "plugin-shared/dsp/BandRouting.h"
 #include "plugin-shared/dsp/LinkwitzRileySplitter.h"
 #include "plugin-shared/dsp/QuadratureAllpass.h"
 #include "tests/TestSignals.h"
 
 #include <gtest/gtest.h>
+
+#include <juce_audio_basics/juce_audio_basics.h>
 
 #include <algorithm>
 #include <array>
@@ -549,6 +552,67 @@ TEST(Recovery, NeutralCrossoverPublicationRetainsWarmHistoryForTheFirstRecoveryP
         for (int partition = 0; partition < 6; ++partition) {
             advance();
         }
+    }
+}
+
+/// Swap does not mix Mid into Side, but both a pending inversion and its release need the rotated Mid.
+TEST(Recovery, RoutingDemandIncludesDelayedTargetsAndRelease)
+{
+    plugin_shared::RoutingGlides routing;
+    routing.invertLeft.reset(TEST_SAMPLE_RATE, GAIN_SMOOTHING_SECONDS);
+    routing.invertRight.reset(TEST_SAMPLE_RATE, GAIN_SMOOTHING_SECONDS);
+    routing.set({.swap = true}, 37);
+    EXPECT_FALSE(routing.mayMixMidIntoSide());
+    routing.set({.invertLeft = true}, 37);
+    EXPECT_TRUE(routing.mayMixMidIntoSide());
+    routing.invertLeft.skip(2 * PARTITION_SIZE);
+    routing.set({});
+    EXPECT_TRUE(routing.mayMixMidIntoSide());
+    routing.invertLeft.skip(4 * PARTITION_SIZE);
+    EXPECT_FALSE(routing.mayMixMidIntoSide());
+    routing.set({.invertLeft = true, .invertRight = true});
+    routing.invertRight.skip(4 * PARTITION_SIZE);
+    routing.invertLeft.skip(4 * PARTITION_SIZE);
+    EXPECT_FALSE(routing.mayMixMidIntoSide());
+}
+
+/// A pending inversion starts inside a partition, then reverses before settling.
+/// With a single narrowed band and Mid muted, only the gliding share of quadrature Mid survives.
+TEST(Recovery, DelayedInversionRecoversWarmMidThroughBothGlides)
+{
+    constexpr int start = 40 * PARTITION_SIZE + 37;
+    constexpr int reverse = start + 533;
+    constexpr int samples = reverse + 6 * PARTITION_SIZE;
+    const auto tone = makeSine(CARRIER, 0.5F, samples);
+    auto actual = makeBuffer({tone, tone});
+    auto reference = makeBuffer({tone, tone});
+    MultibandImager imager;
+    MultibandImager steady;
+    std::array<plugin_shared::BandRouting, BAND_COUNT> routing {};
+    routing[2].invertRight = true;
+    steady.setRouting(routing);
+    for (auto* processor : {&imager, &steady}) {
+        processor->setGains({}, {1.0F, 1.0F, 1.0F, 1.0F}, 1.0F);
+        processor->setWidths({});
+        processor->setRecoveries({0.0F, 0.0F, 1.0F, 0.0F});
+        processor->setSolos({0.0F, 0.0F, 1.0F, 0.0F});
+        processor->prepare(TEST_SAMPLE_RATE, 2, DEFAULT_CROSSOVERS);
+    }
+    renderSlice(steady, reference, 0, samples);
+    renderSlice(imager, actual, 0, start);
+    imager.setRouting(routing);
+    renderSlice(imager, actual, start, reverse);
+    imager.setRouting({});
+    renderSlice(imager, actual, reverse, samples);
+    ASSERT_GT(reference.getMagnitude(start, PARTITION_SIZE), 0.4F);
+    juce::SmoothedValue<float> weight(0.0F);
+    weight.reset(TEST_SAMPLE_RATE, GAIN_SMOOTHING_SECONDS);
+    weight.setTargetValue(1.0F);
+    for (int sample = start + PARTITION_SIZE; sample < samples; ++sample) {
+        if (sample == reverse + PARTITION_SIZE) {
+            weight.setTargetValue(0.0F);
+        }
+        ASSERT_EQ(actual.getSample(0, sample), weight.getNextValue() * reference.getSample(0, sample)) << sample;
     }
 }
 

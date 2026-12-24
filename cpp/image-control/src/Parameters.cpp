@@ -44,6 +44,8 @@ constexpr int RECOVER_PARAMETER_VERSION {7};
 constexpr int FULL_BAND_PARAMETER_VERSION {8};
 /// Version hint of the phase mode and slope parameters, appended after the full-band parameters.
 constexpr int PHASE_PARAMETER_VERSION {9};
+/// Host version of the per-band routing switches.
+constexpr int ROUTING_PARAMETER_VERSION {10};
 /// Precomputed upper bounds for each ordered crossover so neighboring bands stay at least MIN_CROSSOVER_RATIO apart.
 constexpr std::array<float, CROSSOVER_COUNT> CROSSOVER_UPPER_LIMITS {
     MAX_FREQUENCY / (MIN_CROSSOVER_RATIO * MIN_CROSSOVER_RATIO),
@@ -146,7 +148,42 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
         plugin_shared::makePhaseParameter(plugin_shared::PhaseMode::linear, PHASE_PARAMETER_VERSION),
         plugin_shared::makeSlopeParameter(PHASE_PARAMETER_VERSION)
     );
+    for (std::size_t band = 0; band < BAND_COUNT; ++band) {
+        layout.add(
+            plugin_shared::makeBooleanParameter(
+                swapParameterId(band), bandName(band) + ": Swap L/R", ROUTING_PARAMETER_VERSION
+            )
+        );
+        layout.add(
+            plugin_shared::makeBooleanParameter(
+                invertLeftParameterId(band), bandName(band) + ": Invert Left", ROUTING_PARAMETER_VERSION
+            )
+        );
+        layout.add(
+            plugin_shared::makeBooleanParameter(
+                invertRightParameterId(band), bandName(band) + ": Invert Right", ROUTING_PARAMETER_VERSION
+            )
+        );
+    }
     return layout;
+}
+
+/// Returns the stable id of the Swap L/R switch for a zero-based band.
+juce::String swapParameterId(const std::size_t band)
+{
+    return "band" + juce::String(band + 1) + "_swap";
+}
+
+/// Returns the stable id of the Invert Left switch for a zero-based band.
+juce::String invertLeftParameterId(const std::size_t band)
+{
+    return "band" + juce::String(band + 1) + "_invert_left";
+}
+
+/// Returns the stable id of the Invert Right switch for a zero-based band.
+juce::String invertRightParameterId(const std::size_t band)
+{
+    return "band" + juce::String(band + 1) + "_invert_right";
 }
 
 /// Returns the range of the crossover parameters: a logarithmically skewed range from MIN_FREQUENCY to MAX_FREQUENCY.

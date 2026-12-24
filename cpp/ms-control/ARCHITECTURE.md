@@ -90,6 +90,7 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   The element names and the comparison, provenance, and preset file versions are shared by both plugins.
 - `ui/`: `ControlSlider`, the peak and correlation meters with their `MeterRange`,
   `RadioChoice` with its round indicators or joined segments, the headphone `SoloButton` helpers,
+  `ChannelButtons` for input and per-band routing,
   the history attachments, the processing toolbar with its A/B and preset workflows and the undo and redo arrows,
   `TooltipOverlay`, `EditorScale`, and `PluginLookAndFeel`.
   `SettingsControls.*` holds the gear button, the `SettingsCallout`,
@@ -162,8 +163,10 @@ In linear-phase mode they are the bank's latency and kernel half length, as desc
 In minimum-phase mode, `MidSideStrip::process` runs per sample, for stereo input:
 
 1. The utility stage swaps L and R, then inverts the polarity of either channel.
-2. $M = (L+R)/2$ and $S = (L-R)/2$, then the Mid and Side gains $g_M$ and $g_S$,
-   multiplied by the band trims while the bands are split.
+2. The strip forms $M = (L+R)/2$ and $S = (L-R)/2$ and splits the bands when needed.
+   In each band, `BandRouting.h` applies Swap L/R, then independent left and right polarity inversions.
+   It uses the same matrix for ordinary and quadrature Mid and Side, since a single inversion exchanges them up to sign.
+   The following formulas use routed signals and global gains $g_M$ and $g_S$ multiplied by the band trims.
 3. Width and Recover give $S' = w\,g_S\,S$ and $M' = g_M\,M + r\,\max(0, 1-w)\,g_S\,Q(S)$,
    where $Q$ is the quadrature Side, $r$ the linear recovery amount, and $w$ the global Width times the band Width.
 4. Reconstruction and Pan.
@@ -192,7 +195,7 @@ Then `process` leaves the buffer untouched, so the output is the input bit for b
 The gain parameters store 0 dB on a 0.01 dB grid, so `gainFromDecibels` treats any value within half a step of 0 dB
 as exact unity, and a recalled neutral sound stays bit-exact.
 The bypass crossfades to the unprocessed input, and a settled bypass of neutral bands also returns the input untouched.
-With a band trim or a muting Solo engaged, a settled bypass still runs the full path,
+With a band trim, band routing, or a muting Solo engaged, a settled bypass still runs the full path,
 which outputs the input bit for bit,
 so the crossovers keep running and the output after the release does not depend on the host block split.
 
@@ -205,9 +208,9 @@ Across the covered band, from 20 Hz to 20 kHz or to 0.45 of the sample rate when
 the quadrature path lags the reference path by 90 degrees within one degree.
 The design adds sections until it meets that bound, up to 16 per path, and runs in `prepareToPlay`.
 
-While recovery is engaged, Mid and the ordinary Side pass through reference paths,
-and the recovered Side through the quadrature path, so all three share one phase response and keep their magnitudes.
-The three paths run on every stereo sample, so engaging recovery needs no warmup.
+Mid and Side each run through independent reference and quadrature paths on every stereo sample.
+While recovery is engaged, the reference paths supply ordinary Mid and Side,
+and the routed quadrature Side supplies recovery without a warmup.
 Recovery engages while the Recover target is above zero, independently of Width,
 so Width automation across 1 never switches the path.
 Turning Recover on or off crossfades between the dry and allpass paths over the glide,
@@ -236,24 +239,23 @@ and pass the low band through the allpass of the second crossover,
 so all three bands sum to the same cascade of two allpasses with a flat magnitude.
 Four bands split once more at the third crossover and compensate the bands below it the same way,
 so they sum to the cascade of three allpasses.
-Mid, the ordinary Side, and the quadrature Side each have a splitter,
-so the band trims and the band Width apply to all three consistently.
+Ordinary and quadrature Mid and Side each have a splitter, separate from the dry Mid and Side splitters for Delta.
 The splitters of one topology share one coefficient set, designed once per sample while a crossover glides.
 
 The crossovers follow ImageControl's ordering rule, `orderCrossovers`, at least a third of an octave apart.
 The crossover sliders show the ordered frequencies the processor applies, not the raw parameter values.
 They glide like every other control, and the strip designs new coefficients only when a glided value changes.
 The strip has four topologies: the single band without crossovers, and the splits into two, three, and four bands.
-`playedTopology` in `StripControls.cpp` plays the single band while every trim of the bands in use is neutral
-and no Solo mutes one of them, since those bands would only sum to the signal behind the phase shift of their crossovers.
+`playedTopology` in `StripControls.cpp` plays the single band while all active bands have neutral trims and routing
+and no Solo mutes a band. Splitting would only add the phase shift of the crossovers.
 Any other targets play the split of the band count.
-So a neutral strip is bit-exact for every band count, and the first trim edit crossfades the crossovers in.
+So a neutral strip is bit-exact for every band count, and the first trim or routing edit crossfades the crossovers in.
 The splits keep separate filter states and crossfade by weight.
 A block that leaves any allpass or splitter history non-finite, such as after one NaN input sample,
 clears every filter state at its end, so the next block is finite again without a per-sample check.
 A split clears its filter states when it becomes audible again, so it never resumes stale ringing.
 Delta subtracts the unprocessed input passed through the same phase networks as the processed signal:
-the reference allpass paths while Recover is engaged, and the band splits summed without trims.
+the reference allpass paths while Recover is engaged, and the band splits summed without routing or trims.
 These networks run alongside the processed ones, so Delta hears only what the controls change,
 and neutral bands or a Recover that Width 1 leaves without effect give a silent Delta.
 The band levels of the solos scale the bands of both the processed signal and that reference,
@@ -264,21 +266,21 @@ so a solo plays only its bands, and Delta with a solo only what the controls cha
 With Phase at Linear,
 `LinearPhaseStrip` runs the bands through the shared `LinearPhaseBank` with MS Control's three crossovers,
 the filters ImageControl's default mode uses.
-The swap and polarities act on the input before the bank.
-The bank delays Mid and Side and writes their linear-phase lowpasses and the quadrature Side, partition by partition,
-and the bands are differences of the lowpasses, so they sum to the delayed input whatever the kernels are.
+The global swap and polarities act before the bank. Band routing acts after the split, before the trims.
+The bank delays Mid and Side and computes ordinary and quadrature lowpasses for both, partition by partition.
+The ordinary bands sum to the delayed input and the quadrature bands to their respective fullband quadrature outputs.
 The gains, Width, recovery, band trims, Pan, Listen, Output, and bypass glide per sample on
 that aligned output through the same `StripControls` as the minimum-phase strip,
 so every control still starts at the first sample of the block that changed it.
-Recovery adds the bank's Type III quadrature Side without filtering Mid or Side, so engaging it never comb filters.
+Recovery adds the routed Type III quadrature Side without shifting the phase of ordinary Mid or Side.
 At neutral settings the strip copies the delayed input, bit for bit, for every band count,
 and Delta subtracts the delayed input.
 While solos mute bands, Delta subtracts the delayed input without the muted bands instead.
-The bank filters the signal after the swap and polarities,
+The dry reference skips band routing. The bank filters the signal after the global swap and polarities,
 so the strip delays those stage values with the input and turns the muted bands back through them.
 That reference is exact while the swap and polarities are settled, and close while they glide.
 The bank computes its filter outputs only once a control needs them,
-so a strip without band trims, solos, or recovery only delays the signal.
+so neutral band trims and routing, no solos, and no recovery leave only the bank's delay.
 
 The latency is the kernel half length plus one partition, 4352 samples at 48 kHz,
 and the tail the half length, in linear-phase mode only, whatever the band count or Recover.
@@ -296,6 +298,7 @@ so a publication computed from the previous preparation cannot leave the old rat
 ## Layouts
 
 The processor accepts mono to mono, stereo to stereo, and mono to stereo main buses.
+Both mono input layouts disable per-band channel switches and use neutral band routing without changing saved values.
 Mono to stereo copies the input to both channels and processes a stereo signal with no Side,
 so Pan places the track and later stereo processing in the chain gets a stereo signal.
 Mono to mono processes the single channel through the Mid gains, the band Mid trims, Invert L, and Output.
@@ -409,6 +412,8 @@ Version 3 adds the third crossover and the trims of the fourth band, and its ban
 Older sounds count their bands from one, so the schema's `migrateOlderSound` hook moves two
 and three bands to the choice one lower, and turns a single band, which played without its band trims,
 into two bands with every band trim neutral, which plays the same.
+Version 4 adds `bandN_swap`, `bandN_invert_left`, and `bandN_invert_right` for bands 1 through 4.
+These automatable switches append with host version hint 5 and default to off for versions 1 through 3.
 `processingStateFromXml` runs the hook on older sound states of presets and comparison slots.
 A host parameter tree carries no version, so `EditableProcessor::setStateInformation` takes a tree
 that lacks the parameters a version added as older than that version and runs the same hook on it.

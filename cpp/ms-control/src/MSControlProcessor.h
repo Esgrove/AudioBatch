@@ -143,6 +143,12 @@ private:
     std::array<std::reference_wrapper<std::atomic<float>>, MAX_BANDS> bandWidthValues;
     /// Raw band Solo switches.
     std::array<std::reference_wrapper<std::atomic<float>>, MAX_BANDS> bandSoloValues;
+    /// Per-band swap switches owned by the parameter tree.
+    std::array<std::reference_wrapper<std::atomic<float>>, MAX_BANDS> bandSwapValues;
+    /// Per-band invertLeft switches owned by the parameter tree.
+    std::array<std::reference_wrapper<std::atomic<float>>, MAX_BANDS> bandInvertLeftValues;
+    /// Per-band invertRight switches owned by the parameter tree.
+    std::array<std::reference_wrapper<std::atomic<float>>, MAX_BANDS> bandInvertRightValues;
 
     /// Exponentially weighted moments of the output, owned by the audio thread.
     plugin_shared::CorrelationMoments outputMoments;

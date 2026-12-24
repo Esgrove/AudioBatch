@@ -17,7 +17,7 @@ using ProcessingSnapshot = std::map<juce::String, float>;
 /// One parameter that a newer sound state version adds, with the value that keeps older sounds unchanged.
 struct AddedSoundParameter final {
     /// Stable parameter id.
-    const char* id {nullptr};
+    juce::String id;
     /// Plain value that makes the parameter neutral.
     float neutralValue {0.0F};
     /// First sound state version that contains the parameter.

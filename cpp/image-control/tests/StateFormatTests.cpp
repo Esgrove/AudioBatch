@@ -3,6 +3,7 @@
 /// The sound state code is shared with MS Control, so these goldens show that ImageControl's formats stay unchanged.
 
 #include "ImageControlProcessor.h"
+#include "plugin-shared/tests/BandRoutingTestSupport.h"
 #include "ProcessingState.h"
 
 #include <gtest/gtest.h>
@@ -82,23 +83,30 @@ juce::String rewrittenSound(const char* golden)
 }
 }  // namespace
 
-/// A committed version-three sound reads as a complete sound and writes back byte for byte.
-TEST(StateFormat, VersionThreeSoundRoundTripsTheCommittedFormat)
+/// A committed version-three sound gains only the neutral routing switches.
+TEST(StateFormat, VersionThreeSoundGainsNeutralRouting)
 {
-    EXPECT_EQ(rewrittenSound(DEFAULT_SOUND_VERSION_THREE), DEFAULT_SOUND_VERSION_THREE);
+    EXPECT_EQ(
+        rewrittenSound(DEFAULT_SOUND_VERSION_THREE),
+        plugin_shared::test::withNeutralRouting(DEFAULT_SOUND_VERSION_THREE)
+    );
 }
 
-/// A committed version-two sound loads in linear-phase mode with the 24 dB slope and writes back as version three.
-TEST(StateFormat, VersionTwoSoundMigratesToTheCommittedVersionThreeFormat)
+/// A committed version-two sound loads in linear-phase mode with the 24 dB slope and writes back as version four.
+TEST(StateFormat, VersionTwoSoundMigratesToVersionFour)
 {
-    EXPECT_EQ(rewrittenSound(DEFAULT_SOUND_VERSION_TWO), DEFAULT_SOUND_VERSION_THREE);
+    EXPECT_EQ(
+        rewrittenSound(DEFAULT_SOUND_VERSION_TWO), plugin_shared::test::withNeutralRouting(DEFAULT_SOUND_VERSION_THREE)
+    );
 }
 
 /// A committed version-one sound loads with the neutral full-band stage in linear-phase mode
-/// and writes back as version three.
-TEST(StateFormat, VersionOneSoundMigratesToTheCommittedVersionThreeFormat)
+/// and writes back as version four.
+TEST(StateFormat, VersionOneSoundMigratesToVersionFour)
 {
-    EXPECT_EQ(rewrittenSound(DEFAULT_SOUND_VERSION_ONE), DEFAULT_SOUND_VERSION_THREE);
+    EXPECT_EQ(
+        rewrittenSound(DEFAULT_SOUND_VERSION_ONE), plugin_shared::test::withNeutralRouting(DEFAULT_SOUND_VERSION_THREE)
+    );
 }
 
 /// The host state keeps its root, editor settings, and version-one comparison state with the live sound in both slots,
@@ -118,7 +126,7 @@ TEST(StateFormat, HostStateKeepsItsCommittedLayout)
     const auto sound = processingStateToXml(captureProcessingState(processor.getParameters()));
     ASSERT_NE(sound, nullptr);
     EXPECT_TRUE(sound->hasTagName("SoundState"));
-    EXPECT_EQ(sound->getStringAttribute("version"), "3");
+    EXPECT_EQ(sound->getStringAttribute("version"), "4");
     const auto expected = juce::String(R"(<ComparisonState version="1" active="0"><Slot id="0">)") + singleLine(*sound)
         + R"(</Slot><Slot id="1">)" + singleLine(*sound) + "</Slot></ComparisonState>";
     EXPECT_EQ(singleLine(*comparison), expected);

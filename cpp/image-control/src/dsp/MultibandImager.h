@@ -10,6 +10,7 @@
 #include "dsp/BandCorrelation.h"
 #include "dsp/MinimumPhaseSplit.h"
 #include "Parameters.h"
+#include "plugin-shared/dsp/BandRouting.h"
 #include "plugin-shared/dsp/LinearPhaseBank.h"
 #include "plugin-shared/dsp/LinkwitzRileySplitter.h"
 #include "plugin-shared/dsp/PhaseSwitch.h"
@@ -98,6 +99,7 @@ public:
     void setPans(const BandPans& pans);
     void setPhase(plugin_shared::PhaseMode mode, plugin_shared::CrossoverSlope slope);
     void setRecoveries(const BandRecoveries& recoveries);
+    void setRouting(const std::array<plugin_shared::BandRouting, BAND_COUNT>& routing);
     void setSolos(const BandGains& audible);
     void setWidths(const BandWidths& widths);
 
@@ -108,6 +110,7 @@ private:
     [[nodiscard]] bool isNeutral() const;
     [[nodiscard]] bool isRecoveryActive() const;
     [[nodiscard]] bool isRecoveryEngaged() const;
+    [[nodiscard]] bool isRoutingActive() const;
     [[nodiscard]] bool isUnsoloed() const;
 
     void copyNeutralPartition();
@@ -169,6 +172,8 @@ private:
     std::array<plugin_shared::SmoothedGain, BAND_COUNT> sideGainSmoothers;
     /// Glides of the pan of each band, from -1 for fully left to 1 for fully right.
     std::array<plugin_shared::SmoothedGain, BAND_COUNT> panSmoothers;
+    /// Independent swap and polarity glides after splitting.
+    std::array<plugin_shared::RoutingGlides, BAND_COUNT> routingGlides;
     /// Glides of how much of each band is heard, 1 unless the solos of other bands mute it.
     std::array<plugin_shared::SmoothedGain, BAND_COUNT> soloSmoothers;
     /// Independent Side multipliers, with unity retaining the gain-trimmed stereo image.

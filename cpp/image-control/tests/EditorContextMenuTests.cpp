@@ -314,7 +314,7 @@ TEST(EditorContextMenu, SlidersOfferResetEditValueAndTheirHostItems)
     }
 }
 
-/// Bypass, Delta, Mono, and each band Solo offer Reset to default and the host's items for their parameter.
+/// Global and per-band switches offer Reset to default and the host's items for their parameter.
 TEST(EditorContextMenu, ParameterButtonsOfferResetAndTheirHostItems)
 {
     ImageControlProcessor processor;
@@ -327,6 +327,9 @@ TEST(EditorContextMenu, ParameterButtonsOfferResetAndTheirHostItems)
     };
     for (std::size_t band = 0; band < BAND_COUNT; ++band) {
         buttons.emplace_back(bandName(band) + " Solo", soloParameterId(band));
+        buttons.emplace_back(bandName(band) + " Swap L/R", swapParameterId(band));
+        buttons.emplace_back(bandName(band) + " Invert left polarity", invertLeftParameterId(band));
+        buttons.emplace_back(bandName(band) + " Invert right polarity", invertRightParameterId(band));
     }
 
     for (const auto& [name, parameterId] : buttons) {

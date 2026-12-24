@@ -6,6 +6,7 @@
 #include "dsp/BandCorrelation.h"
 #include "dsp/MultibandImager.h"
 #include "Parameters.h"
+#include "plugin-shared/dsp/BandRouting.h"
 #include "plugin-shared/dsp/LinearPhaseBank.h"
 #include "plugin-shared/dsp/SmoothedGain.h"
 
@@ -47,6 +48,29 @@ float bandSample(
     const float upper = band < CROSSOVER_COUNT ? lowpassed[band][sample] : delayed;
     const float lower = band > 0 ? lowpassed[band - 1][sample] : 0.0F;
     return upper - lower;
+}
+
+/// Reads one unrouted band and applies the same matrix to the ordinary and rotated signals.
+/// The dry lowpasses stay untouched for soloed Delta.
+plugin_shared::RoutedBand routedSample(
+    const plugin_shared::BandSignals& bands,
+    const plugin_shared::RoutingWeights& weights,
+    const std::size_t band,
+    const std::size_t sample,
+    const float mid,
+    const float side,
+    const float recoveryGain
+)
+{
+    const bool recovering = !juce::exactlyEqual(recoveryGain, 0.0F);
+    return weights.apply(
+        bandSample(bands.midLowpassed, band, sample, mid),
+        bandSample(bands.sideLowpassed, band, sample, side),
+        recovering && weights.mixesMidIntoSide()
+            ? bandSample(bands.quadratureMidLowpassed, band, sample, bands.quadratureMidFull[sample])
+            : 0.0F,
+        recovering ? bandSample(bands.quadratureLowpassed, band, sample, bands.quadratureFull[sample]) : 0.0F
+    );
 }
 
 /// Sums the bands of one sample of a signal with their gains.
@@ -119,7 +143,8 @@ std::span<float> channelSamples(juce::AudioBuffer<float>& buffer, const int chan
 void MultibandImager::mixPartition(const int channels)
 {
     const bool stereo = channels == 2;
-    const bool centred = isCentred();
+    const bool routingActive = isRoutingActive();
+    const bool centred = !routingActive && isCentred();
     const bool unsoloed = isUnsoloed();
     const bool recovering = isRecoveryActive();
     const bool needsSoloDry = !unsoloed && !isDeltaSettled(0.0F);
@@ -132,7 +157,7 @@ void MultibandImager::mixPartition(const int channels)
         || anyBandSmoothing(widthSmoothers) || (recovering && anyBandSmoothing(recoverySmoothers))
         || anyBandSmoothing(panSmoothers) || anyBandSmoothing(soloSmoothers) || fullBandMidSmoother.isSmoothing()
         || fullBandSideSmoother.isSmoothing() || outputGainSmoother.isSmoothing() || deltaSmoother.isSmoothing();
-    if (anySmoothing) {
+    if (anySmoothing || routingActive) {
         mixSmoothingPartition(stereo, centred, unsoloed, recovering, needsSoloDry);
         return;
     }
@@ -336,11 +361,11 @@ void MultibandImager::mixSmoothingPartition(
         float left = 0.0F;
         float right = 0.0F;
         for (std::size_t band = 0; band < BAND_COUNT; ++band) {
-            const float recoveredMid = recoveredBandSample(
-                recovering, recoveryGains[band], bands.quadratureLowpassed, bands.quadratureFull, band, sample
+            const auto routed = routedSample(
+                bands, routingGlides[band].next(), band, sample, delayedMid, delayedSide, recoveryGains[band]
             );
-            const float mid = midGains[band] * bandSample(bands.midLowpassed, band, sample, delayedMid) + recoveredMid;
-            const float side = sideGains[band] * bandSample(bands.sideLowpassed, band, sample, delayedSide);
+            const float mid = midGains[band] * routed.mid + recoveryGains[band] * routed.quadratureSide;
+            const float side = sideGains[band] * routed.side;
             const float bandLeft = mid + side;
             const float bandRight = mid - side;
             // Panning right by p keeps 1 - p of the left in the left and moves p of it to the right,
@@ -368,7 +393,7 @@ void MultibandImager::updateCorrelationPartition()
         || anyBandSmoothing(widthSmoothers) || (recovering && anyBandSmoothing(recoverySmoothers))
         || anyBandSmoothing(panSmoothers) || anyBandSmoothing(soloSmoothers) || fullBandMidSmoother.isSmoothing()
         || fullBandSideSmoother.isSmoothing();
-    if (anySmoothing) {
+    if (anySmoothing || isRoutingActive()) {
         updateSmoothingCorrelationPartition(stereo, recovering);
     } else {
         updateSettledCorrelationPartition(stereo, recovering);
@@ -443,6 +468,7 @@ void MultibandImager::updateSmoothingCorrelationPartition(const bool stereo, con
     auto recoveries = recoverySmoothers;
     auto pans = panSmoothers;
     auto solos = soloSmoothers;
+    auto routing = routingGlides;
     for (std::size_t sample = 0; sample < delayedLeft.size(); ++sample) {
         const float delayedMid = stereo ? (delayedLeft[sample] + delayedRight[sample]) * 0.5F : delayedLeft[sample];
         const float delayedSide = stereo ? (delayedLeft[sample] - delayedRight[sample]) * 0.5F : 0.0F;
@@ -456,15 +482,17 @@ void MultibandImager::updateSmoothingCorrelationPartition(const bool stereo, con
             const float width = widths[band].getNextValue();
             const float recovery = recovering ? recoveries[band].getNextValue() : 0.0F;
             const float recoveryWeight = sideGain * audible * recovery * std::max(0.0F, 1.0F - width);
+            const auto routed = stereo
+                ? routedSample(bands, routing[band].next(), band, sample, delayedMid, delayedSide, recoveryWeight)
+                : plugin_shared::RoutedBand {
+                      .mid = bandSample(bands.midLowpassed, band, sample, delayedMid),
+                      .side = 0.0F,
+                      .quadratureSide = 0.0F,
+                  };
             const float mid
-                = midGains[band].getNextValue() * audible * bandSample(bands.midLowpassed, band, sample, delayedMid)
-                + recoveredBandSample(
-                      recovering, recoveryWeight, bands.quadratureLowpassed, bands.quadratureFull, band, sample
-                );
+                = midGains[band].getNextValue() * audible * routed.mid + recoveryWeight * routed.quadratureSide;
             const float pan = pans[band].getNextValue();
-            const float side = stereo
-                ? sideGain * width * audible * bandSample(bands.sideLowpassed, band, sample, delayedSide)
-                : 0.0F;
+            const float side = sideGain * width * audible * routed.side;
             const float left = mid + side;
             const float right = mid - side;
             const float toRight = stereo ? std::max(pan, 0.0F) : 0.0F;
@@ -515,10 +543,26 @@ void MultibandImager::copyNeutralPartition()
 void MultibandImager::processPartition()
 {
     const bool neutralCopy = isNeutral() && (isDeltaSettled(0.0F) || isDeltaSettled(1.0F));
+    const bool recovering = isRecoveryActive();
+    // A delayed retarget can hide a glide's earlier destination, so include moving controls even
+    // when their current and final values would not recover this band.
+    bool needsMid = false;
+    if (recovering) {
+        for (std::size_t band = 0; band < BAND_COUNT; ++band) {
+            const auto& width = widthSmoothers[band];
+            const auto& recovery = recoverySmoothers[band];
+            if (routingGlides[band].mayMixMidIntoSide() && (width.isSmoothing() || width.getCurrentValue() < 1.0F)
+                && (recovery.isSmoothing() || recovery.getCurrentValue() > 0.0F))
+            {
+                needsMid = true;
+                break;
+            }
+        }
+    }
     linearBank.processPartition(
         inputBlock,
         delayedBlock,
-        {.lowpasses = !neutralCopy || correlationEnabled, .quadrature = isRecoveryActive()},
+        {.lowpasses = !neutralCopy || correlationEnabled, .quadrature = recovering, .quadratureMid = needsMid},
         bands
     );
     finishPartition(neutralCopy);

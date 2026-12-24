@@ -141,6 +141,9 @@ void setPlain(ImageControlProcessor& processor, const juce::String& identifier, 
 void activate(ImageControlProcessor& processor)
 {
     for (std::size_t band = 0; band < BAND_COUNT; ++band) {
+        setPlain(processor, swapParameterId(band), 1.0F);
+        setPlain(processor, invertLeftParameterId(band), 1.0F);
+        setPlain(processor, invertRightParameterId(band), band == 0 ? 1.0F : 0.0F);
         setPlain(processor, midGainParameterId(band), -3.0F + static_cast<float>(band));
         setPlain(processor, sideGainParameterId(band), 2.0F);
         setPlain(processor, panParameterId(band), band % 2 == 0 ? -35.0F : 25.0F);
