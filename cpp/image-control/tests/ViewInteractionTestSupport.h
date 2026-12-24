@@ -26,6 +26,7 @@ public:
     {
         events.push_back(starting);
     }
+
     /// Accepts value notifications without using them for the gesture contract.
     void parameterValueChanged(int /*parameterIndex*/, float /*value*/) override {}
 

@@ -73,6 +73,7 @@ void processBuffer(
         }
     }
 }
+
 /// Compares complete channel buffers, including startup pre-ring and the tail.
 void expectSameAudio(const juce::AudioBuffer<float>& actual, const juce::AudioBuffer<float>& expected)
 {

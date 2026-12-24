@@ -721,6 +721,7 @@ TEST(Bands, ProcessorAppliesBandParameters)
     EXPECT_LT(render(50.0), 0.01F);
     EXPECT_NEAR(render(8000.0), 0.5F / std::numbers::sqrt2_v<float>, 0.01F);
 }
+
 /// The 48 dB/oct slope squares fourth-order Butterworth filters:
 /// band trims weight the analytical eighth-order bands, and neutral bands sum to the fourth-order allpasses.
 TEST(Bands, SteeperSlopeWeightsTheAnalyticalEighthOrderBands)

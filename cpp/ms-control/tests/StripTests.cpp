@@ -555,6 +555,7 @@ TEST(Strip, NonFiniteInputRecoversWithinOneBlock)
         }
     }
 }
+
 /// Every switch, choice, and gain change glides, so a slow sine never jumps between neighbouring samples.
 TEST(Strip, ControlChangesGlideWithoutJumps)
 {

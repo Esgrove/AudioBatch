@@ -483,6 +483,7 @@ TEST(Editor, CrossoverSlidersShowTheAppliedFrequencies)
     editor.refresh();
     EXPECT_EQ(high->getTextFromValue(high->getValue()), textOf(1, 1000.0F));
 }
+
 /// The shared slider's double-click reset and numeric entry write the parameter as undoable local edits.
 TEST(Editor, SliderGesturesAndNumericEntryAreUndoable)
 {

@@ -567,6 +567,7 @@ void writeReport(const Options& options, const Workload& workload, const Results
         options.report
     );
 }
+
 /// Writes the last frame, for comparing two builds with compare_pictures.py.
 void writePicture(const std::string& path, const juce::Image& picture)
 {

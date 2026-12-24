@@ -942,6 +942,7 @@ TEST(EditingWorkflow, PresetSelectorLoadsSoundAndRetainsBaselineAcrossToolbarReo
     }
     EXPECT_TRUE(directory.deleteRecursively());
 }
+
 /// A collapsed row still rejects a pending load after header/shortcut history commands restore the captured sound.
 TEST(EditingWorkflow, HistoryCommandsRejectPendingPresetLoadsWhileCollapsed)
 {

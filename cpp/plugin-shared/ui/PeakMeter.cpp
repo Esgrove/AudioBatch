@@ -39,11 +39,13 @@ public:
     {
         return meter.valueText();
     }
+
     /// Exposes measurements as read-only.
     [[nodiscard]] bool isReadOnly() const override
     {
         return true;
     }
+
     /// Ignores editing because the values come from the audio processor.
     void setValueAsString(const juce::String& /*value*/) override {}
 

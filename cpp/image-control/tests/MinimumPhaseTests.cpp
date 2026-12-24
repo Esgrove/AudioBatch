@@ -596,6 +596,7 @@ TEST(MinimumPhase, NonFiniteInputRecoversWithinOneBlock)
         }
     }
 }
+
 /// Changing Phase on the message thread publishes the latency of the new mode at once,
 /// and the tail follows, so hosts compensate the zero-latency minimum-phase output.
 TEST(MinimumPhaseProcessor, PhaseChangesOnTheMessageThreadPublishTheLatencyAtOnce)

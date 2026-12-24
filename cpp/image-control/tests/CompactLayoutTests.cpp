@@ -46,6 +46,7 @@ juce::Button* compactToggle(const juce::Component& parent)
     }
     return nullptr;
 }
+
 /// Measures the full inline heading width independently from the strip's responsive layout decision.
 int expandedHeadingWidth(const BandStrip& strip)
 {

@@ -36,7 +36,7 @@ enum class SnapshotDamage : std::uint8_t {
 };
 
 /// Full-band parameters that version-two sound states add, with the neutral plain values version one implies.
-const std::array<std::pair<const char*, float>, 3> FULL_BAND_NEUTRALS {
+constexpr std::array<std::pair<const char*, float>, 3> FULL_BAND_NEUTRALS {
     {
         {FULL_MID_ID, 0.0F},
         {FULL_SIDE_ID, 0.0F},
@@ -46,7 +46,7 @@ const std::array<std::pair<const char*, float>, 3> FULL_BAND_NEUTRALS {
 
 /// Phase mode and slope parameters that version three adds, with the values older states load with:
 /// linear-phase mode and the 24 dB slope.
-const std::array<std::pair<const char*, float>, 2> PHASE_NEUTRALS {
+constexpr std::array<std::pair<const char*, float>, 2> PHASE_NEUTRALS {
     {
         {PHASE_ID, 0.0F},
         {SLOPE_ID, 0.0F},

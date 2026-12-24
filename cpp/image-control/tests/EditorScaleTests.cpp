@@ -215,6 +215,7 @@ TEST(EditorScale, SavedSizesOpenWithinTheResizeLimits)
         EXPECT_LE(editor.getWidth(), constrainer->getMaximumWidth());
     }
 }
+
 /// An open editor follows a host restore of another scale at its next refresh, keeping its content size.
 TEST(EditorScale, OpenEditorFollowsRestoredScale)
 {

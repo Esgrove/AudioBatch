@@ -62,6 +62,14 @@ using plugin_shared::test::ParticleQueueTestAccess;
 
 namespace
 {
+/// A frame that must draw nothing.
+struct Case {
+    /// Settings of the frame.
+    ParticleFrame frame;
+    /// Whether the renderer has its resources.
+    bool ready {true};
+};
+
 /// A frame that shows particles in a plot with an area.
 const ParticleFrame SHOWN_FRAME {
     .plotInSurface = {10.0F, 20.0F, 300.0F, 200.0F},
@@ -78,13 +86,6 @@ std::vector<Particle> numberedParticles(const std::size_t count)
     }
     return particles;
 }
-/// A frame that must draw nothing.
-struct Case {
-    /// Settings of the frame.
-    ParticleFrame frame;
-    /// Whether the renderer has its resources.
-    bool ready {true};
-};
 }  // namespace
 
 TEST(ParticleQueue, EmptySubmissionsPreserveWaitingParticles)

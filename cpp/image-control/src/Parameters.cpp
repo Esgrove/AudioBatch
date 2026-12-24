@@ -280,6 +280,7 @@ float outputGainFromDecibels(const float decibels)
 {
     return plugin_shared::gainFromDecibels(decibels, OUTPUT_GAIN_MIN_DB - 1.0F);
 }
+
 /// Returns how much of each band is heard from the solo states:
 /// every band when no band or every band is soloed, and otherwise only the soloed bands.
 /// Soloing every band is the same as soloing none, while each band keeps its own solo state,

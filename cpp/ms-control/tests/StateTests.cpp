@@ -489,6 +489,7 @@ TEST(State, FailedSaveAfterASlotChangeIsReported)
     }
     EXPECT_TRUE(scratch.deleteRecursively());
 }
+
 /// Random complete legal sounds survive the sound state codec bit for bit.
 TEST(StateProperties, LegalSoundsRoundTripBitForBit)
 {

@@ -407,6 +407,7 @@ void runHosted(const juce::String& pluginPath, const bool changed)
     });
     instance->releaseResources();
 }
+
 /// Dispatches one named scenario after GUI and runtime initialization, keeping all diagnostics process-isolated.
 int run(const std::span<char*> arguments)
 {

@@ -136,6 +136,7 @@ float hazeLevel(const float share)
     }
     return std::clamp(1.0F - share / HAZE_FADE_SHARE, 0.0F, 1.0F);
 }
+
 /// Rejects malformed display results before logarithms, axis transforms, or palette indexing can consume them.
 /// Finite positions and coherence are clamped later, but invalid geometry and power are discarded.
 bool validPoint(const plugin_shared::SpectralPoint& point)

@@ -124,19 +124,24 @@ public:
 private:
     /// Hands over the work of each frame.
     ParticleQueue& queue;
+    /// Runs the command buffers and gives access to the device.
     id<MTLCommandQueue> commandQueue;
     /// The frames since the last wait.
     std::vector<id<MTLCommandBuffer>> batch;
     /// The offscreen target of the composite.
     id<MTLTexture> output;
+    /// Encodes the render passes of a frame.
     MetalParticlePasses passes;
+    /// The work of the current frame, reused between frames.
     ParticleWork work;
     /// GPU times of the finished frames.
     std::vector<ParticleBenchmarkGpuSample> samples;
 
     /// Index of the next frame to finish within the current phase.
     std::size_t nextFrame {0};
+    /// Physical pixels per logical pixel.
     float scale {1.0F};
+    /// Whether finished frames record their GPU times.
     bool timesFrames {false};
 };
 }  // namespace

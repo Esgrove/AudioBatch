@@ -692,6 +692,7 @@ TEST(ImageControlEditor, DividerClampsPersistThroughHostStateAndReopening)
         );
     }
 }
+
 /// Native peer dispatch must consult the hover listener before the focused production slider consumes arrows.
 TEST(ImageControlEditor, SpectrumHoverArrowsPrecedeFocusedSliderAndExcludeTextAndModals)
 {
@@ -952,6 +953,7 @@ TEST(ImageControlEditor, HiddenAndClosedMetersStopPublishingMeasurements)
     expectUnavailable();
     processor.releaseResources();
 }
+
 /// The benchmark drives real editor-state listeners without host restore or sound/analysis reset.
 TEST(ImageControlEditorBenchmark, LiveSweepUsesNormalStateListenersWithoutResettingAnalysis)
 {

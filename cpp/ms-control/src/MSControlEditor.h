@@ -193,6 +193,7 @@ private:
     [[nodiscard]] bool isPanLawAudible() const;
     [[nodiscard]] bool isScopeRunning() const;
     [[nodiscard]] bool isSlopeAudible() const;
+    [[nodiscard]] bool layoutHeader(juce::Rectangle<int> area);
     void addCrossoverChoices(plugin_shared::ContextMenuBuilder& builder) const;
     void addScopeItems(plugin_shared::ContextMenuBuilder& builder, std::size_t quadrant);
     void configureBands();
@@ -203,7 +204,6 @@ private:
     void configureScope();
     void layoutBands(juce::Rectangle<int> card);
     void layoutContent();
-    [[nodiscard]] bool layoutHeader(juce::Rectangle<int> area);
     void layoutMainCards(juce::Rectangle<int> area, std::span<juce::Rectangle<int>> mainCards);
     void layoutMeters(juce::Rectangle<int> card);
     void showControlCards(bool shown);
