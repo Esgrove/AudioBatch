@@ -4405,7 +4405,7 @@ dependencies = [
 [[package]]
 name = "iced_baseview"
 version = "0.6.0"
-source = "git+https://github.com/Esgrove/iced_baseview.git?rev=de2cff2eeb62be5519e8fee63cf2813d1999098d#de2cff2eeb62be5519e8fee63cf2813d1999098d"
+source = "git+https://github.com/Esgrove/iced_baseview.git?rev=f6ccbb64324cd5bd9c4a2d834166cce3e4b352ae#f6ccbb64324cd5bd9c4a2d834166cce3e4b352ae"
 dependencies = [
  "baseview",
  "crossbeam-utils",

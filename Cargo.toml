@@ -126,8 +126,9 @@ vst3 = "=0.3.0"
 # Its baseview dependency is the Esgrove/baseview fork that the plugin editors also pin.
 # On Windows, the fork forwards ignored keys to the host window
 # and paces native draws to the desktop composition instead of a 15 ms timer.
+# It also handles input in the order and at the pointer position it arrived in.
 [patch.crates-io]
-iced_baseview = { git = "https://github.com/Esgrove/iced_baseview.git", rev = "de2cff2eeb62be5519e8fee63cf2813d1999098d" }
+iced_baseview = { git = "https://github.com/Esgrove/iced_baseview.git", rev = "f6ccbb64324cd5bd9c4a2d834166cce3e4b352ae" }
 # The Esgrove/lofty-rs fork skips the rest of an ID3v2 frame that its content parser leaves unread,
 # so bytes inside a frame are never read as more frames, as TagLib reads them in the C++ application.
 lofty = { git = "https://github.com/Esgrove/lofty-rs", branch = "esgrove" }
