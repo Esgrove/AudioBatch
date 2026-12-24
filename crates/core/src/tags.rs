@@ -8,12 +8,13 @@
 
 use std::borrow::Cow;
 use std::fs::File;
-use std::io::{self, Cursor, Read, Seek, SeekFrom};
+use std::io::{self, BufReader, Cursor, Read, Seek, SeekFrom};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::str::FromStr as _;
 use std::sync::Arc;
 
+use lofty::ape::ApeTag;
 use lofty::config::{ParseOptions, ParsingMode};
 use lofty::file::{AudioFile, FileType, TaggedFile};
 use lofty::flac::FlacFile;
@@ -26,7 +27,7 @@ use lofty::mpeg::MpegFile;
 use lofty::ogg::tag::VorbisComments;
 use lofty::ogg::{OpusFile, SpeexFile, VorbisFile};
 use lofty::picture::PictureType;
-use lofty::prelude::{Accessor, ItemKey, TaggedFileExt};
+use lofty::prelude::{Accessor, ItemKey, TagExt, TaggedFileExt};
 use lofty::probe::Probe;
 use lofty::tag::{Tag, TagType};
 use serato_tags::native::{decode_native_value, native_field_description};
@@ -43,7 +44,7 @@ const ID3V2_FRAME_HEADER_BYTES: usize = 6;
 const ID3_FRAME_HEADER_BYTES: usize = 10;
 const ID3_TAG_MAXIMUM_BYTES: usize = 64 * 1024 * 1024;
 const ID3_SYNC_SAFE_HIGH_BIT: u8 = 0x80;
-const ID3_SYNC_SAFE_VALUE_MASK: u32 = 0x7f;
+const ID3_SYNC_SAFE_VALUE_MASK: usize = 0x7f;
 /// Longest track information text value in bytes, the bound of every bounded tag text in both applications.
 const TRACK_TEXT_MAXIMUM_BYTES: usize = 32_768;
 /// Most values one track information property may hold before the whole property is ignored.
@@ -295,9 +296,51 @@ pub fn read_display_tags(path: &Path) -> Result<FileTags, TagsError> {
 #[must_use]
 pub fn read_artwork_candidates(path: &Path) -> Vec<Vec<u8>> {
     let _span = tracing::info_span!("read_artwork", file = %path.display()).entered();
-    Probe::open(path)
+    open_probe(path)
         .and_then(|probe| probe.options(ParseOptions::new().read_properties(false)).read())
         .map_or_default(select_artwork)
+}
+
+/// Opens a file for lofty, which does not know the extension of a broadcast wave file.
+///
+/// # Errors
+///
+/// Returns an error when the file cannot be opened.
+pub(crate) fn open_probe(path: &Path) -> Result<Probe<BufReader<File>>, lofty::error::FileParseError> {
+    let probe = Probe::open(path)?;
+    Ok(if lowercase_extension(path).as_deref() == Some("bwf") {
+        probe.set_file_type(FileType::Wav)
+    } else {
+        probe
+    })
+}
+
+/// Returns the first tag of a file that holds anything, which is the only one shown and copied.
+///
+/// An MP3 file can hold an `ID3v2`, an APE, and an `ID3v1` tag, which are tried in this order.
+/// Taggers leave an `ID3v2` tag without frames in front of the others,
+/// but one with frames that lofty's format-independent tag does not hold, such as `GEOB`, still counts as filled.
+pub(crate) fn filled_tag<'a>(path: &Path, tagged: &'a TaggedFile) -> Option<&'a Tag> {
+    let holds_frames = || {
+        read_display_id3v2(path)
+            .ok()
+            .flatten()
+            .is_some_and(|tag| !tag.is_empty())
+    };
+    tagged
+        .primary_tag()
+        .filter(|tag| !tag.is_empty() || (tag.tag_type() == TagType::Id3v2 && holds_frames()))
+        .or_else(|| tagged.tag(TagType::Ape).filter(|tag| !tag.is_empty()))
+        .or_else(|| tagged.tags().iter().find(|tag| !tag.is_empty()))
+}
+
+/// Reads the APE tag of an MP3 file, without its pictures.
+pub(crate) fn read_ape_tag(path: &Path) -> Option<ApeTag> {
+    let mut file = File::open(path).ok()?;
+    MpegFile::read_from(&mut file, display_parse_options())
+        .ok()?
+        .ape()
+        .cloned()
 }
 
 /// Reads the concrete `ID3v2` tag of an MP3, AIFF, or WAV file, with its pictures.
@@ -424,9 +467,9 @@ fn parse_options(pictures: bool) -> ParseOptions {
 fn read_tags_with_pictures(path: &Path, pictures: bool) -> Result<FileTags, TagsError> {
     let _span = tracing::info_span!("read_tags", file = %path.display()).entered();
     let mut tags = FileTags::default();
-    match Probe::open(path).and_then(|probe| probe.options(parse_options(pictures)).read()) {
+    match open_probe(path).and_then(|probe| probe.options(parse_options(pictures)).read()) {
         Ok(tagged) => {
-            if let Some(tag) = tagged.primary_tag().or_else(|| tagged.first_tag()) {
+            if let Some(tag) = filled_tag(path, &tagged) {
                 let properties = track_properties(path, tagged.file_type(), tag);
                 read_display_fields(tag, &properties, &mut tags);
             }
@@ -514,7 +557,8 @@ fn read_year(date: String) -> String {
 /// Returns the track information properties of a file in source order.
 ///
 /// Lofty's format-independent tag merges KEY into INITIALKEY and drops the `TXXX` tempo and key frames,
-/// so `ID3v2` tags and Vorbis comments are read through their concrete types for those fields.
+/// and it has no tempo and key of an APE tag,
+/// so `ID3v2` tags, APE tags, and Vorbis comments are read through their concrete types for those fields.
 /// Other formats, and a concrete read that fails, use the format-independent tag.
 fn track_properties(path: &Path, file_type: FileType, tag: &Tag) -> Vec<TrackProperty> {
     match tag.tag_type() {
@@ -534,6 +578,21 @@ fn track_properties(path: &Path, file_type: FileType, tag: &Tag) -> Vec<TrackPro
                     .filter_map(|(key, value)| {
                         Some(TrackProperty {
                             name: track_property_name(key)?,
+                            value: value.to_owned(),
+                        })
+                    })
+                    .collect()
+            },
+        ),
+        TagType::Ape => read_ape_tag(path).map_or_else(
+            || generic_track_properties(tag, false).collect(),
+            |ape| {
+                (&ape)
+                    .into_iter()
+                    .filter_map(|item| Some((track_property_name(item.key())?, item.text_values()?)))
+                    .flat_map(|(name, values)| {
+                        values.map(move |value| TrackProperty {
+                            name,
                             value: value.to_owned(),
                         })
                     })
@@ -670,7 +729,7 @@ fn read_id3v2_with_pictures(path: &Path, pictures: bool) -> Result<Option<Id3v2T
     let parsed = match lowercase_extension(path).as_deref() {
         Some("mp3") => MpegFile::read_from(&mut file, options).map(|mpeg| mpeg.id3v2().cloned()),
         Some("aif" | "aiff" | "aifc") => AiffFile::read_from(&mut file, options).map(|aiff| aiff.id3v2().cloned()),
-        Some("wav" | "wave") => WavFile::read_from(&mut file, options).map(|wav| wav.id3v2().cloned()),
+        Some("wav" | "wave" | "bwf") => WavFile::read_from(&mut file, options).map(|wav| wav.id3v2().cloned()),
         _ => return Ok(None),
     };
     parsed.or_else(|error| {
@@ -703,6 +762,13 @@ fn read_serato_data(path: &Path) -> Result<Option<SeratoData>, lofty::error::Fil
     let Some(tag) = read_display_id3v2(path)? else {
         return Ok(None);
     };
+    let retained = geob_objects(&tag);
+    if !retained
+        .iter()
+        .any(|(description, _)| SeratoTag::from_str(description).is_ok())
+    {
+        return Ok(None);
+    }
     // A single retained GEOB has no ordering ambiguity, including byte-identical repeated copies.
     if (&tag)
         .into_iter()
@@ -711,7 +777,7 @@ fn read_serato_data(path: &Path) -> Result<Option<SeratoData>, lofty::error::Fil
         .count()
         < 2
     {
-        return Ok(serato_data(&tag));
+        return Ok(parse_serato_objects(&retained));
     }
     // Lofty's FrameList replaces byte-identical binary frames and moves the surviving copy to the end.
     // Recover source order before first-valid selection, while retaining Lofty's frame decoding.
@@ -722,10 +788,9 @@ fn read_serato_data(path: &Path) -> Result<Option<SeratoData>, lofty::error::Fil
     Ok(parse_serato_objects(&objects))
 }
 
-/// Parses retained GEOB objects when no duplicate-order recovery is required.
-fn serato_data(tag: &Id3v2Tag) -> Option<SeratoData> {
-    let objects: Vec<_> = tag
-        .into_iter()
+/// Returns the descriptions and the data of the GEOB frames that lofty retained, in its order.
+fn geob_objects(tag: &Id3v2Tag) -> Vec<(String, Vec<u8>)> {
+    tag.into_iter()
         .filter_map(|frame| {
             if frame.id_str() != "GEOB" {
                 return None;
@@ -736,8 +801,7 @@ fn serato_data(tag: &Id3v2Tag) -> Option<SeratoData> {
             let object = GeneralEncapsulatedObject::parse(&binary.data, GEOB_PARSING_MODE, frame.flags()).ok()?;
             Some((object.descriptor.unwrap_or_default(), object.data))
         })
-        .collect();
-    parse_serato_objects(&objects)
+        .collect()
 }
 
 /// Creates an extraction failure, which must not become a stable absent tag result.
@@ -753,6 +817,11 @@ fn syncsafe_size(bytes: [u8; 4]) -> io::Result<usize> {
     Ok(bytes
         .into_iter()
         .fold(0, |size, byte| (size << ID3_SYNC_SAFE_BITS) | usize::from(byte)))
+}
+
+/// Encodes a size below 256 MiB as four syncsafe bytes.
+fn syncsafe_bytes(size: usize) -> [u8; ID3_SIZE_BYTES] {
+    [3, 2, 1, 0].map(|group| ((size >> (group * ID3_SYNC_SAFE_BITS)) & ID3_SYNC_SAFE_VALUE_MASK) as u8)
 }
 
 /// Reads the GEOB objects of a file in source order, decoding each frame strictly through lofty.
@@ -818,6 +887,11 @@ fn walk_id3_tag(file: &mut impl Read, available: u64) -> Result<Option<RawId3Tag
             return Err(invalid_id3("Truncated extended ID3 header").into());
         }
     }
+    if version == ID3V24
+        && let Some(frames) = body.get_mut(position..)
+    {
+        repair_plain_frame_sizes(frames);
+    }
     let mut frames = Vec::new();
     let frame_header_length = if version == ID3V22 {
         ID3V2_FRAME_HEADER_BYTES
@@ -836,6 +910,48 @@ fn walk_id3_tag(file: &mut impl Read, available: u64) -> Result<Option<RawId3Tag
         position = end;
     }
     Ok(Some(RawId3Tag { header, body, frames }))
+}
+
+/// Rewrites the plain frame sizes of `ID3v2.4` frames as syncsafe integers.
+///
+/// Old versions of iTunes wrote `ID3v2.4` tags with the plain frame sizes of `ID3v2.3`, which differ from 128 on.
+/// A size counts as plain only when a frame, the padding, or the end of the tag follows it,
+/// and nothing of the sort follows the syncsafe size, as the lofty fork decides too.
+fn repair_plain_frame_sizes(frames: &mut [u8]) {
+    let mut position = 0;
+    while let Some(header) = frames
+        .get(position..)
+        .and_then(<[u8]>::first_chunk::<ID3_FRAME_HEADER_BYTES>)
+        && header[0] != 0
+    {
+        let size = [header[4], header[5], header[6], header[7]];
+        let plain = u32::from_be_bytes(size) as usize;
+        let start = position + ID3_FRAME_HEADER_BYTES;
+        position = match syncsafe_size(size) {
+            // Both readings of a size below 128 are equal.
+            Ok(syncsafe) if syncsafe == plain || ends_id3_frame(frames, start + syncsafe) => start + syncsafe,
+            _ if ends_id3_frame(frames, start.saturating_add(plain)) => {
+                if let Some(field) = frames
+                    .get_mut(position + ID3_FRAME_ID_BYTES..)
+                    .and_then(<[u8]>::first_chunk_mut)
+                {
+                    *field = syncsafe_bytes(plain);
+                }
+                start + plain
+            }
+            _ => return,
+        };
+    }
+}
+
+/// Returns true when a frame can end at the position: another frame, only padding, or nothing follows it.
+fn ends_id3_frame(frames: &[u8], position: usize) -> bool {
+    frames
+        .get(position..)
+        .is_some_and(|rest| match rest.first_chunk::<ID3_FRAME_ID_BYTES>() {
+            Some(id) if id[0] != 0 => id.iter().all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit()),
+            _ => rest.iter().all(|byte| *byte == 0),
+        })
 }
 
 /// Reads the description of a GEOB frame without decoding its object,
@@ -948,9 +1064,7 @@ fn decode_isolated_frame(
 ) -> Result<Option<Id3v2Tag>, lofty::error::FileParseError> {
     header[ID3_FLAGS_OFFSET] &= ID3_UNSYNCHRONISATION_FLAG;
     let length = u32::try_from(frame.len()).map_err(|_| invalid_id3("Oversized GEOB frame"))?;
-    header[ID3_SIZE_OFFSET..].copy_from_slice(
-        &[3, 2, 1, 0].map(|group| ((length >> (group * ID3_SYNC_SAFE_BITS)) & ID3_SYNC_SAFE_VALUE_MASK) as u8),
-    );
+    header[ID3_SIZE_OFFSET..].copy_from_slice(&syncsafe_bytes(frame.len()));
     let chunk_length = ID3_TAG_HEADER_BYTES as u32 + length;
     let mut bytes = b"RIFF".to_vec();
     // The RIFF size covers the form type, the chunk header, and the chunk with its pad byte.
@@ -973,7 +1087,7 @@ fn supports_serato_data(path: &Path) -> bool {
     lowercase_extension(path).is_some_and(|extension| {
         matches!(
             extension.as_str(),
-            "mp3" | "aif" | "aiff" | "aifc" | "wav" | "wave" | "flac"
+            "mp3" | "aif" | "aiff" | "aifc" | "wav" | "wave" | "bwf" | "flac"
         )
     })
 }
@@ -1102,7 +1216,7 @@ mod test_read_tags {
             assert_eq!(shown(tags.comment.as_deref()), comment, "{file} comment");
             cases += 1;
         }
-        assert!(cases >= 11, "the shared table covers every field rule");
+        assert!(cases >= 11, "the shared table covers every field rule and layout");
     }
 }
 
@@ -1111,7 +1225,6 @@ mod test_artwork {
     use lofty::config::WriteOptions;
     use lofty::file::FileType;
     use lofty::picture::{MimeType, Picture};
-    use lofty::prelude::TagExt as _;
     use lofty::tag::{Tag, TagType};
 
     use super::*;
@@ -1668,7 +1781,6 @@ mod test_foreign_geob {
     use lofty::TextEncoding;
     use lofty::config::WriteOptions;
     use lofty::id3::v2::{BinaryFrame, FrameId};
-    use lofty::prelude::TagExt as _;
 
     use super::*;
 

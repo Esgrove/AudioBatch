@@ -15,6 +15,7 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use lofty::TextEncoding;
+use lofty::ape::ApeTag;
 use lofty::config::{ParseOptions, WriteOptions};
 use lofty::file::AudioFile;
 use lofty::flac::FlacFile;
@@ -23,13 +24,14 @@ use lofty::mp4::{AtomData, AtomIdent, Ilst, Mp4File};
 use lofty::ogg::tag::VorbisComments;
 use lofty::ogg::{OggPictureStorage, OpusFile, VorbisFile};
 use lofty::picture::PictureType;
-use lofty::prelude::{ItemKey, TagExt, TaggedFileExt};
+use lofty::prelude::{ItemKey, TagExt};
+use lofty::probe::Probe;
 use lofty::tag::{ItemValue, Tag, TagItem, TagType};
 use serato_tags::SeratoTag;
 use serato_tags::native::{GEOB_MIME_TYPE, decode_native_value, native_field_description};
 
 use crate::aiff_chunks::{append_chunks, read_descriptive_chunks};
-use crate::tags::{GEOB_PARSING_MODE, read_id3v2};
+use crate::tags::{GEOB_PARSING_MODE, filled_tag, open_probe, read_ape_tag, read_id3v2};
 
 /// Native field name Serato uses for the overview in Vorbis comments.
 const OVERVIEW_FIELD: &str = "SERATO_OVERVIEW";
@@ -39,6 +41,12 @@ const ENCODER_FIELD: &str = "ENCODER";
 
 /// Namespace of the custom MP4 fields that iTunes and most taggers write.
 const ITUNES_NAMESPACE: &str = "com.apple.iTunes";
+
+/// APE field for the tempo.
+const APE_TEMPO_FIELD: &str = "BPM";
+
+/// Fields for the musical key in APE tags and Vorbis comments, in the order of preference.
+const KEY_FIELDS: [&str; 2] = ["INITIALKEY", "KEY"];
 
 /// Separator between the values of a multi-valued `ID3v2.4` text frame.
 const MULTI_VALUE_SEPARATOR: &str = "\0";
@@ -168,7 +176,14 @@ fn read_source_tag(source: &Path) -> Result<Option<Id3v2Tag>, MetadataError> {
     if let Some(tag) = id3v2.filter(|tag| !tag.is_empty()) {
         return Ok(Some(tag));
     }
-    if let Some(comments) = read_vorbis_comments(source) {
+    if let Some(mut comments) = read_vorbis_comments(source) {
+        // lofty reads both key fields as the musical key, which is INITIALKEY when a file has both.
+        let [preferred_key, other_key] = KEY_FIELDS;
+        let other_keys: Vec<String> = if comments.get(preferred_key).is_some() {
+            comments.remove(other_key).collect()
+        } else {
+            Vec::new()
+        };
         let mut generic = Tag::from(comments.clone());
         // lofty fills the encoder from the vendor string, which is not a comment and TagLib does not copy.
         if comments.get(ENCODER_FIELD).is_none() {
@@ -177,12 +192,18 @@ fn read_source_tag(source: &Path) -> Result<Option<Id3v2Tag>, MetadataError> {
         map_unsupported_items(&mut generic);
         let mut converted = Id3v2Tag::from(generic);
         add_vorbis_fields(&mut converted, &comments);
+        if !other_keys.is_empty() {
+            converted.insert(user_text_frame(
+                other_key.to_owned(),
+                other_keys.join(MULTI_VALUE_SEPARATOR),
+            ));
+        }
         return Ok(Some(converted));
     }
-    let Ok(tagged) = lofty::read_from_path(source) else {
+    let Ok(tagged) = open_probe(source).and_then(Probe::read) else {
         return Ok(None);
     };
-    let Some(generic) = tagged.primary_tag().or_else(|| tagged.first_tag()) else {
+    let Some(generic) = filled_tag(source, &tagged) else {
         return Ok(None);
     };
     // The text chunks of an AIFF file are copied as chunks.
@@ -196,10 +217,25 @@ fn read_source_tag(source: &Path) -> Result<Option<Id3v2Tag>, MetadataError> {
     if let Some(atoms) = &atoms {
         add_mp4_details(atoms, &mut generic);
     }
+    let ape = (generic.tag_type() == TagType::Ape)
+        .then(|| read_ape_tag(source))
+        .flatten();
+    if let Some(ape) = &ape {
+        add_ape_details(ape, &mut generic);
+    }
+    // lofty writes no `ID3v2` frame for the year of an `ID3v1` tag.
+    if generic.tag_type() == TagType::Id3v1
+        && let Some(year) = generic.get_string(ItemKey::Year).map(str::to_owned)
+    {
+        generic.insert_unchecked(TagItem::new(ItemKey::RecordingDate, ItemValue::Text(year)));
+    }
     map_unsupported_items(&mut generic);
     let mut converted = Id3v2Tag::from(generic);
     if let Some(atoms) = &atoms {
         add_mp4_fields(&mut converted, atoms);
+    }
+    if let Some(ape) = &ape {
+        add_ape_fields(&mut converted, ape);
     }
     Ok(Some(converted))
 }
@@ -292,6 +328,41 @@ fn add_mp4_fields(tag: &mut Id3v2Tag, atoms: &Ilst) {
             .collect();
         if !values.is_empty() {
             tag.insert(user_text_frame(name.to_uppercase(), values.join(MULTI_VALUE_SEPARATOR)));
+        }
+    }
+}
+
+/// Adds the tempo and the musical key, which lofty's generic view of an APE tag leaves out.
+fn add_ape_details(ape: &ApeTag, tag: &mut Tag) {
+    for (item_key, field) in [
+        (ItemKey::Bpm, Some(APE_TEMPO_FIELD)),
+        (ItemKey::InitialKey, ape_key_field(ape)),
+    ] {
+        if let Some(text) = field
+            .and_then(|field| ape.get(field))
+            .and_then(|item| item.value().text())
+        {
+            tag.insert_unchecked(TagItem::new(item_key, ItemValue::Text(text.to_owned())));
+        }
+    }
+}
+
+/// Returns the name of the field that holds the musical key of an APE tag.
+fn ape_key_field(ape: &ApeTag) -> Option<&'static str> {
+    KEY_FIELDS.into_iter().find(|field| ape.get(field).is_some())
+}
+
+/// Adds the text fields of an APE tag that the generic conversion drops as `TXXX` frames named in uppercase.
+/// Binary fields are left out.
+fn add_ape_fields(tag: &mut Id3v2Tag, ape: &ApeTag) {
+    let key_field = ape_key_field(ape);
+    for item in ape {
+        let name = item.key().to_uppercase();
+        let mapped = ItemKey::from_key(TagType::Ape, item.key()).is_some_and(converts_to_id3v2)
+            || name == APE_TEMPO_FIELD
+            || Some(name.as_str()) == key_field;
+        if !mapped && let ItemValue::Text(text) = item.value() {
+            tag.insert(user_text_frame(name, text.clone()));
         }
     }
 }
@@ -399,10 +470,12 @@ mod test_copy_metadata {
     use lofty::iff::aiff::AiffFile;
     use lofty::mp4::{Atom, DataType, Ilst};
     use lofty::picture::{MimeType, Picture, PictureInformation, PictureType};
-    use lofty::prelude::Accessor;
+    use lofty::prelude::{Accessor, TaggedFileExt};
+    use proptest::prelude::*;
 
     use super::*;
     use crate::aiff::AiffWriter;
+    use crate::test_helpers::{RawId3Frame, id3_text_body, mp3_with_raw_id3, proptest_config, raw_id3v24_tag};
 
     /// Writes a short silent AIFF file to receive metadata.
     fn write_destination(path: &Path) {
@@ -652,6 +725,39 @@ mod test_copy_metadata {
 
         let error = copy_metadata(&missing, &destination).expect_err("missing source fails");
         assert!(matches!(error, MetadataError::OpenSource { .. }));
+    }
+
+    /// Returns the text of the recording date frame of a tag.
+    fn recording_date(tag: &Id3v2Tag) -> Option<String> {
+        tag.into_iter()
+            .find(|frame| frame.id_str() == "TDRC")
+            .and_then(|frame| match frame {
+                Frame::Text(text) => Some(text.value.to_string()),
+                Frame::Timestamp(date) => Some(date.timestamp.to_string()),
+                _ => None,
+            })
+    }
+
+    proptest! {
+        #![proptest_config(proptest_config())]
+
+        #[test]
+        fn any_date_text_survives_the_copy(date in "[0-9]{4}(-[0-9]{2}){0,2}|[ -~äΩ]{1,24}") {
+            let directory = tempfile::tempdir().expect("creates directory");
+            let tag = raw_id3v24_tag(&[RawId3Frame {
+                id: b"TDRC",
+                format_flags: 0,
+                body: &id3_text_body(&date),
+            }]);
+            let source = mp3_with_raw_id3(&directory, "sine_mono_11025_32k.mp3", "dated.mp3", &tag);
+            let destination = directory.path().join("copy.aif");
+            write_destination(&destination);
+
+            copy_metadata(&source, &destination).expect("copies");
+
+            let copied = read_aiff_tag(&destination).and_then(|tag| recording_date(&tag));
+            prop_assert_eq!(copied, Some(date));
+        }
     }
 }
 

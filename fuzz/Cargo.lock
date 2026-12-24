@@ -902,7 +902,7 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 [[package]]
 name = "lofty"
 version = "0.26.0"
-source = "git+https://github.com/Esgrove/lofty-rs?branch=esgrove#97e2e048aa214fed2da5ab88c4ee80ca28630106"
+source = "git+https://github.com/Esgrove/lofty-rs?branch=esgrove#4285aca126e6554cf396773e4f4fe8c9da6081b9"
 dependencies = [
  "byteorder",
  "data-encoding",
@@ -916,7 +916,7 @@ dependencies = [
 [[package]]
 name = "lofty_attr"
 version = "0.14.0"
-source = "git+https://github.com/Esgrove/lofty-rs?branch=esgrove#97e2e048aa214fed2da5ab88c4ee80ca28630106"
+source = "git+https://github.com/Esgrove/lofty-rs?branch=esgrove#4285aca126e6554cf396773e4f4fe8c9da6081b9"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1091,7 +1091,7 @@ dependencies = [
 [[package]]
 name = "ogg_pager"
 version = "0.8.0"
-source = "git+https://github.com/Esgrove/lofty-rs?branch=esgrove#97e2e048aa214fed2da5ab88c4ee80ca28630106"
+source = "git+https://github.com/Esgrove/lofty-rs?branch=esgrove#4285aca126e6554cf396773e4f4fe8c9da6081b9"
 dependencies = [
  "byteorder",
 ]
