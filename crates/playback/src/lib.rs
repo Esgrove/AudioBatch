@@ -190,11 +190,7 @@ impl PlayheadHandle {
     /// Returns the playhead position in seconds.
     #[must_use]
     pub fn position_seconds(&self) -> f64 {
-        let rate = self.shared.source_rate.load(Ordering::Relaxed);
-        if rate == 0 {
-            return 0.0;
-        }
-        self.shared.position.load(Ordering::Relaxed) as f64 / f64::from(rate)
+        self.shared.position_seconds()
     }
 
     /// Returns the duration of the loaded file in seconds, when known.
@@ -347,15 +343,15 @@ impl Player {
     }
 
     /// Starts or resumes playback, from the start when the previous playback reached the end.
+    /// After a failure, the file is opened again at the playhead.
     pub fn play(&mut self) {
         if self.loaded_path.is_none() {
             return;
         }
-        let generation = self.shared.generation.load(Ordering::Acquire);
         // A decoded EOF or a playhead near the end can still leave unheard insert latency or tail.
-        // Only the callback's completed drain means a new play should start over.
-        if self.shared.ended_generation.load(Ordering::Acquire) == generation {
-            self.seek(0.0);
+        // Only the callback's completed drain or a seek to the end means a new play should start over.
+        if let Some(seconds) = self.shared.restart_seconds() {
+            self.seek(seconds);
         }
         self.shared.playing.store(true, Ordering::Relaxed);
         self.ensure_stream();
@@ -390,6 +386,7 @@ impl Player {
     }
 
     /// Moves playback to the given time in seconds. The playhead jumps immediately.
+    /// Playback stops at the end of the file.
     pub fn seek(&mut self, seconds: f64) {
         if self.loaded_path.is_none() || !seconds.is_finite() {
             return;
@@ -397,12 +394,7 @@ impl Player {
         let seconds = self
             .duration_seconds()
             .map_or(seconds, |duration| seconds.clamp(0.0, duration));
-        let generation = self.advance_generation();
-        let rate = self.shared.source_rate.load(Ordering::Relaxed);
-        self.shared
-            .position
-            .store((seconds.max(0.0) * f64::from(rate)) as u64, Ordering::Relaxed);
-        self.shared.ended.store(false, Ordering::Relaxed);
+        let generation = self.shared.begin_seek(seconds);
         let _ = self.commands.send(Command::Seek { seconds, generation });
     }
 

@@ -14,15 +14,28 @@ use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use rtrb::Producer;
 
 use crate::output::SharedState;
-use crate::pipeline::{Frame, FramePipeline};
+use crate::pipeline::{Frame, FramePipeline, PipelineError};
 
 /// How long the decode thread waits for a command while the ring buffer is full.
 const FULL_BUFFER_WAIT: Duration = Duration::from_millis(5);
 
-/// Decoder pipeline paired with the path used when reporting its events.
-struct OpenPipeline {
+/// The file of the latest load.
+/// It outlives a failed open, seek, or decode, so the next seek can open the file again.
+struct LoadedFile {
+    /// Opened for playback, and named in the events.
     path: PathBuf,
-    pipeline: FramePipeline,
+    /// Generation of the load, which tells whether a newer load has replaced this file.
+    load_generation: u32,
+    /// The decoder, absent after a failure until the next seek.
+    pipeline: Option<FramePipeline>,
+}
+
+/// What the decode thread reports its progress and failures through.
+struct DecodeOutput<'thread> {
+    events: &'thread Sender<PlayerEvent>,
+    shared: &'thread SharedState,
+    /// Sample rate of the output device in hertz.
+    rate: u32,
 }
 
 /// Commands from the player to the decode thread.
@@ -73,6 +86,101 @@ pub enum PlayerEvent {
     Ended,
 }
 
+impl LoadedFile {
+    /// Creates the file of a load command, without opening it yet.
+    const fn new(path: PathBuf, load_generation: u32) -> Self {
+        Self {
+            path,
+            load_generation,
+            pipeline: None,
+        }
+    }
+
+    /// Returns true while the file has frames left to decode.
+    fn is_decoding(&self) -> bool {
+        self.pipeline.as_ref().is_some_and(|pipeline| !pipeline.is_finished())
+    }
+
+    /// Opens the decoder at a time, and publishes the stream properties and the playhead.
+    /// A load that a newer one has replaced is skipped, so it never publishes the properties of the wrong file.
+    fn open(&mut self, seconds: f64, generation: u32, output: &DecodeOutput) {
+        let shared = output.shared;
+        let is_current = || shared.load_generation.load(Ordering::Acquire) == self.load_generation;
+        if !is_current() {
+            return;
+        }
+        let opened = FramePipeline::open(&self.path, output.rate, generation, seconds);
+        if !is_current() {
+            return;
+        }
+        match opened {
+            Ok(pipeline) => {
+                let info = pipeline.info();
+                let frames = info.expected_frames.unwrap_or(0);
+                shared.source_rate.store(info.sample_rate, Ordering::Relaxed);
+                shared.source_frames.store(frames, Ordering::Relaxed);
+                shared.source_mono.store(info.channels == 1, Ordering::Relaxed);
+                let _ = output.events.send(PlayerEvent::Loaded {
+                    path: self.path.clone(),
+                    sample_rate: info.sample_rate,
+                    duration_seconds: (frames > 0).then(|| frames as f64 / f64::from(info.sample_rate)),
+                });
+                self.start(pipeline, seconds, generation, shared);
+            }
+            Err(error) => self.fail(&error, generation, output),
+        }
+    }
+
+    /// Moves the decoder to a time, opening the file again after a failure.
+    fn seek(&mut self, seconds: f64, generation: u32, output: &DecodeOutput) {
+        let Some(mut pipeline) = self.pipeline.take() else {
+            self.open(seconds, generation, output);
+            return;
+        };
+        match pipeline.seek(seconds, generation) {
+            Ok(()) => self.start(pipeline, seconds, generation, output.shared),
+            Err(error) => self.fail(&error, generation, output),
+        }
+    }
+
+    /// Decodes the next packet into `pending`, and returns the generation when the file has no more frames.
+    fn produce(&mut self, pending: &mut Vec<Frame>, output: &DecodeOutput) -> Option<u32> {
+        let pipeline = self.pipeline.as_mut()?;
+        let generation = pipeline.generation();
+        match pipeline.produce(pending) {
+            Ok(true) => None,
+            Ok(false) => Some(generation),
+            Err(error) => {
+                self.fail(&error, generation, output);
+                None
+            }
+        }
+    }
+
+    /// Decodes on from a positioned pipeline, with its target as the playhead.
+    /// A target at the end of the file leaves nothing to play, so playback stops there.
+    fn start(&mut self, pipeline: FramePipeline, seconds: f64, generation: u32, shared: &SharedState) {
+        if shared.generation.load(Ordering::Acquire) == generation {
+            shared.position.store(pipeline.frame_at(seconds), Ordering::Relaxed);
+        }
+        if pipeline.is_finished() {
+            shared.stop_at_end(generation);
+        }
+        self.pipeline = Some(pipeline);
+    }
+
+    /// Closes the decoder after a failure, stops playback, and reports the error.
+    /// The player then never waits for frames that do not come, and the failure is not taken for the end of the file.
+    fn fail(&mut self, error: &PipelineError, generation: u32, output: &DecodeOutput) {
+        self.pipeline = None;
+        output.shared.stop_after_failure(generation);
+        let _ = output.events.send(PlayerEvent::Error {
+            path: Some(self.path.clone()),
+            message: error.message(),
+        });
+    }
+}
+
 /// Runs the decode loop until a shutdown command arrives or the player is dropped.
 pub fn run_decode_thread(
     mut producer: Producer<Frame>,
@@ -81,7 +189,12 @@ pub fn run_decode_thread(
     shared: &Arc<SharedState>,
     output_rate: u32,
 ) {
-    let mut pipeline: Option<OpenPipeline> = None;
+    let output = DecodeOutput {
+        events,
+        shared,
+        rate: output_rate,
+    };
+    let mut file: Option<LoadedFile> = None;
     let mut pending: Vec<Frame> = Vec::with_capacity(16_384);
     let mut cursor = 0;
     // The end is published only once the last frames are in the ring buffer,
@@ -90,7 +203,7 @@ pub fn run_decode_thread(
 
     loop {
         let has_pending = cursor < pending.len();
-        let decoding = pipeline.as_ref().is_some_and(|current| !current.pipeline.is_finished());
+        let decoding = file.as_ref().is_some_and(LoadedFile::is_decoding);
         let command = if has_pending || decoding {
             let wait = if producer.slots() == 0 {
                 FULL_BUFFER_WAIT
@@ -120,19 +233,20 @@ pub fn run_decode_thread(
                     pending.clear();
                     cursor = 0;
                     finish_after_pending = None;
-                    pipeline = open_pipeline(path, generation, start_seconds, output_rate, events, shared);
+                    file.insert(LoadedFile::new(path, generation))
+                        .open(start_seconds, generation, &output);
                 }
                 Command::Seek { seconds, generation } => {
                     pending.clear();
                     cursor = 0;
                     finish_after_pending = None;
-                    pipeline = seek_pipeline(pipeline.take(), seconds, generation, events, shared);
+                    seek_file(file.as_mut(), seconds, generation, &output);
                 }
                 Command::Unload => {
                     pending.clear();
                     cursor = 0;
                     finish_after_pending = None;
-                    pipeline = None;
+                    file = None;
                 }
                 Command::Shutdown => return,
             }
@@ -152,26 +266,13 @@ pub fn run_decode_thread(
             } else {
                 0.0
             };
-            pipeline = seek_pipeline(pipeline.take(), seconds, rebuffer, events, shared);
+            seek_file(file.as_mut(), seconds, rebuffer, &output);
         }
 
         if cursor >= pending.len() {
             pending.clear();
             cursor = 0;
-            if let Some(current) = &mut pipeline {
-                match current.pipeline.produce(&mut pending) {
-                    Ok(true) => {}
-                    Ok(false) => finish_after_pending = Some(current.pipeline.generation()),
-                    Err(error) => {
-                        let _ = events.send(PlayerEvent::Error {
-                            path: Some(current.path.clone()),
-                            message: error.message(),
-                        });
-                        finish_after_pending = Some(current.pipeline.generation());
-                        pipeline = None;
-                    }
-                }
-            }
+            finish_after_pending = file.as_mut().and_then(|file| file.produce(&mut pending, &output));
         }
 
         while let Some(&frame) = pending.get(cursor) {
@@ -188,91 +289,11 @@ pub fn run_decode_thread(
     }
 }
 
-/// Opens the pipeline for a load command and publishes the stream properties.
-/// Reports a failure as an event and returns `None`.
-/// A load that a newer one has replaced is skipped, so it never publishes the properties of the wrong file.
-fn open_pipeline(
-    path: PathBuf,
-    generation: u32,
-    start_seconds: f64,
-    output_rate: u32,
-    events: &Sender<PlayerEvent>,
-    shared: &SharedState,
-) -> Option<OpenPipeline> {
-    let is_current = || shared.load_generation.load(Ordering::Acquire) == generation;
-    if !is_current() {
-        return None;
-    }
-    let opened = FramePipeline::open(&path, output_rate, generation, start_seconds);
-    if !is_current() {
-        return None;
-    }
-    match opened {
-        Ok(pipeline) => {
-            let info = pipeline.info();
-            let frames = info.expected_frames.unwrap_or(0);
-            shared.source_rate.store(info.sample_rate, Ordering::Relaxed);
-            shared.source_frames.store(frames, Ordering::Relaxed);
-            shared.source_mono.store(info.channels == 1, Ordering::Relaxed);
-            let start_frame = (start_seconds.max(0.0) * f64::from(info.sample_rate)).round() as u64;
-            shared.position.store(start_frame, Ordering::Relaxed);
-            let _ = events.send(PlayerEvent::Loaded {
-                path: path.clone(),
-                sample_rate: info.sample_rate,
-                duration_seconds: (frames > 0).then(|| frames as f64 / f64::from(info.sample_rate)),
-            });
-            Some(OpenPipeline { path, pipeline })
-        }
-        Err(error) => {
-            shared.playing.store(false, Ordering::Relaxed);
-            shared.finished_generation.store(generation, Ordering::Release);
-            let _ = events.send(PlayerEvent::Error {
-                path: Some(path),
-                message: error.message(),
-            });
-            None
-        }
-    }
-}
-
-/// Moves the pipeline to a new time and publishes the target as the playhead position.
-/// A failed seek, or a seek without an open file, finishes the generation and stops playback,
-/// so the player does not wait forever for frames that never come.
-fn seek_pipeline(
-    pipeline: Option<OpenPipeline>,
-    seconds: f64,
-    generation: u32,
-    events: &Sender<PlayerEvent>,
-    shared: &SharedState,
-) -> Option<OpenPipeline> {
-    let Some(OpenPipeline {
-        path,
-        pipeline: mut current,
-    }) = pipeline
-    else {
-        shared.finished_generation.store(generation, Ordering::Release);
-        return None;
-    };
-    match current.seek(seconds, generation) {
-        Ok(()) => {
-            if shared.generation.load(Ordering::Acquire) == generation {
-                let target = (seconds.max(0.0) * f64::from(current.info().sample_rate)).round() as u64;
-                shared.position.store(target, Ordering::Relaxed);
-            }
-            Some(OpenPipeline {
-                path,
-                pipeline: current,
-            })
-        }
-        Err(error) => {
-            shared.playing.store(false, Ordering::Relaxed);
-            shared.finished_generation.store(generation, Ordering::Release);
-            let _ = events.send(PlayerEvent::Error {
-                path: Some(path),
-                message: error.message(),
-            });
-            None
-        }
+/// Seeks the loaded file, or finishes the generation when no file is loaded.
+fn seek_file(file: Option<&mut LoadedFile>, seconds: f64, generation: u32, output: &DecodeOutput) {
+    match file {
+        Some(file) => file.seek(seconds, generation, output),
+        None => output.shared.finished_generation.store(generation, Ordering::Release),
     }
 }
 
@@ -336,6 +357,27 @@ mod test_decode_thread {
             });
         }
 
+        /// Seeks the loaded file as a new generation the way the player does, and returns the generation.
+        fn seek(&self, seconds: f64) -> u32 {
+            let generation = self.shared.begin_seek(seconds);
+            self.send(Command::Seek { seconds, generation });
+            generation
+        }
+
+        /// Starts playback the way the player does, and returns the generation that plays.
+        fn play(&self) -> u32 {
+            if let Some(seconds) = self.shared.restart_seconds() {
+                self.seek(seconds);
+            }
+            self.shared.playing.store(true, Ordering::Relaxed);
+            self.shared.generation.load(Ordering::Acquire)
+        }
+
+        /// Returns true while the player shows playback as running.
+        fn is_playing(&self) -> bool {
+            self.shared.playing.load(Ordering::Relaxed)
+        }
+
         /// Sends a command to the decode thread.
         fn send(&self, command: Command) {
             self.commands.send(command).expect("the decode thread runs");
@@ -381,6 +423,34 @@ mod test_decode_thread {
     fn consecutive_from(frames: &[Frame], first: u64) -> bool {
         frames.first().is_some_and(|frame| frame.position == first)
             && frames.windows(2).all(|pair| pair[1].position == pair[0].position + 1)
+    }
+
+    /// Returns the highest absolute sample of the left channel.
+    fn peak(frames: &[Frame]) -> f32 {
+        frames.iter().map(|frame| frame.left.abs()).fold(0.0, f32::max)
+    }
+
+    /// Writes a mono 32-bit float WAV file at the output rate, with one sample that is not a number.
+    fn write_float_wav(path: &Path, frames: u32, non_finite_frame: u32) {
+        let data_bytes = frames * 4;
+        let mut wav = Vec::new();
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&(36 + data_bytes).to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        wav.extend_from_slice(&16_u32.to_le_bytes());
+        wav.extend_from_slice(&3_u16.to_le_bytes());
+        wav.extend_from_slice(&1_u16.to_le_bytes());
+        wav.extend_from_slice(&OUTPUT_RATE.to_le_bytes());
+        wav.extend_from_slice(&(OUTPUT_RATE * 4).to_le_bytes());
+        wav.extend_from_slice(&4_u16.to_le_bytes());
+        wav.extend_from_slice(&32_u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&data_bytes.to_le_bytes());
+        for frame in 0..frames {
+            let sample = if frame == non_finite_frame { f32::NAN } else { 0.5 };
+            wav.extend_from_slice(&sample.to_le_bytes());
+        }
+        std::fs::write(path, wav).expect("written");
     }
 
     #[test]
@@ -466,11 +536,10 @@ mod test_decode_thread {
         assert_eq!(decode.shared.finished_generation.load(Ordering::Acquire), 1);
         assert!(!decode.shared.playing.load(Ordering::Relaxed));
 
-        decode.send(Command::Seek {
-            seconds: 0.5,
-            generation: 2,
-        });
+        assert_eq!(decode.play(), 2);
         assert_eq!(decode.drain_until_finished(2).len(), 0);
+        assert!(matches!(decode.next_event(), PlayerEvent::Error { .. }));
+        assert!(!decode.is_playing());
 
         decode.load(&test_fixtures::fixture("sine_stereo_44100_16.wav"), 3, 0.0);
         assert_eq!(decode.drain_until_finished(3).len(), 44_100);
@@ -495,6 +564,79 @@ mod test_decode_thread {
         }
         decode.send(Command::Shutdown);
         assert!(wait_for_exit(decode.thread));
+    }
+
+    #[test]
+    fn a_seek_past_the_end_keeps_the_file_playable() {
+        for name in [
+            "sine_stereo_44100_16.flac",
+            "sine_stereo_44100_aac.m4a",
+            "sine_stereo_44100_320k.mp3",
+            "sine_stereo_44100_16.aif",
+            "sine_stereo_44100_16.wav",
+        ] {
+            let mut decode = DecodeThread::start();
+            decode.load(&test_fixtures::fixture(name), 1, 0.0);
+            decode.drain_until_finished(1);
+            assert!(matches!(decode.next_event(), PlayerEvent::Loaded { .. }), "{name}");
+            for seconds in [5.0, 1.0] {
+                decode.play();
+                let end = decode.seek(seconds);
+                assert_eq!(decode.drain_until_finished(end).len(), 0, "{name}");
+                assert!(!decode.is_playing(), "{name}");
+                assert!((decode.shared.position_seconds() - 1.0).abs() < 1e-9, "{name}");
+
+                let start = decode.play();
+                let frames = decode.drain_until_finished(start);
+                assert!(decode.is_playing(), "{name}");
+                assert!(frames.len() >= 44_000, "{name}: {} frames", frames.len());
+                assert!(peak(&frames) > 0.4, "{name} is audible");
+                assert_eq!(frames.first().map(|frame| frame.position), Some(0), "{name}");
+                assert_eq!(decode.events.try_recv().ok(), None, "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_load_past_the_end_stops_there_and_plays_from_the_start() {
+        let mut decode = DecodeThread::start();
+        decode.shared.playing.store(true, Ordering::Relaxed);
+        decode.load(&test_fixtures::fixture("sine_stereo_44100_16.flac"), 1, 5.0);
+        assert_eq!(decode.drain_until_finished(1).len(), 0);
+        assert!(matches!(decode.next_event(), PlayerEvent::Loaded { .. }));
+        assert!(!decode.is_playing());
+        assert!((decode.shared.position_seconds() - 1.0).abs() < 1e-9);
+        let start = decode.play();
+        assert_eq!(decode.drain_until_finished(start).len(), 44_100);
+    }
+
+    #[test]
+    fn a_decode_error_keeps_the_file_playable_and_is_not_an_end() {
+        const FAILURE_FRAME: u32 = 22_050;
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let path = directory.path().join("non_finite.wav");
+        write_float_wav(&path, 44_100, FAILURE_FRAME);
+        let mut decode = DecodeThread::start();
+        decode.shared.playing.store(true, Ordering::Relaxed);
+        decode.load(&path, 1, 0.0);
+        // The first round plays the load, the second retries from the playhead, and the third is a seek.
+        let mut generation = 1;
+        for round in 0..3 {
+            let frames = decode.drain_until_finished(generation);
+            assert!(frames.len() > 10_000, "round {round}: {} frames", frames.len());
+            assert!(peak(&frames) > 0.4, "round {round} is audible");
+            assert!(matches!(decode.next_event(), PlayerEvent::Loaded { .. }));
+            let PlayerEvent::Error { path: failed, message } = decode.next_event() else {
+                panic!("the decode error was not reported");
+            };
+            assert_eq!(
+                (failed.as_deref(), message.as_str()),
+                (Some(path.as_path()), "Non-finite decoded sample")
+            );
+            assert!(!decode.is_playing(), "round {round}");
+            assert_ne!(decode.shared.ended_generation.load(Ordering::Acquire), generation);
+            generation = if round == 0 { decode.play() } else { decode.seek(0.0) };
+        }
     }
 
     #[test]

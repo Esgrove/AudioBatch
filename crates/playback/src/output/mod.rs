@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use rtrb::Consumer;
 
-use crate::pipeline::Frame;
+use crate::pipeline::{Frame, source_frame};
 use insert::{DeviceFormat, InsertRenderer};
 
 /// Generation value meaning that no file is loaded.
@@ -52,6 +52,8 @@ pub struct SharedState {
     pub ended: AtomicBool,
     /// Generation whose playback ran to the end, so playing again starts over.
     pub ended_generation: AtomicU32,
+    /// Generation whose file could not be opened, seeked, or decoded, so playing again retries from the playhead.
+    pub failed_generation: AtomicU32,
     /// Count of callbacks that ran out of buffered audio while playing.
     pub underruns: AtomicU64,
     /// Frames the last audio callback asked for, the device buffer size in practice, 0 before the first callback.
@@ -92,6 +94,7 @@ impl SharedState {
             finished_generation: AtomicU32::new(NO_GENERATION),
             ended: AtomicBool::new(false),
             ended_generation: AtomicU32::new(NO_GENERATION),
+            failed_generation: AtomicU32::new(NO_GENERATION),
             callback_frames: AtomicU32::new(0),
             underruns: AtomicU64::new(0),
             insert_changes_applied: AtomicU64::new(0),
@@ -112,10 +115,70 @@ impl SharedState {
         previous.wrapping_add(1).max(1)
     }
 
+    /// Makes a seek the current generation with its target as the playhead, and returns the generation.
+    /// A target at the end of the file stops playback there.
+    pub fn begin_seek(&self, seconds: f64) -> u32 {
+        let generation = self.advance_generation();
+        let target = source_frame(seconds, self.source_rate.load(Ordering::Relaxed));
+        let end = match self.source_frames.load(Ordering::Relaxed) {
+            0 => u64::MAX,
+            frames => frames,
+        };
+        self.position.store(target.min(end), Ordering::Relaxed);
+        self.ended.store(false, Ordering::Relaxed);
+        if target >= end {
+            self.stop_at_end(generation);
+        }
+        generation
+    }
+
+    /// Returns where the next play has to seek first, or `None` when it continues from the buffered audio.
+    /// A generation that ran to the end starts over, and one that failed is tried again from the playhead.
+    pub fn restart_seconds(&self) -> Option<f64> {
+        let generation = self.generation.load(Ordering::Acquire);
+        if self.ended_generation.load(Ordering::Acquire) == generation {
+            Some(0.0)
+        } else if self.failed_generation.load(Ordering::Acquire) == generation {
+            Some(self.position_seconds())
+        } else {
+            None
+        }
+    }
+
+    /// Returns the playhead position in seconds, 0 when nothing is loaded.
+    pub fn position_seconds(&self) -> f64 {
+        let rate = self.source_rate.load(Ordering::Relaxed);
+        if rate == 0 {
+            return 0.0;
+        }
+        self.position.load(Ordering::Relaxed) as f64 / f64::from(rate)
+    }
+
+    /// Finishes a generation that starts at the end of the file.
+    /// Playback stops without the event of a natural end, so a seek to the end never continues with the next file.
+    pub fn stop_at_end(&self, generation: u32) {
+        self.ended_generation.store(generation, Ordering::Release);
+        self.stop_generation(generation);
+    }
+
+    /// Finishes a generation whose file could not be opened, seeked, or decoded.
+    pub fn stop_after_failure(&self, generation: u32) {
+        self.failed_generation.store(generation, Ordering::Release);
+        self.stop_generation(generation);
+    }
+
     /// Returns the linear gain applied before the preview insert.
     #[must_use]
     pub fn insert_gain(&self) -> f32 {
         f32::from_bits(self.insert_gain_bits.load(Ordering::Relaxed))
+    }
+
+    /// Stops playback of a generation that gets no more frames, unless a newer one is current.
+    fn stop_generation(&self, generation: u32) {
+        if self.generation.load(Ordering::Acquire) == generation {
+            self.playing.store(false, Ordering::Relaxed);
+        }
+        self.finished_generation.store(generation, Ordering::Release);
     }
 }
 
@@ -348,6 +411,40 @@ mod test_output_renderer {
         render_output(&mut renderer, &mut output);
         assert!(shared.playing.load(Ordering::Relaxed));
         assert_eq!(shared.underruns.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn a_seek_moves_the_playhead_and_stops_only_at_the_end() {
+        let shared = SharedState::new();
+        shared.source_rate.store(44_100, Ordering::Relaxed);
+        shared.source_frames.store(44_100, Ordering::Relaxed);
+        shared.playing.store(true, Ordering::Relaxed);
+        assert_eq!(shared.begin_seek(0.25), 1);
+        assert_eq!(shared.position.load(Ordering::Relaxed), 11_025);
+        assert!(shared.playing.load(Ordering::Relaxed));
+        assert_eq!(shared.restart_seconds(), None);
+
+        assert_eq!(shared.begin_seek(1.0), 2);
+        assert_eq!(shared.position.load(Ordering::Relaxed), 44_100);
+        assert!(!shared.playing.load(Ordering::Relaxed));
+        assert!(!shared.ended.load(Ordering::Relaxed), "a seek is not a natural end");
+        assert_eq!(shared.restart_seconds(), Some(0.0));
+    }
+
+    #[test]
+    fn a_failure_stops_only_its_own_generation_and_is_retried_from_the_playhead() {
+        let shared = SharedState::new();
+        shared.source_rate.store(44_100, Ordering::Relaxed);
+        shared.source_frames.store(44_100, Ordering::Relaxed);
+        shared.playing.store(true, Ordering::Relaxed);
+        let failed = shared.begin_seek(0.5);
+        let newer = shared.begin_seek(0.25);
+        shared.stop_after_failure(failed);
+        assert!(shared.playing.load(Ordering::Relaxed));
+        assert_eq!(shared.restart_seconds(), None);
+        shared.stop_after_failure(newer);
+        assert!(!shared.playing.load(Ordering::Relaxed));
+        assert_eq!(shared.restart_seconds(), Some(0.25));
     }
 
     #[test]

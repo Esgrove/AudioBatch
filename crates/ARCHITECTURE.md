@@ -679,6 +679,9 @@ and tags every stereo `Frame` with the playback generation and its source positi
 The ring buffer holds half a second of output.
 Every load and seek starts a new generation, and the callback drops the frames of older ones,
 so a seek takes effect at once, and the playhead is the position of the last played frame.
+A seek to the end of the file stops playback there, and the next play starts over.
+A failed open, seek, or decode stops playback and reports the error, never a natural end.
+The decode thread keeps the path of the file, so the next play or seek opens it again.
 The preview refuses files with more than two channels.
 The output stream opens on play, and `close_idle_stream` closes it 300 milliseconds after playback stops,
 so other applications can use the device.

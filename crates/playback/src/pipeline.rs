@@ -156,18 +156,30 @@ impl FramePipeline {
         self.finished
     }
 
+    /// Returns the source frame at a time, which is never past the length the container states.
+    #[must_use]
+    pub fn frame_at(&self, seconds: f64) -> u64 {
+        let frame = source_frame(seconds, self.info().sample_rate);
+        self.info().expected_frames.map_or(frame, |frames| frame.min(frames))
+    }
+
     /// Moves to the given time and starts tagging frames with a new generation.
+    /// A time at or past the stated end finishes the file without a container seek, which most containers refuse there.
     ///
     /// # Errors
     ///
     /// Returns an error when the container cannot seek.
     pub fn seek(&mut self, seconds: f64, generation: u32) -> Result<(), PipelineError> {
-        let target = (seconds.max(0.0) * f64::from(self.info().sample_rate)).round() as u64;
-        let actual = self.decoder.seek(seconds)?;
-        self.position = actual.min(target);
+        let target = self.frame_at(seconds);
+        let at_end = self.info().expected_frames == Some(target);
+        self.position = if at_end {
+            target
+        } else {
+            self.decoder.seek(seconds)?.min(target)
+        };
         self.skip_until = target;
         self.generation = generation;
-        self.finished = false;
+        self.finished = at_end;
         if let Some(stage) = &mut self.resampler {
             stage.reset(target);
         }
@@ -387,6 +399,11 @@ impl PipelineError {
             _ => crate::error_message(self),
         }
     }
+}
+
+/// Converts a time to the nearest frame at a sample rate. Times before the start are the first frame.
+pub fn source_frame(seconds: f64, sample_rate: u32) -> u64 {
+    (seconds.max(0.0) * f64::from(sample_rate)).round() as u64
 }
 
 #[cfg(test)]
