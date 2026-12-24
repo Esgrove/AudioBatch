@@ -176,8 +176,8 @@ cargo xtask install --scope plugins-rust
 cargo xtask install --scope plugins-rust --no-build --validate
 ```
 
-The default per-user VST3 destinations are `~/Library/Audio/Plug-Ins/VST3` on macOS
-and `%LOCALAPPDATA%/Programs/Common/VST3` on Windows.
+The default VST3 destinations are `~/Library/Audio/Plug-Ins/VST3` on macOS
+and `C:\Program Files\Common Files\VST3` on Windows, requesting elevation once if needed.
 CLAP uses the sibling `CLAP` folder. The macOS Audio Unit uses `~/Library/Audio/Plug-Ins/Components`.
 Use `--vst3-dir <directory>`, `--clap-dir <directory>`, and `--au-dir <directory>` to select format-specific folders,
 and `--validation-level <5-10>` for installed validation.

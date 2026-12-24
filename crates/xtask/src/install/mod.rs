@@ -104,7 +104,7 @@ struct Installer<'a> {
     build_type: BuildType,
 }
 
-/// The per-user and system folders of the plugin formats.
+/// The folders of the plugin formats.
 struct PluginFolders {
     vst3: PathBuf,
     clap: PathBuf,
@@ -320,7 +320,7 @@ impl Installer<'_> {
             .project()
             .cpp_build(CppProject::Plugins, self.arguments.generator, configuration)
             .join(CppProject::Plugins.directory());
-        let folders = PluginFolders::new(self.project().platform, true)?;
+        let folders = PluginFolders::new(self.project().platform)?;
         let mut items = Vec::new();
         let mut installed = Vec::new();
         let mut audio_units = Vec::new();
@@ -398,7 +398,7 @@ impl Installer<'_> {
 
     /// Installs every format of the Rust plugins together and validates them.
     fn rust_plugins(&self) -> Result<()> {
-        let mut folders = PluginFolders::new(self.project().platform, false)?;
+        let mut folders = PluginFolders::new(self.project().platform)?;
         for (folder, chosen) in [
             (&mut folders.vst3, &self.arguments.vst3_dir),
             (&mut folders.clap, &self.arguments.clap_dir),
@@ -575,17 +575,13 @@ impl Installer<'_> {
 }
 
 impl PluginFolders {
-    /// Returns the folders that hosts search. On Windows, the C++ plugins use the one for every user.
-    fn new(platform: Platform, system: bool) -> Result<Self> {
+    /// Returns the folders that hosts search.
+    /// On Windows, these are the folders for every user, because many hosts do not search the per-user ones.
+    fn new(platform: Platform) -> Result<Self> {
         let (root, [vst3, clap, audio_unit]) = if platform == Platform::MacOs {
             (home()?.join("Library/Audio/Plug-Ins"), ["VST3", "CLAP", "Components"])
-        } else if system {
-            (variable_directory("CommonProgramFiles")?, ["VST3", "CLAP", ""])
         } else {
-            (
-                variable_directory("LOCALAPPDATA")?.join("Programs/Common"),
-                ["VST3", "CLAP", ""],
-            )
+            (variable_directory("CommonProgramFiles")?, ["VST3", "CLAP", ""])
         };
         Ok(Self {
             vst3: root.join(vst3),
