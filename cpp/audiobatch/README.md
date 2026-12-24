@@ -265,7 +265,7 @@ You can normalize before the chain or set a custom input gain for each file.
 ### Output And Originals
 
 Normalization and plugin processing always write `<name>.aif` next to the source,
-keeping its sample rate, tags and artwork.
+keeping its sample rate, tags and artwork, and the names, notes and markers of an AIFF source.
 
 **These operations replace the original audio. Back up important files before processing.**
 By default, other formats are converted to AIFF and the source is moved to the system trash after a successful write.

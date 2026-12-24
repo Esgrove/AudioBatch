@@ -489,13 +489,10 @@ AudioNormalizationResult normalizeFile(
     const auto writerSampleRate = reader->sampleRate;
     const auto writerBitDepth = getNormalizationOutputBitDepth(record, *reader);
 
-    // Tags and pictures are copied separately through TagLib after the audio is rendered,
-    // and the reader metadata passed here only covers what the JUCE AIFF writer itself stores.
     const auto writerOptions = juce::AudioFormatWriterOptions()
                                    .withSampleRate(writerSampleRate)
                                    .withNumChannels(static_cast<int>(reader->numChannels))
-                                   .withBitsPerSample(writerBitDepth)
-                                   .withMetadataValues(utils::aiffWriterMetadata(reader->metadataValues));
+                                   .withBitsPerSample(writerBitDepth);
 
     auto writer = writerFormat->get().createWriterFor(outputStream, writerOptions);
 

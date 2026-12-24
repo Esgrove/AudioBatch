@@ -351,7 +351,7 @@ void UtilsTests::runTest()
         expect(utils::isWavFile(root.getChildFile("a.WAVE")));
     }
 
-    beginTest("The AIFF writer and metadata conversion are available");
+    beginTest("The AIFF writer is available");
     {
         const juce::AudioFormatManager emptyManager;
         expect(!utils::findAiffFormat(emptyManager));
@@ -361,14 +361,6 @@ void UtilsTests::runTest()
         if (aiffFormat) {
             expect(&aiffFormat->get() == formatManager.findFormatForFileExtension("aif"));
         }
-
-        juce::StringPairArray metadata;
-        metadata.set("MetaDataSource", "AIFF");
-        metadata.set("key", "value");
-        expect(utils::aiffWriterMetadata(metadata).contains("key"));
-
-        metadata.set("MetaDataSource", "WAV");
-        expect(utils::aiffWriterMetadata(metadata).empty());
         expectEquals(utils::peakMagnitude(-0.5f), 0.5f);
     }
 

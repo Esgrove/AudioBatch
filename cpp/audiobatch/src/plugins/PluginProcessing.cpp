@@ -506,8 +506,7 @@ std::expected<WriteSummary, juce::String> writeProcessedAiff(
     const auto writerOptions = juce::AudioFormatWriterOptions()
                                    .withSampleRate(sourceReader.sampleRate)
                                    .withNumChannels(static_cast<int>(renderedReader->numChannels))
-                                   .withBitsPerSample(OUTPUT_BITS_PER_SAMPLE)
-                                   .withMetadataValues(utils::aiffWriterMetadata(sourceReader.metadataValues));
+                                   .withBitsPerSample(OUTPUT_BITS_PER_SAMPLE);
     const auto writer = aiffFormat.createWriterFor(outputStream, writerOptions);
 
     if (writer == nullptr) {

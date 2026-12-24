@@ -14,6 +14,7 @@
 #include "utils/StringFormat.h"
 #include "utils/ThreadUtils.h"
 #include <fmt/base.h>
+#include <string_view>
 
 #include <algorithm>
 #include <atomic>
@@ -609,6 +610,18 @@ juce::File TemporaryDirectory::copyFixture(const juce::String& fixtureName, cons
         throw std::runtime_error(message.toStdString());
     }
     return copy;
+}
+
+/// Returns one AIFF chunk with its header and the padding of an odd body.
+/// The body of a FORM chunk is its form type followed by the chunks it holds.
+juce::MemoryBlock aiffChunk(const std::string_view chunkId, const juce::MemoryBlock& body)
+{
+    juce::MemoryOutputStream chunk;
+    chunk.write(chunkId.data(), chunkId.size());
+    chunk.writeIntBigEndian(static_cast<int>(body.getSize()));
+    chunk.write(body.getData(), body.getSize());
+    chunk.writeRepeatedByte(0, body.getSize() % 2);
+    return chunk.getMemoryBlock();
 }
 
 /// Returns the committed fixture with the given file name from the root fixtures directory.

@@ -586,6 +586,8 @@ set(AUDIOBATCH_CORE_SOURCES
     "src/analysis/Sqlite.h"
     "src/analysis/SqliteTransaction.cpp"
     "src/analysis/SqliteTransaction.h"
+    "src/metadata/AiffChunks.cpp"
+    "src/metadata/AiffChunks.h"
     "src/metadata/AudioMetadata.cpp"
     "src/metadata/AudioMetadata.h"
     "src/normalization/AudioNormalization.cpp"

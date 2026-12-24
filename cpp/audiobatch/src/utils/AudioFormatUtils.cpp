@@ -5,7 +5,6 @@
 #include "utils/FileUtils.h"
 #include "utils/OptionalRef.h"
 #include "utils/StringFormat.h"
-#include <unordered_map>
 
 #include <cmath>
 #include <cstddef>
@@ -15,7 +14,6 @@
 #include <mpegfile.h>
 #include <mpegheader.h>
 #include <optional>
-#include <ranges>
 #include <span>
 #include <utility>
 
@@ -222,30 +220,6 @@ std::expected<void, juce::String> validateWrittenAudio(
     }
 
     return {};
-}
-
-/// Copies JUCE reader metadata into the map type expected by
-/// juce::AudioFormatWriterOptions for the AIFF writer, so written files keep
-/// the markers and loop points JUCE read from an AIFF source. Metadata from
-/// other readers, such as the bext, cue, and smpl chunks of a WAV file, is
-/// dropped, because the AIFF writer would build its chunks from keys meant for
-/// another format and asserts on WAV metadata. Tags and pictures are copied
-/// separately through AudioMetadata.h.
-std::unordered_map<juce::String, juce::String> aiffWriterMetadata(const juce::StringPairArray& metadata)
-{
-    std::unordered_map<juce::String, juce::String> copiedMetadata;
-
-    // JUCE's AIFF reader marks its metadata with this source key,
-    // and other readers either set their own or none.
-    if (metadata.getValue("MetaDataSource", {}) != "AIFF") {
-        return copiedMetadata;
-    }
-
-    for (const auto& [key, value] : std::views::zip(metadata.getAllKeys(), metadata.getAllValues())) {
-        copiedMetadata.emplace(key, value);
-    }
-
-    return copiedMetadata;
 }
 
 /// Reads `numSamples` frames starting at `startSample` into the start of each channel as floats,

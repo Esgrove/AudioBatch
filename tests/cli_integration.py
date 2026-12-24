@@ -119,6 +119,30 @@ def serde_json_text(value: object, level: int = 0) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
+def aiff_chunks(data: bytes) -> list[tuple[bytes, bytes]]:
+    """Split an AIFF file into the ids and bodies of its chunks, and require its sizes to cover the whole file."""
+    assert data[:4] == b"FORM"
+    assert data[8:12] == b"AIFF"
+    assert struct.unpack(">I", data[4:8])[0] == len(data) - 8
+    chunks = []
+    position = 12
+    while position < len(data):
+        identifier, size = struct.unpack(">4sI", data[position : position + 8])
+        chunks.append((identifier, data[position + 8 : position + 8 + size]))
+        position += 8 + size + size % 2
+    assert position == len(data)
+    return chunks
+
+
+def write_aiff(path: Path, chunks: list[tuple[bytes, bytes]]) -> None:
+    """Write an AIFF file from the ids and bodies of its chunks."""
+    body = b"".join(
+        identifier + struct.pack(">I", len(contents)) + contents + b"\0" * (len(contents) % 2)
+        for identifier, contents in chunks
+    )
+    path.write_bytes(b"FORM" + struct.pack(">I", len(body) + 4) + b"AIFF" + body)
+
+
 class CliIntegration(unittest.TestCase):
     """Test process boundaries without duplicating the numerical parity matrix."""
 
@@ -814,6 +838,33 @@ class CliIntegration(unittest.TestCase):
         self.invoke("--normalize", "--delete", source)
         attributes = source.with_suffix(".aif").stat().st_file_attributes
         assert not attributes & stat.FILE_ATTRIBUTE_TEMPORARY, hex(attributes)
+
+    def test_descriptive_aiff_chunks_survive_rewriting(self) -> None:
+        """Names, comments, markers, and instrument settings are copied byte for byte, separately from the tags."""
+        marker = struct.pack(">HHIB", 1, 7, 22_050, 5) + b"Intro"
+        comment = struct.pack(">HIHH", 1, 3_800_000_000, 7, 4) + b"Note"
+        loops = struct.pack(">HHHHHH", 1, 7, 7, 0, 0, 0)
+        instrument = struct.pack(">bbbbbbh", 60, -5, 0, 127, 1, 127, -3) + loops
+        before = [(b"NAME", b"Odd name"), (b"MARK", marker), (b"COMT", comment), (b"INST", instrument)]
+        after = [(b"AUTH", b"Author"), (b"(c) ", b"2026"), (b"ANNO", b"First"), (b"ANNO", b""), (b"ANNO", b"Last one")]
+        tag = [(b"ID3 ", id3v24_tag([(b"TIT2", 0, b"\x03Title")]))]
+        commands: dict[str, tuple[str | Path, ...]] = {
+            "normalize": ("--normalize", "--delete"),
+            "process": ("process", "--delete", "--preset", self.plugin_preset(0.5, 1, 0)),
+        }
+        for command, arguments in commands.items():
+            for name, tags in (("in place/song.aif", tag), ("converted/song.aiff", [])):
+                with self.subTest(command=command, name=name):
+                    source = self.copy_fixture("sine_stereo_44100_16.aif", f"{command}/{name}")
+                    chunks = [chunk for chunk in aiff_chunks(source.read_bytes()) if chunk[0] in {b"COMM", b"SSND"}]
+                    write_aiff(source, [chunks[0], *before, (b"APPL", b"stocdata"), *tags, chunks[1], *after])
+                    self.invoke(*arguments, source)
+                    written = aiff_chunks(source.with_suffix(".aif").read_bytes())
+                    copied = [chunk for chunk in written if chunk[0] not in {b"COMM", b"SSND"}]
+                    assert copied[: len(before + after)] == before + after
+                    assert [identifier for identifier, _ in copied[len(before + after) :]] == [
+                        identifier for identifier, _ in tags
+                    ]
 
     def test_in_place_aif_keeps_path_and_cleans_temporary_outputs(self) -> None:
         """AIFF normalization publishes at the original path and retains no transaction files."""

@@ -464,6 +464,8 @@ uses 16 bits for MP3, and otherwise the deepest supported depth, so 32-bit float
 
 **Metadata, validation, and commit.** `copyMetadata` copies the tags, the pictures,
 and the opaque ID3v2 frames onto the output as ID3v2.4, and drops the Serato overview.
+It first appends the names, notes, markers, and instrument settings of an AIFF source as unchanged chunks,
+up to the same 16 MiB as the Rust application, and never turns them into tags.
 A source that cannot be opened, or tags that cannot be written, fail the file before anything is committed.
 A source in a format TagLib does not read is processed without tags.
 `validateWrittenAudio` opens the output and checks its channel count, sample rate, and length,

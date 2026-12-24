@@ -1,13 +1,11 @@
 /// Audio format helpers shared by analysis, normalization, and plugin processing.
 /// Declares the format registration that decodes MP3 files with JUCE's gapless reader, the per-thread format manager,
 /// readers with exact unindexed MP3 lengths, the AIFF writer lookup,
-/// the float sample read shared by the decode loops, the validation of written output,
-/// the conversion of AIFF reader metadata for the AIFF writer, and peak magnitude math.
+/// the float sample read shared by the decode loops, the validation of written output, and peak magnitude math.
 
 #pragma once
 
 #include "utils/OptionalRef.h"
-#include <unordered_map>
 
 #include <JuceHeader.h>
 
@@ -30,7 +28,6 @@ juce::AudioFormatManager& threadLocalFormatManager();
 
 std::span<float* const> writePointers(juce::AudioBuffer<float>& buffer);
 std::unique_ptr<juce::AudioFormatReader> createAudioReader(const juce::File& file);
-std::unordered_map<juce::String, juce::String> aiffWriterMetadata(const juce::StringPairArray& metadata);
 
 [[nodiscard]] std::expected<void, juce::String> quantizeNormalizedSamples(
     std::span<const float> input,

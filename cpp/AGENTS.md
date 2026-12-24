@@ -93,6 +93,7 @@ The source lists in `CMakeLists.txt` decide which target builds each file.
   and the preview parsing and cache helpers in `SeratoPreviewLoader.*`, reused by the GUI enrichment scheduler.
 - `src/metadata/` holds `AudioMetadata.*`, which reads and writes tags and embedded art through TagLib.
   It rewrites Serato values as ID3 frames and drops the overview from processed copies, so it depends on `serato/`.
+  `AiffChunks.*` copies the names, notes, and markers that an AIFF source keeps outside its tag.
 - `src/plugins/` holds VST3 / Audio Unit plugin hosting.
     - `PluginScanner.*` holds plugin format registration, known-list persistence, and the shared scan lock.
       `PluginScanWorker.*` implements the child process, and `OutOfProcessPluginScanner.*` its main-process scanner.

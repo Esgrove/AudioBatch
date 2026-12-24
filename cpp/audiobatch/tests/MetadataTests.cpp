@@ -1,13 +1,16 @@
 /// Tests for the metadata functions on the committed tagged fixture.
-/// Covers cross-format text, artwork and opaque ID3v2 preservation, and processing without stale Serato overviews.
+/// Covers cross-format text, artwork and opaque ID3v2 preservation, the copy of descriptive AIFF chunks,
+/// and processing without stale Serato overviews.
 
 #include "analysis/AudioAnalysis.h"
+#include "metadata/AiffChunks.h"
 #include "metadata/AudioMetadata.h"
 #include "normalization/AudioNormalization.h"
 #include "TestHelpers.h"
 #include "TestSuites.h"
 #include "utils/AudioFormatUtils.h"
 #include "utils/FileUtils.h"
+#include <initializer_list>
 #include <string_view>
 
 #include <aifffile.h>
@@ -45,6 +48,29 @@ juce::String firstPropertyValue(const AudioMetadata& metadata, const juce::Strin
 
     return {};
 }
+
+/// Returns text as the body of a chunk.
+juce::MemoryBlock textBody(const std::string_view text)
+{
+    return {text.data(), text.size()};
+}
+
+/// Returns the blocks one after another.
+juce::MemoryBlock joinBlocks(const std::initializer_list<juce::MemoryBlock> blocks)
+{
+    juce::MemoryBlock joined;
+    for (const auto& block : blocks) {
+        joined.append(block.getData(), block.getSize());
+    }
+    return joined;
+}
+
+/// Returns the descriptive chunks that are copied from a file in memory.
+juce::MemoryBlock readChunks(const juce::MemoryBlock& file)
+{
+    juce::MemoryInputStream input(file, false);
+    return readDescriptiveAiffChunks(input).value_or(textBody("unreadable"));
+}
 }  // namespace
 
 /// Checks that tags survive reading and writing across formats.
@@ -61,6 +87,7 @@ private:
 
     static bool hasFrameWithId(const AudioMetadata& metadata, std::string_view frameId);
 
+    void checkAiffChunks();
     void checkCompressedFrames();
     void checkFlacFrames();
     void checkLegacyFrames();
@@ -108,6 +135,7 @@ void MetadataTests::runTest()
     checkCompressedFrames();
     checkVorbisConventions();
     checkMappedTextFrames();
+    checkAiffChunks();
 
     beginTest("Metadata and artwork reads preserve the source identity");
     {
@@ -617,6 +645,83 @@ void MetadataTests::checkFlacFrames()
                 expect(object->object() == payload);
             }
         }
+    }
+}
+
+/// Checks which chunks are copied, their size limit, and the outputs they are refused for.
+void MetadataTests::checkAiffChunks()
+{
+    const auto title = aiffChunk("NAME", textBody("Odd"));
+    const auto note = aiffChunk("ANNO", textBody("Note"));
+    const auto empty = aiffChunk("ANNO", {});
+    const auto formType = textBody("AIFF");
+
+    beginTest("Descriptive AIFF chunks keep their order and bytes");
+    {
+        const auto chunks = joinBlocks({
+            aiffChunk("COMM", juce::MemoryBlock(18, true)),
+            title,
+            aiffChunk("APPL", textBody("stoc")),
+            aiffChunk("SSND", juce::MemoryBlock(9, true)),
+            note,
+            empty,
+        });
+        for (const auto* type : {"AIFF", "AIFC"}) {
+            const auto file = aiffChunk("FORM", joinBlocks({textBody(type), chunks}));
+            expect(readChunks(file) == joinBlocks({title, note, empty}), type);
+        }
+        expect(readChunks(aiffChunk("FORM", joinBlocks({textBody("8SVX"), chunks}))).isEmpty());
+        expect(readChunks(textBody("RIFF")).isEmpty());
+    }
+
+    beginTest("An AIFF chunk past the end of the file or its form is left out");
+    {
+        const auto complete = aiffChunk("FORM", joinBlocks({formType, title, note}));
+        auto cut = complete;
+        cut.setSize(cut.getSize() - 1);
+        expect(readChunks(cut) == title);
+        expect(readChunks(joinBlocks({complete, aiffChunk("AUTH", textBody("Outside"))})) == joinBlocks({title, note}));
+    }
+
+    beginTest("AIFF chunks past the size limit are skipped");
+    {
+        constexpr std::size_t limit {std::size_t {16} * 1024 * 1024};
+        const juce::MemoryBlock large(limit - title.getSize() - 8, true);
+        const auto exact = joinBlocks({title, aiffChunk("ANNO", large)});
+        expectEquals(static_cast<int>(exact.getSize()), static_cast<int>(limit));
+        expect(readChunks(aiffChunk("FORM", joinBlocks({formType, exact, empty}))) == exact);
+        const auto tooLarge = aiffChunk("ANNO", joinBlocks({large, textBody("0")}));
+        const auto file = aiffChunk("FORM", joinBlocks({formType, title, tooLarge, note}));
+        expect(readChunks(file) == joinBlocks({title, note}));
+    }
+
+    beginTest("AIFF chunks are only added to a complete AIFF file");
+    {
+        const TemporaryDirectory directory;
+        const auto source = directory.getChildFile("source.aif");
+        const auto withChunks = aiffChunk("FORM", joinBlocks({formType, title}));
+        expect(source.replaceWithData(withChunks.getData(), withChunks.getSize()));
+        const auto output = directory.getChildFile("output.aif");
+        const auto emptyForm = aiffChunk("FORM", formType);
+        for (const auto& contents :
+             {
+                 textBody("RIFF"),
+                 aiffChunk("FORM", textBody("WAVE")),
+                 joinBlocks({emptyForm, textBody("0")}),
+             })
+        {
+            expect(output.replaceWithData(contents.getData(), contents.getSize()));
+            expect(!copyAiffChunks(source, output));
+            juce::MemoryBlock kept;
+            expect(output.loadFileAsData(kept));
+            expect(kept == contents);
+        }
+        expect(output.replaceWithData(emptyForm.getData(), emptyForm.getSize()));
+        expect(copyAiffChunks(source, output));
+        juce::MemoryBlock written;
+        expect(output.loadFileAsData(written));
+        expect(written == withChunks);
+        expect(!copyAiffChunks(directory.getChildFile("missing.aif"), output));
     }
 }
 

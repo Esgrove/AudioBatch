@@ -6,6 +6,7 @@
 
 #include "metadata/AudioMetadata.h"
 
+#include "metadata/AiffChunks.h"
 #include "serato/SeratoTags.h"
 #include "utils/AudioFormatUtils.h"
 #include "utils/FileUtils.h"
@@ -634,7 +635,8 @@ bool writeMetadata(const juce::File& file, const AudioMetadata& metadata)
     return applyMetadata(*fileRef.file(), propertyMap, pictureList, metadata.id3v2Frames) && fileRef.save();
 }
 
-/// Copies the tags, embedded pictures and opaque ID3v2 frames onto a freshly written processed output.
+/// Copies the tags, embedded pictures, opaque ID3v2 frames
+/// and descriptive AIFF chunks onto a freshly written processed output.
 /// Drops the Serato overview, which must be regenerated for the changed audio.
 /// A source in a format TagLib does not read is not an error, because some inputs have no metadata it can read.
 /// A source that cannot be opened at all is, since its tags would be lost while the original goes to the trash,
@@ -642,13 +644,13 @@ bool writeMetadata(const juce::File& file, const AudioMetadata& metadata)
 /// Returns false when the source could not be opened or writing failed.
 bool copyMetadata(const juce::File& sourceFile, const juce::File& destinationFile)
 {
+    if (!copyAiffChunks(sourceFile, destinationFile)) {
+        return false;
+    }
+
     AudioMetadata metadata;
 
     if (!readMetadata(sourceFile, metadata)) {
-        if (sourceFile.createInputStream() == nullptr) {
-            utils::logError("Could not open {} to copy its metadata", sourceFile.getFullPathName().quoted());
-            return false;
-        }
         utils::logInfo("No metadata could be read from {}", sourceFile.getFullPathName().quoted());
         return true;
     }

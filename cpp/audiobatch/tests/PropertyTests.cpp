@@ -1,5 +1,5 @@
 /// Property checks with RapidCheck for the formats and rules that the C++ and Rust applications share:
-/// the Serato tag parsers and codecs, the spectrogram codec, peak-mode normalization gain,
+/// the Serato tag parsers and codecs, the spectrogram codec, the copied AIFF chunks, peak-mode normalization gain,
 /// the results sort order, strict tag numbers, and the machine-readable number text of the CLI.
 /// Each property runs through rc::check inside this juce::UnitTest suite and reports its result with expect.
 /// RC_PARAMS="max_success=10000" runs the deep sweep, and a shrunk failure becomes a named example case.
@@ -9,10 +9,12 @@
 #include "cli/AudioAnalysisCliOutput.h"
 #include "gui/AudioBatchComponentConstants.h"
 #include "gui/ResultsSorting.h"
+#include "metadata/AiffChunks.h"
 #include "normalization/AudioNormalization.h"
 #include "serato/SeratoOverview.h"
 #include "serato/SeratoTags.h"
 #include "serato/SeratoTagTypes.h"
+#include "TestHelpers.h"
 #include "TestSuites.h"
 #include "utils/AudioFormatUtils.h"
 #include "utils/StringFormat.h"
@@ -140,6 +142,7 @@ public:
     {
         testSeratoCodecs();
         testSpectrogramCodec();
+        testAiffChunks();
         testPeakGain();
         testSortOrder();
         testTagNumbers();
@@ -222,6 +225,40 @@ private:
             auto extended = std::vector<std::byte>(bytes.begin(), bytes.end());
             extended.resize(extended.size() + *rc::gen::inRange<std::size_t>(1, 64));
             RC_ASSERT(deserializeSpectrogram(extended) == nullptr);
+        }));
+    }
+
+    /// Checks that the descriptive AIFF chunks are collected unchanged from generated and arbitrary files.
+    void testAiffChunks()
+    {
+        beginTest("Descriptive AIFF chunks are collected byte for byte between other chunks");
+        expect(rc::check([] {
+            juce::MemoryBlock file("AIFF", 4);
+            juce::MemoryBlock expected;
+            const auto count = *rc::gen::inRange(0, 8);
+            for (int index = 0; index < count; ++index) {
+                const auto chunkId
+                    = *rc::gen::element<std::string>("NAME", "(c) ", "MARK", "COMT", "INST", "APPL", "SSND");
+                const auto body = *rc::gen::arbitrary<std::vector<std::uint8_t>>();
+                const auto chunk = aiffChunk(chunkId, juce::MemoryBlock(body.data(), body.size()));
+                file.append(chunk.getData(), chunk.getSize());
+                if (chunkId != "APPL" && chunkId != "SSND") {
+                    expected.append(chunk.getData(), chunk.getSize());
+                }
+            }
+            juce::MemoryInputStream input(aiffChunk("FORM", file), true);
+            RC_ASSERT(readDescriptiveAiffChunks(input) == expected);
+        }));
+
+        beginTest("Arbitrary AIFF contents never yield more bytes than the file has");
+        expect(rc::check([](const std::vector<std::uint8_t>& bytes) {
+            juce::MemoryBlock body("AIFF", 4);
+            body.append(bytes.data(), bytes.size());
+            const auto file = aiffChunk("FORM", body);
+            juce::MemoryInputStream input(file, false);
+            const auto chunks = readDescriptiveAiffChunks(input);
+            RC_ASSERT(chunks.has_value());
+            RC_ASSERT(chunks->getSize() <= file.getSize());
         }));
     }
 

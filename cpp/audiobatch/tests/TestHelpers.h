@@ -10,6 +10,7 @@
 #include "normalization/AudioNormalization.h"
 #include "serato/SeratoTagTypes.h"
 #include "utils/ThreadUtils.h"
+#include <string_view>
 
 #include <JuceHeader.h>
 
@@ -198,6 +199,7 @@ utils::CancellationCheck cancelAfterChecks(int allowedChecks, std::shared_ptr<st
 
 juce::File fixtureFile(const juce::String& name);
 juce::File testPluginBundle();
+juce::MemoryBlock aiffChunk(std::string_view chunkId, const juce::MemoryBlock& body);
 
 juce::MemoryBlock validWaveform();
 
