@@ -590,7 +590,7 @@ void MainWindow::getCommandInfo(const juce::CommandID commandID, juce::Applicati
             result.setActive(!blockedByDialog && audioBatch.isBackgroundWorkRunning());
             break;
         case CommandId::rescan:
-            result.setInfo("Rescan", "Re-runs analysis for all root folders", fileCategory, 0);
+            result.setInfo("Rescan", "Finds new and changed files", fileCategory, 0);
             result.addDefaultKeypress(juce::KeyPress::F5Key, juce::ModifierKeys::noModifiers);
             result.setActive(!blockedByDialog && !audioBatch.isFileOperationInProgress());
             break;
