@@ -418,7 +418,7 @@ mod test_position_profile {
         for _ in 0..50 {
             let shares: [f32; POSITION_PROFILE_BINS] = std::array::from_fn(|_| {
                 seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-                (((seed >> 16) as f32 / 65_535.0) * 1.5 - 0.5).max(0.0)
+                ((seed >> 16) as f32 / 65_535.0).mul_add(1.5, -0.5).max(0.0)
             });
             let slopes = PositionProfile::slopes(&shares);
             for (pair, tangents) in shares.windows(2).zip(slopes.windows(2)) {
@@ -426,10 +426,14 @@ mod test_position_profile {
                 for step in 0_u8..=8 {
                     let t = f32::from(step) / 8.0;
                     let rest = 1.0 - t;
-                    let value = (1.0 + 2.0 * t) * rest * rest * pair[0]
-                        + t * rest * rest * tangents[0]
-                        + t * t * (3.0 - 2.0 * t) * pair[1]
-                        - t * t * rest * tangents[1];
+                    let value = [
+                        2.0_f32.mul_add(t, 1.0) * rest * rest * pair[0],
+                        t * rest * rest * tangents[0],
+                        t * t * 2.0_f32.mul_add(-t, 3.0) * pair[1],
+                        -t * t * rest * tangents[1],
+                    ]
+                    .iter()
+                    .sum::<f32>();
                     assert!(
                         (low - 1.0e-5..=high + 1.0e-5).contains(&value),
                         "{pair:?} at {t}: {value}"

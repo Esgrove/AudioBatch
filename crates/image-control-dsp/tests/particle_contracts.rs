@@ -54,7 +54,7 @@ fn logarithmic_and_htk_mel_projection_match_independent_equations() {
     for scale in [FrequencyScale::Logarithmic, FrequencyScale::Mel] {
         for frequency in [16.0_f64, 20.0, 80.0, 1000.0, 4000.0, 20_000.0] {
             let expected = match scale {
-                FrequencyScale::Logarithmic => (frequency / 16.0).log10() / 1250.0_f64.log10(),
+                FrequencyScale::Logarithmic => (frequency / 16.0).log(1250.0),
                 FrequencyScale::Mel => {
                     let mel = |value: f64| 2595.0 * (1.0 + value / 700.0).log10();
                     (mel(frequency) - mel(16.0)) / (mel(20_000.0) - mel(16.0))
