@@ -2,10 +2,12 @@
 /// Covers the scan worker command line, the inter-process scan lock, which a helper process holds,
 /// the known-plugins list file with its legacy settings value and migration,
 /// leaving the Audio Units built into macOS and missing plugins out of the list, and the VST3 search path.
+/// The scans run in a worker process of this executable on a temporary bundle that only describes its plugins.
 /// The listing runs on a known-plugins list in a temporary settings folder and never scans for plugins.
 
 #include "cli/AudioAnalysisCli.h"
 #include "cli/PluginListCli.h"
+#include "plugins/OutOfProcessPluginScanner.h"
 #include "plugins/PluginScanner.h"
 #include "plugins/PluginScanWorker.h"
 #include "TestHelpers.h"
@@ -126,6 +128,41 @@ juce::PropertiesFile::Options temporarySettingsOptions(const juce::File& folder)
     return options;
 }
 
+/// Returns the module description of a VST3 bundle with one effect class of each name.
+/// The class ids end with the character code of the name's first letter, so a class keeps its id between versions.
+juce::String makeModuleInfo(const juce::StringArray& classNames)
+{
+    juce::StringArray classes;
+    for (const auto& className : classNames) {
+        classes.add(
+            utils::format(
+                R"({{"CID": "0123456789ABCDEF01234567000000{:02X}", "Category": "Audio Module Class", "Name": "{}", )"
+                R"("Vendor": "Test Audio", "Version": "1.0.0", "SDKVersion": "VST 3.7.0", )"
+                R"("Sub Categories": ["Fx"], "Class Flags": 0, "Cardinality": 2147483647, "Snapshots": []}})",
+                static_cast<int>(className[0]),
+                className
+            )
+        );
+    }
+    return utils::format(
+        R"({{"Name": "Bundle", "Version": "1.0.0", "Factory Info": {{"Vendor": "Test Audio", "URL": "", "E-Mail": "", )"
+        R"("Flags": {{"Unicode": true, "Classes Discardable": false, "Component Non Discardable": false}}}}, )"
+        R"("Classes": [{}]}})",
+        classes.joinIntoString(", ")
+    );
+}
+
+/// Returns the names of the types in a known-plugins list, sorted.
+juce::StringArray namesOf(const juce::KnownPluginList& knownPluginList)
+{
+    juce::StringArray names;
+    for (const auto& type : knownPluginList.getTypes()) {
+        names.add(type.name);
+    }
+    names.sort(false);
+    return names;
+}
+
 /// Returns the identifiers of the types in a known-plugins list, sorted.
 juce::StringArray identifiersOf(const juce::KnownPluginList& knownPluginList)
 {
@@ -151,6 +188,7 @@ private:
     void testListFiltering();
     void testPluginListCli();
     void testScanLock();
+    void testUpdatedBundle();
     void testWorkerCommandLine();
 };
 
@@ -161,6 +199,7 @@ void PluginScanTests::runTest()
     testScanLock();
     testKnownPluginListFile();
     testListFiltering();
+    testUpdatedBundle();
     testPluginListCli();
 }
 
@@ -326,6 +365,27 @@ void PluginScanTests::testListFiltering()
         expect(knownPluginList.getBlacklistedFiles() == juce::StringArray("/Library/Audio/Plug-Ins/VST3/Broken.vst3"));
     }
 
+    beginTest("Plugins that a scan did not report are removed only for the scanned file and format");
+    {
+        constexpr auto scannedFile {"/Plugins/Bundle.vst3"};
+        juce::KnownPluginList knownPluginList;
+        knownPluginList.addType(makeDescription("VST3", scannedFile, 1));
+        knownPluginList.addType(makeDescription("VST3", scannedFile, 2));
+        knownPluginList.addType(makeDescription("AudioUnit", scannedFile, 3));
+        knownPluginList.addType(makeDescription("VST3", "/Plugins/Other.vst3", 4));
+
+        juce::OwnedArray<juce::PluginDescription> reported;
+        reported.add(std::make_unique<juce::PluginDescription>(makeDescription("VST3", scannedFile, 2)));
+        expectEquals(removeUnreportedPlugins(knownPluginList, "VST3", scannedFile, reported), 1);
+        expectEquals(knownPluginList.getNumTypes(), 3);
+
+        // A crash and a file without plugins report nothing.
+        expectEquals(removeUnreportedPlugins(knownPluginList, "VST3", scannedFile, {}), 1);
+        juce::StringArray expected {scannedFile, "/Plugins/Other.vst3"};
+        expected.sort(false);
+        expect(identifiersOf(knownPluginList) == expected, identifiersOf(knownPluginList).joinIntoString(", "));
+    }
+
     beginTest("Missing plugins are removed only from scanned folders that still exist");
     {
         const auto scanned = directory.getChildFile("ScannedVST3");
@@ -432,6 +492,7 @@ void PluginScanTests::testPluginListCli()
         expect(holder.release());
     }
 }
+
 /// Checks that the lock can be taken again by its holder, and that another process cannot take it meanwhile.
 void PluginScanTests::testScanLock()
 {
@@ -467,6 +528,59 @@ void PluginScanTests::testScanLock()
         expect(holder.release());
         expectEquals(holder.getExitCode(), 1);
     }
+}
+
+/// Scans a bundle again after it lost a class,
+/// through the worker process and the directory scanner of the applications.
+void PluginScanTests::testUpdatedBundle()
+{
+    const TemporaryDirectory directory;
+    const auto bundle = directory.getChildFile("Bundle.vst3");
+    const auto moduleInfo = bundle.getChildFile("Contents/Resources/moduleinfo.json");
+    juce::VST3PluginFormat format;
+    juce::KnownPluginList knownPluginList;
+    knownPluginList.setCustomScanner(std::make_unique<OutOfProcessPluginScanner>(knownPluginList));
+
+    // Every version adds a file to the bundle folder, which changes the modification time that decides about a scan.
+    const auto installVersion = [&](const juce::String& versionName, const juce::StringArray& classNames) {
+        expect(moduleInfo.getParentDirectory().createDirectory());
+        expect(moduleInfo.replaceWithText(makeModuleInfo(classNames)));
+        expect(bundle.getChildFile(versionName).create());
+    };
+    const auto scan = [&] {
+        juce::PluginDirectoryScanner scanner(knownPluginList, format, {}, false, juce::File(), false);
+        scanner.setFilesOrIdentifiersToScan({bundle.getFullPathName()});
+        juce::String pluginBeingScanned;
+        expect(!scanner.scanNextFile(true, pluginBeingScanned));
+        return pluginBeingScanned.isNotEmpty();
+    };
+    const auto elsewhere = directory.getChildFile("Elsewhere.vst3").getFullPathName();
+    knownPluginList.addType(makeDescription("VST3", elsewhere, 1));
+
+    beginTest("A scan lists the classes of a bundle and is up to date afterwards");
+    installVersion("1.0", {"Compressor", "Equalizer", "Limiter"});
+    expect(scan());
+    expect(
+        namesOf(knownPluginList) == juce::StringArray({"Compressor", "Elsewhere", "Equalizer", "Limiter"}),
+        namesOf(knownPluginList).joinIntoString(", ")
+    );
+    expect(!scan(), "an unchanged bundle is not loaded again");
+
+    beginTest("A class that an updated bundle no longer has leaves the list, and the next scan is up to date");
+    installVersion("2.0", {"Compressor", "Limiter"});
+    expect(scan(), "an updated bundle is scanned again");
+    expect(
+        namesOf(knownPluginList) == juce::StringArray({"Compressor", "Elsewhere", "Limiter"}),
+        namesOf(knownPluginList).joinIntoString(", ")
+    );
+    expect(knownPluginList.isListingUpToDate(bundle.getFullPathName(), format));
+    expect(!scan(), "the removed class does not cause another scan");
+
+    beginTest("A bundle that has no plugins left leaves the list");
+    installVersion("3.0", {});
+    expect(scan());
+    expect(namesOf(knownPluginList) == juce::StringArray("Elsewhere"), namesOf(knownPluginList).joinIntoString(", "));
+    expect(knownPluginList.getBlacklistedFiles().isEmpty());
 }
 
 /// Checks which command lines launch the executable as a scan worker.

@@ -2,6 +2,7 @@
 /// Registers the JUCE suites with GoogleTest for automatic CTest discovery and filtering.
 /// Each discovered test runs its suite through juce::UnitTestRunner and reports any failures to GoogleTest.
 /// The tests also start the executable again in a helper mode, which runs one helper instead of the suites.
+/// A plugin scan starts it as its scan worker, like the applications.
 
 #include "analysis/AnalysisCache.h"
 #include "analysis/AudioAnalysis.h"
@@ -9,6 +10,8 @@
 #include "analysis/SpectrogramData.h"
 #include "CallbackBenchmark.h"
 #include "PluginBenchmark.h"
+#include "plugins/PluginScanner.h"
+#include "plugins/PluginScanWorker.h"
 #include "SpectrogramBenchmark.h"
 #include "TestHelpers.h"
 #include "TestSuites.h"
@@ -206,6 +209,22 @@ std::optional<int> runSharedCacheHelper(const juce::StringArray& arguments)
     }
     return 2;
 }
+
+/// Runs this process as the scan worker of a test that scans plugins, until that test disconnects.
+/// Returns no value for a command line that does not launch a worker.
+std::optional<int> runPluginScanWorker(const juce::StringArray& arguments)
+{
+    const auto commandLine = arguments.joinIntoString(" ");
+    if (!isPluginScanWorkerCommandLine(commandLine)) {
+        return std::nullopt;
+    }
+    PluginScanWorker worker([] { juce::MessageManager::getInstance()->stopDispatchLoop(); });
+    if (!worker.initialiseFromCommandLine(commandLine)) {
+        return 1;
+    }
+    juce::MessageManager::getInstance()->runDispatchLoop();
+    return 0;
+}
 }  // namespace
 }  // namespace audiobatch::tests
 
@@ -218,6 +237,9 @@ int main(int argumentCount, char* arguments[])
     juce::StringArray helperArguments;
     for (const auto* argument : std::span(arguments, static_cast<std::size_t>(argumentCount)).subspan(1)) {
         helperArguments.add(juce::String::fromUTF8(argument));
+    }
+    if (const auto workerExitCode = audiobatch::tests::runPluginScanWorker(helperArguments)) {
+        return *workerExitCode;
     }
     if (const auto helperExitCode = audiobatch::tests::runSharedCacheHelper(helperArguments)) {
         return *helperExitCode;

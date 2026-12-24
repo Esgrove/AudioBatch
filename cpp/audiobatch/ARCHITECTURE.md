@@ -590,13 +590,16 @@ flowchart TD
 - A worker that crashes makes the scan return false, and `KnownPluginList` blacklists the plugin.
   A plugin that takes longer than 180 seconds is skipped without blacklisting, and its worker is dropped.
   Cancelling the scan drops the worker too.
+- A reply or a crash also drops the listed plugins of that file that the scan did not report,
+  through `removeUnreportedPlugins`, because JUCE only adds and updates plugins.
+  A plugin that was skipped, cancelled, or timed out keeps its entries.
 - The first plugin of a scan calls `beginPluginScan`, which takes the inter-process `PluginScanLock`
   and reloads the list from `KnownPlugins.xml`, so a GUI scan builds on a CLI rescan.
   When the CLI holds the lock, the GUI abandons the scan without blacklisting anything and tells the user.
   The CLI refuses to rescan while the GUI holds the lock.
 - After a scan that ran to its end, `removeMissingPlugins` drops the plugins and blacklist entries of deleted files.
   It only looks inside searched folders that still exist.
-  A cancelled scan removes nothing, and plugins on a missing drive stay listed.
+  A cancelled scan skips this step, and plugins on a missing drive stay listed.
 - `PluginLibrary` saves the list to `KnownPlugins.xml` next to the settings file,
   and moves a list that older versions kept in the settings into that file.
 

@@ -155,12 +155,15 @@ private:
 
 /// Creates the scanner without starting a worker.
 /// The worker process is launched on the first scan request, and relaunched after a crash or a cancelled scan.
+/// The list must be the one that this scanner is installed in, so it outlives the scanner.
 /// The optional callbacks let the owner coordinate the scan with other processes,
 /// for example through a PluginScanLock.
 OutOfProcessPluginScanner::OutOfProcessPluginScanner(
+    juce::KnownPluginList& listToUpdate,
     ScanStartingCallback scanStartingCallback,
     ScanFinishedCallback scanFinishedCallback
 ) :
+    knownPluginList(listToUpdate),
     onScanStarting(std::move(scanStartingCallback)),
     onScanFinished(std::move(scanFinishedCallback))
 {}
@@ -171,6 +174,8 @@ OutOfProcessPluginScanner::~OutOfProcessPluginScanner() = default;
 /// Scans one plugin file in the worker process and adds the descriptions it found.
 /// Blocks until the worker replies, the worker process dies, the scan is cancelled, or the per-plugin timeout passes.
 /// A worker that times out is dropped, since it may be stuck inside the plugin.
+/// A reply or a crash also removes the listed plugins of the file that it did not report,
+/// while a scan that was skipped, cancelled, or timed out leaves them in the list.
 /// Returns false only when the worker crashed, which makes KnownPluginList blacklist the plugin.
 bool OutOfProcessPluginScanner::findPluginTypesFor(
     juce::AudioPluginFormat& format,
@@ -238,12 +243,14 @@ bool OutOfProcessPluginScanner::findPluginTypesFor(
 
             case PluginScanResponseState::connectionLost:
                 utils::logWarn("Plugin scan worker crashed while scanning {}", fileOrIdentifier.quoted());
+                removeUnreportedPlugins(knownPluginList, format.getName(), fileOrIdentifier, result);
                 worker.reset();
                 return false;
 
             case PluginScanResponseState::gotResult:
                 if (xml != nullptr) {
                     addDescriptions(*xml, result);
+                    removeUnreportedPlugins(knownPluginList, format.getName(), fileOrIdentifier, result);
                 }
                 // A worker that went away after replying is relaunched for the next plugin.
                 if (worker->hasLostConnection()) {

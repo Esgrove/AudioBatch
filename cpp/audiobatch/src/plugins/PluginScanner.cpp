@@ -200,6 +200,32 @@ int removeMissingPlugins(
     return removedCount;
 }
 
+/// Removes the plugins of a file that its latest scan did not report, the same rule as in the Rust version.
+/// JUCE only adds and updates the reported ones, and a plugin
+/// that stays behind with its old modification time would also make every later scan load the file again.
+/// Safe to call from the scan thread, while the scan holds no lock of the list.
+/// Returns the number of plugins removed.
+int removeUnreportedPlugins(
+    juce::KnownPluginList& knownPluginList,
+    const juce::String& formatName,
+    const juce::String& fileOrIdentifier,
+    const juce::OwnedArray<juce::PluginDescription>& reported
+)
+{
+    int removedCount = 0;
+    for (const auto& type : knownPluginList.getTypes()) {
+        const auto isReported = [&type](const auto* description) { return description->isDuplicateOf(type); };
+        if (type.fileOrIdentifier == fileOrIdentifier && type.pluginFormatName == formatName
+            && std::ranges::none_of(reported, isReported))
+        {
+            knownPluginList.removeType(type);
+            ++removedCount;
+            utils::logInfo("Removed {}, which {} no longer has", type.name.quoted(), fileOrIdentifier.quoted());
+        }
+    }
+    return removedCount;
+}
+
 /// Returns true when the command line launches this executable as a plugin scan worker.
 /// Uses the same check as ChildProcessWorker: the worker prefix must start the command line.
 bool isPluginScanWorkerCommandLine(const juce::String& commandLine)

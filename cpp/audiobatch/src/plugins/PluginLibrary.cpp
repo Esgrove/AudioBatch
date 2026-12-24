@@ -43,6 +43,7 @@ PluginLibrary::PluginLibrary(juce::ApplicationProperties& applicationProperties,
     // The plugin scan lock is held for the whole scan, so a CLI rescan cannot overwrite its results.
     knownPluginList.setCustomScanner(
         std::make_unique<OutOfProcessPluginScanner>(
+            knownPluginList,
             [this](const utils::CancellationCheck& shouldStop) { return beginPluginScan(shouldStop); },
             [this](const bool completed) { finishPluginScan(completed); }
         )

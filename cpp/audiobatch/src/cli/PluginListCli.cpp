@@ -291,7 +291,8 @@ void printGroups(const std::vector<juce::PluginDescription>& plugins, const Plug
 }
 
 /// Scans the plugin folders for new or changed plugins, one plugin at a time in a worker process,
-/// and removes the plugins whose files are gone from a scanned folder that still exists.
+/// and removes the plugins that a changed file no longer has,
+/// and the ones whose files are gone from a scanned folder that still exists.
 /// Each format uses the same search folders as the last GUI scan, or its default folders.
 /// Progress goes to stderr, and only to an interactive terminal.
 /// The cancellation check is polled before each bundle, and a cancelled scan keeps the bundles scanned so far
@@ -303,7 +304,7 @@ bool rescanPlugins(
     const utils::CancellationCheck& isCancelled
 )
 {
-    auto ownedScanner = std::make_unique<OutOfProcessPluginScanner>();
+    auto ownedScanner = std::make_unique<OutOfProcessPluginScanner>(knownPluginList);
     // The list owns the scanner from here on, and keeps it until the end of this function.
     const auto& customScanner = *ownedScanner;
     knownPluginList.setCustomScanner(std::move(ownedScanner));

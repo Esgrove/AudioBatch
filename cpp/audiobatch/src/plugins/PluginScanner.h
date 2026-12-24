@@ -65,6 +65,12 @@ int removeMissingPlugins(
     const juce::AudioPluginFormatManager& formatManager,
     juce::PropertiesFile& settings
 );
+int removeUnreportedPlugins(
+    juce::KnownPluginList& knownPluginList,
+    const juce::String& formatName,
+    const juce::String& fileOrIdentifier,
+    const juce::OwnedArray<juce::PluginDescription>& reported
+);
 
 void addPluginFormats(juce::AudioPluginFormatManager& formatManager);
 void loadKnownPluginList(const juce::PropertiesFile& settings, juce::KnownPluginList& knownPluginList);

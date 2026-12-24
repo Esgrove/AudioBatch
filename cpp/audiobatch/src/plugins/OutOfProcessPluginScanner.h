@@ -18,6 +18,7 @@ class PluginScanWorkerProcess;
 /// Install it with KnownPluginList::setCustomScanner.
 /// Each plugin file is sent to a worker process launched from this executable,
 /// and the worker is relaunched after a crash so the scan can continue with the next plugin.
+/// Plugins of a scanned file that the worker did not report are removed from the list.
 class OutOfProcessPluginScanner final : public juce::KnownPluginList::CustomScanner
 {
 public:
@@ -30,6 +31,7 @@ public:
     using ScanFinishedCallback = std::function<void(bool completed)>;
 
     explicit OutOfProcessPluginScanner(
+        juce::KnownPluginList& listToUpdate,
         ScanStartingCallback scanStartingCallback = nullptr,
         ScanFinishedCallback scanFinishedCallback = nullptr
     );
@@ -58,6 +60,8 @@ public:
     void scanFinished() override;
 
 private:
+    /// The list that the scan adds to, which owns this scanner.
+    juce::KnownPluginList& knownPluginList;
     /// The worker process that loads the plugins, launched when a plugin needs one,
     /// and dropped when a plugin crashes it or hangs, or the scan is cancelled.
     /// Keep the existing teardown order: the worker is destroyed after the scan callbacks and state.
