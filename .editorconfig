@@ -20,5 +20,5 @@ shell_variant = bash
 space_redirects = true
 switch_case_indent = true
 
-[*.{json,tf,yml,yaml}]
+[*.{json,tf,yml,yaml,css,html}]
 indent_size = 2
