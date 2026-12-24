@@ -10,13 +10,14 @@ use plugin_shared_ui::controls::{
     Chrome, Dimmed, NumericField, Symbol, at, format_frequency, format_value, hint, numeric_input, parameter_slider,
     segments,
 };
+use plugin_shared_ui::explanations;
 use plugin_shared_ui::meters::{PeakScale, PeakSignal};
 use plugin_shared_ui::sound_editor::ControlMessage;
 use plugin_shared_ui::theme::{self, ColorRole};
 
 use super::choices::band_count_choice;
 use super::effects::ControlEffects;
-use super::hints::{CORRELATION_HINT, WIDTH_READOUT_HINT};
+use super::hints::WIDTH_READOUT_HINT;
 use super::layout::{
     BAND_SLIDER_COUNT, BandsLayout, ControlCards, InputLayout, MetersLayout, SLIDER_HEIGHT, band_name,
 };
@@ -126,7 +127,7 @@ impl EditorState {
             .push(peak(PeakSignal::Side, is_stereo, layout.side))
             .push(at(scale, layout.scale))
             .push(at(
-                hint(correlation, CORRELATION_HINT, tooltip::Position::Top),
+                hint(correlation, explanations::CORRELATION, tooltip::Position::Top),
                 layout.correlation,
             ))
             .push(at(

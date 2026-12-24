@@ -21,7 +21,9 @@ use super::ScopeMessage;
 use super::card_layout::ScopeCardLayout;
 use super::feed::ScopeFeed;
 use super::geometry::panes;
-use super::options::{ScopeChange, ScopeChoices, colors_name, display_name, rendering_name, shown_display, stepped};
+use super::options::{
+    ScopeChange, ScopeChoices, colors_name, display_explanation, display_name, rendering_name, shown_display, stepped,
+};
 use super::plot::ScopePlot;
 use super::step_area::{StepArea, StepMessages};
 use crate::editor_preferences::{ScopeLayout, ScopeRendering};
@@ -82,7 +84,7 @@ impl EditorState {
                 value(
                     display_name(shown_display(&preferences, quadrant)),
                     Some(Message::Scope(ScopeMessage::ListDisplays)),
-                    "Choose the display",
+                    display_explanation(shown_display(&preferences, quadrant)),
                     layout.display,
                 ),
                 layout.display,

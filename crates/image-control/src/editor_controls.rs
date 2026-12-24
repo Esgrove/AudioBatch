@@ -11,6 +11,7 @@ use plugin_shared_ui::controls::{
     FocusSafeSlider, SETTINGS_CONTENT_WIDTH, SettingSlider, build_info_row, control, drop_down_row, hint,
     parameter_slider, persistence_slider, radio_rows, setting_slider, settings_check, settings_heading,
 };
+use plugin_shared_ui::explanations;
 use plugin_shared_ui::interface::interface_section;
 use plugin_shared_ui::meters::{CorrelationMeter, CorrelationPublication, CorrelationSource};
 use plugin_shared_ui::sound_editor::ControlMessage;
@@ -24,17 +25,11 @@ use crate::params::{
 };
 use crate::stereo_history::FULL_BAND_METER;
 
-/// Explains a correlation meter, in the band strips and the full-band panel alike.
-pub(super) const CORRELATION_HINT: &str = "Processed band correlation: -1 is anti-phase, 0 is uncorrelated, \
-    +1 is in-phase. The coloured line is live, the yellow highlight shows the trend, and the soft trail fades \
-    with age. Numbers show the trend by default. Turn off Smooth correlation numbers in Settings for live numbers. \
-    Persistence controls trend smoothing and range duration. Silence is unavailable";
-
 /// Explains a correlation and width history lane, in the band row and the full-band panel alike.
 pub(super) const HISTORY_HINT: &str = "Recent correlation in yellow, from -1 at the bottom to +1 at the top, \
-    and measured Side to Mid width in blue, from mono at the bottom to 2 at the top. \
-    The newest reading is on the right, wider readings are marked on the top edge, and silence leaves gaps. \
-    Choose the span and the readings in Settings";
+    and Side to Mid width in blue, from mono at the bottom to 2 at the top. \
+    The newest reading is on the right, and silence leaves gaps. \
+    Check the sound in mono where yellow stays below the middle";
 
 /// Reads one band's correlation, or the full band's at [`FULL_BAND_METER`], from the audio thread's publications.
 #[derive(Clone)]
@@ -107,10 +102,8 @@ pub(super) fn parameter_hint(id: u32) -> Option<&'static str> {
     const BAND_HINTS: [&str; 5] = [
         "Level of the band's mid, what both channels share. Double-click to reset",
         "Level of the band's side, what differs between the channels. Off makes the band mono. Double-click to reset",
-        "Independent side multiplier after Mid and Side trims: 0 is mono, 1 is unchanged, and 2 doubles Side. \
-         Double-click to reset",
-        "Mix phase-rotated removed Side detail into Mid. Only works with Width below 1. \
-         Side off disables the recovery source. Mid off can still retain recovered Side. Double-click to turn off",
+        explanations::WIDTH,
+        explanations::RECOVER,
         "Moves the band toward the left or right channel after its width. Double-click to centre",
     ];
     match id {
@@ -123,8 +116,8 @@ pub(super) fn parameter_hint(id: u32) -> Option<&'static str> {
              Double-click to reset",
         ),
         FULL_BAND_WIDTH_PARAMETER => Some(
-            "Side multiplier of the whole output after the bands are joined, band pans included: \
-             0 is mono, 1 is unchanged, and 2 doubles Side. Double-click to reset",
+            "Multiplies Side of the whole output, band pans included: 0 is mono, 1 is unchanged, and 2 doubles Side. \
+             Check the sound in mono above 1. Double-click to reset",
         ),
         _ => (0..4)
             .flat_map(|band| (0..BAND_HINTS.len()).map(move |field| (band, field)))

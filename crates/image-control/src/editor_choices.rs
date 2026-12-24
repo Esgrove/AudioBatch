@@ -3,6 +3,7 @@
 use image_control_dsp::{
     AnalysisTap, ColourMode, DisplayPreferences, HISTORY_SPAN_CHOICES, HistoryTraces, PROFILE_RANGE_CHOICES, PhaseMode,
 };
+use plugin_shared_ui::explanations;
 use plugin_shared_ui::interface::{InterfaceChoices, InterfaceValues, interface_choices};
 use plugin_shared_ui::setting::{SettingChoice, SettingToggle, hundredths_choice, parameter_choice};
 
@@ -56,13 +57,12 @@ pub(super) fn crossover_choices(state: &EditorState) -> [SettingChoice<Message>;
         parameter_choice(caption, spec, state.sound.normalized(id)).map(Message::Control)
     };
     [
-        choice("Phase", PHASE_PARAMETER).title("Crossover Phase").hint(
-            "Linear-phase crossovers keep every band in phase with a latency of about 90 ms. \
-             Minimum-phase crossovers have no latency and shift the phase around each crossover",
-        ),
+        choice("Phase", PHASE_PARAMETER)
+            .title("Crossover Phase")
+            .hint(explanations::CROSSOVER_PHASE),
         choice("Slope", SLOPE_PARAMETER)
             .title("Crossover Slope")
-            .hint("Slope of the minimum-phase crossovers. Linear-phase crossovers always use one octave")
+            .hint(explanations::CROSSOVER_SLOPE)
             .active(state.parameters.phase_mode() == PhaseMode::Minimum),
     ]
 }
@@ -80,8 +80,9 @@ pub(super) fn display_choices(display: DisplayPreferences) -> DisplayChoices {
             Message::Colour,
         )
         .hint(
-            "Frequency colours run from red bass to blue highs. \
-             Phase coherence runs from blue in-phase to red anti-phase.",
+            "Frequency: red is bass, green the middle, and blue to violet the highs. \
+             Phase coherence: blue is in phase, purple is unrelated channels, \
+             and red is out of phase and cancels in mono. Narrow a red band, or check it in mono.",
         ),
         frequency_scale: SettingChoice::new(
             "Frequency scale",
@@ -196,8 +197,10 @@ pub(super) fn display_toggles(state: &EditorState) -> DisplayToggles {
             "Show position profile",
             state.position_profile_shown,
             Message::PositionProfile,
-            "Show how the signal's energy spreads between left and right in a strip at the left edge of the \
-             spectrogram, in dB below its peak. Persistence sets how long it averages.",
+            "Show how much sound each position from left to right has, \
+             in a strip at the left edge of the spectrogram. \
+             Its levels are in dB below the loudest position, which reaches the furthest. \
+             Persistence sets how long it averages.",
         ),
         hide_spectrogram: SettingToggle::new(
             "Hide spectrogram",

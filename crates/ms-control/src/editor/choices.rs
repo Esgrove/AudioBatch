@@ -1,5 +1,6 @@
 //! Settings of the editor, described once for the controls, for Settings, and for the context menus.
 
+use plugin_shared_ui::explanations;
 use plugin_shared_ui::interface::{InterfaceChoices, InterfaceValues, interface_choices};
 use plugin_shared_ui::setting::{SettingChoice, parameter_choice};
 
@@ -39,13 +40,10 @@ pub fn crossover_choices(state: &EditorState) -> [SettingChoice<Message>; 2] {
     [
         sound_choice(state, "Phase", PHASE_PARAMETER)
             .title("Crossover phase")
-            .hint(
-                "Linear-phase crossovers keep every band in phase with a latency of about 90 ms. \
-                 Minimum-phase crossovers have no latency and shift the phase around each crossover",
-            ),
+            .hint(explanations::CROSSOVER_PHASE),
         sound_choice(state, "Slope", SLOPE_PARAMETER)
             .title("Crossover slope")
-            .hint("Slope of the minimum-phase crossovers. Linear-phase crossovers always use one octave")
+            .hint(explanations::CROSSOVER_SLOPE)
             .active(state.effects().is_effective(SLOPE_PARAMETER)),
     ]
 }

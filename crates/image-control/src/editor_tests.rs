@@ -941,7 +941,7 @@ fn parameter_sliders_carry_the_cpp_tooltips() {
     }
     assert!(
         parameter_hint(crate::params::band_parameter_id(0, 3).expect("recover"))
-            .is_some_and(|hint| hint.contains("Only works with Width below 1"))
+            .is_some_and(|hint| hint.contains("no effect with Width at 1 or above"))
     );
     assert_eq!(parameter_hint(crate::params::BYPASS_PARAMETER), None);
 }

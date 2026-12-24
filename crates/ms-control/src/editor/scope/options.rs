@@ -115,7 +115,11 @@ impl ScopeChoices {
                 |colors| ScopeChange::Colors(colors).message(),
             )
             .title("Scope colours")
-            .hint("Colours the scope by level, by frequency, or by the phase between the channels"),
+            .hint(
+                "Level: dark blue is quiet, through cyan, green, and yellow to amber, and red is -1 dBFS or higher. \
+                 Frequency: red is bass, green the middle, and blue to violet the highs. \
+                 Phase: blue is in phase, purple is unrelated channels, and red is out of phase and cancels in mono",
+            ),
             trace: SettingChoice::new(
                 "Trace",
                 [("Dots", ScopeTrace::Dots), ("Connected", ScopeTrace::Connected)],
@@ -251,7 +255,7 @@ pub fn display_choice(preferences: &ScopePreferences, quadrant: usize) -> Settin
         },
     )
     .title("Scope display")
-    .hint("What the scope shows")
+    .hint("What the scope shows. The name of the display in the scope explains how to read it")
 }
 
 /// Returns the message that selects the option after the selected one, or the one before it, around both ends.
@@ -270,6 +274,37 @@ pub const fn display_name(display: ScopeDisplay) -> &'static str {
         ScopeDisplay::PolarLevel => "Polar level",
         ScopeDisplay::MidSideHistory => "Mid/Side history",
         ScopeDisplay::PositionHistogram => "Position histogram",
+    }
+}
+
+/// Explains the axes of a display, and how mono, wide, and out-of-phase sound look in it.
+pub const fn display_explanation(display: ScopeDisplay) -> &'static str {
+    match display {
+        ScopeDisplay::Lissajous => {
+            "Every sample, with Mid upward and Side sideways. \
+             Mono is a vertical line, wide sound a round cloud, and out-of-phase sound a horizontal line. \
+             A single channel lies on its diagonal"
+        }
+        ScopeDisplay::PolarSample => {
+            "The samples of Lissajous, folded into a half disc. \
+             Mono points straight up, wide sound fills a fan, and out-of-phase sound lies along the bottom. \
+             A single channel lies on its diagonal"
+        }
+        ScopeDisplay::PolarLevel => {
+            "The level of each frequency in its direction, louder further out. \
+             Mono points straight up, wide sound fills a fan, and out-of-phase sound lies along the bottom. \
+             A single channel lies on its diagonal"
+        }
+        ScopeDisplay::MidSideHistory => {
+            "The recent peak levels of Mid and Side, with the newest on the right. \
+             The closer Side comes to Mid, the wider the sound. \
+             Check the sound in mono where Side is louder than Mid"
+        }
+        ScopeDisplay::PositionHistogram => {
+            "The level at each position from left to right, averaged over the persistence. \
+             A peak in the middle is centred sound, and a broad line is spread between the channels. \
+             Out-of-phase sound of equal level also stands in the middle"
+        }
     }
 }
 
@@ -443,6 +478,15 @@ mod tests {
         let previous = stepped(&display_choice(&preferences, 0), true).expect("previous display");
         apply(&previous, &mut preferences);
         assert_eq!(preferences.display, ScopeDisplay::PositionHistogram);
+    }
+
+    /// Each display has an explanation of its own.
+    #[test]
+    fn every_display_is_explained() {
+        let explanations: std::collections::BTreeSet<_> =
+            ScopeDisplay::ALL.into_iter().map(display_explanation).collect();
+        assert_eq!(explanations.len(), ScopeDisplay::ALL.len());
+        assert!(explanations.iter().all(|explanation| !explanation.is_empty()));
     }
 
     /// Only the options that a shown display uses have an effect.

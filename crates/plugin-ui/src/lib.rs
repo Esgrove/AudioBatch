@@ -12,6 +12,7 @@ mod bridge;
 pub mod controls;
 pub mod drawing;
 pub mod executor;
+pub mod explanations;
 #[doc(hidden)]
 pub mod gpu_test_device;
 pub mod history;

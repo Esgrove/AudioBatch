@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 
 use plugin_shared_ui::controls::shortcut_modifier;
+use plugin_shared_ui::explanations;
 
 use crate::params::{
     BAND_COUNT_PARAMETER, BAND_PARAMETERS, BYPASS_PARAMETER, CROSSOVER_PARAMETERS, DELTA_PARAMETER,
@@ -11,24 +12,19 @@ use crate::params::{
 };
 
 /// Explains the measured width.
-pub const WIDTH_READOUT_HINT: &str = "Measured Side to Mid level ratio of the output";
-/// Explains the correlation meter.
-pub const CORRELATION_HINT: &str = "Correlation of the output channels: +1 is mono, 0 is unrelated channels, \
-    and below 0 the sound loses level in mono. The bright marker is the present value, the wide one its trend, \
-    and the shaded range the recent values";
+pub const WIDTH_READOUT_HINT: &str = "Level of Side relative to Mid in the output: 0 is mono, \
+    and 1 is as much Side as Mid. Above 1 the Side is louder, so check the sound in mono";
 
 /// Returns the explanation of a parameter's control. Pan names its law, which has no control beside it.
 pub fn parameter_hint(id: u32, pan_law: &str) -> Cow<'static, str> {
     let modifier = shortcut_modifier();
     match id {
-        MID_PARAMETER => "Level of the Mid, before Width. Double-click to reset".into(),
-        SIDE_PARAMETER => "Level of the Side, before Width. Off makes the output mono. Double-click to reset".into(),
-        WIDTH_PARAMETER => {
-            "Side multiplier: 0 is mono, 1 is unchanged, and 2 doubles Side. Double-click to reset".into()
-        }
-        RECOVER_PARAMETER => {
-            "Below Width 1, adds a 90 degree rotated share of the removed Side to Mid, keeping its energy".into()
-        }
+        MID_PARAMETER => "Level of Mid, what both channels share. Double-click to reset".into(),
+        SIDE_PARAMETER => "Level of Side, what differs between the channels, before Width. \
+             Off makes the output mono. Double-click to reset"
+            .into(),
+        WIDTH_PARAMETER => explanations::WIDTH.into(),
+        RECOVER_PARAMETER => explanations::RECOVER.into(),
         PAN_PARAMETER => format!(
             "Moves the image left or right, after Width and Recover, with the {pan_law} pan law of Settings. \
              Double-click to centre"
@@ -39,13 +35,17 @@ pub fn parameter_hint(id: u32, pan_law: &str) -> Cow<'static, str> {
         INVERT_LEFT_PARAMETER => "Inverts the polarity of the left input".into(),
         INVERT_RIGHT_PARAMETER => "Inverts the polarity of the right input".into(),
         LISTEN_PARAMETER => {
-            "Stereo plays the output. Mid plays its Mid and Side its stereo content alone, each on both channels. \
-             The scope still shows Side in its own direction"
+            "Stereo plays the output. Mid plays only what both channels share, and Side only what differs, \
+             each on both channels. The scope shows Side in its own direction, and the meters measure what you hear"
                 .into()
         }
-        MONO_PARAMETER => "Folds the final output to mono, after Listen, Delta, and Bypass".into(),
+        MONO_PARAMETER => "Folds the final output to mono, after Listen, Delta, and Bypass. \
+             Sound that gets quieter or disappears was wide or out of phase. \
+             The scope and the meters show the result, and renders include it, so turn it off afterwards"
+            .into(),
         DELTA_PARAMETER => format!(
-            "Plays only what the processing changes: the output minus the input. Bypass turns it off ({modifier}+D)"
+            "Plays only what the processing changes: the output minus the input. Silence means that nothing changes. \
+             The scope and the meters show the difference too. Bypass turns it off ({modifier}+D)"
         )
         .into(),
         BYPASS_PARAMETER => format!("Passes the input through unchanged, with a short crossfade ({modifier}+B)").into(),

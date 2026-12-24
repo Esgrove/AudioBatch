@@ -10,11 +10,12 @@ use plugin_shared_ui::controls::{
     format_frequency, format_value, hint, modal_background, numeric_input, preset_panel, processing_toolbar,
     shortcut_modifier,
 };
+use plugin_shared_ui::explanations;
 use plugin_shared_ui::menu::{MenuArea, context_menu};
 use plugin_shared_ui::sound_editor::ControlMessage;
 
 use super::controls::{
-    CORRELATION_HINT, HISTORY_HINT, analysis_status_text, correlation_meter, parameter_hint, parameter_input, settings,
+    HISTORY_HINT, analysis_status_text, correlation_meter, parameter_hint, parameter_input, settings,
 };
 use super::full_band_panel::{PanelLayout, RailLayout};
 use super::menus::{MenuTarget, with_menu};
@@ -88,7 +89,7 @@ impl EditorState {
                         MenuTarget::Correlation,
                         hint(
                             correlation_meter(std::sync::Arc::clone(&self.shared), band),
-                            CORRELATION_HINT,
+                            explanations::CORRELATION,
                             tooltip::Position::Bottom,
                         ),
                     ),
@@ -232,7 +233,7 @@ impl EditorState {
                     MenuTarget::Correlation,
                     hint(
                         correlation_meter(std::sync::Arc::clone(&self.shared), FULL_BAND_METER),
-                        CORRELATION_HINT,
+                        explanations::CORRELATION,
                         tooltip::Position::Left,
                     ),
                 ),
@@ -608,7 +609,10 @@ impl EditorState {
                 MONO_PARAMETER,
                 bounds.mono,
                 ColorRole::Accent,
-                "Fold the final output to mono after Delta or bypass, including Post analysis and offline renders"
+                "Fold the final output to mono, after Delta and Bypass. \
+                 Sound that gets quieter or disappears was wide or out of phase. \
+                 The peak meters and the Post spectrogram show the result, and renders include it, \
+                 so turn it off afterwards"
                     .to_owned(),
             ),
             (
@@ -617,7 +621,9 @@ impl EditorState {
                 bounds.delta,
                 ColorRole::Caution,
                 format!(
-                    "Output only what the processing changes: the output minus the input. \
+                    "Play only what the processing changes: the output minus the input. \
+                     Silence means that nothing changes. \
+                     The peak meters and the Post spectrogram show the difference too. \
                      Bypass turns it off ({modifier}+D)"
                 ),
             ),
