@@ -822,6 +822,7 @@ so neither report activates the plugin another time.
 Host requests defer restart and main-thread work instead of allocating or blocking in the audio callback.
 
 With the `editor` feature, the CLAP GUI extension embeds a Cocoa or Win32 child in the shared native window.
+The window exists before the plugin reports its size, so the plugin first learns the display scale of that window.
 Plugins that reject embedding can use their own floating editor, without host-managed position restoration.
 The GUI and timer extensions are serviced on the registered UI thread.
 Paused preview inserts retire their exclusive audio leases before pending plugin audio requests are serviced.

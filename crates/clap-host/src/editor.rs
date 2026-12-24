@@ -22,6 +22,9 @@ use crate::{PluginInstance, UiThread};
 
 pub use plugin_host_core::WindowPosition;
 
+#[cfg(all(test, windows))]
+mod test_opening;
+
 thread_local! {
     /// Weak editor registrations let the common plugin tick service resize/show/hide requests.
     static EDITORS: RefCell<Vec<Weak<EditorShared>>> = const { RefCell::new(Vec::new()) };
@@ -206,6 +209,9 @@ impl EditorWindow {
     }
 
     /// Creates and retains the native parent before attachment, including on failed attachment.
+    ///
+    /// The plugin learns the display scale of the window before the host asks for its size,
+    /// because an editor that scales itself has another size afterwards.
     fn attach_embedded(
         &mut self,
         ui: &UiThread,
@@ -214,32 +220,38 @@ impl EditorWindow {
         position: Option<WindowPosition>,
         api_type: GuiApiType<'_>,
     ) -> Result<(), EditorError> {
-        let size;
-        let resizable;
-        {
+        let resizable = {
             let mut parts = self.shared.core.parts.borrow_mut();
-            let handle = parts.plugin.plugin_handle();
-            size = self
-                .shared
-                .gui
-                .get_size(&handle)
-                .filter(|size| valid_size(*size))
-                .ok_or(EditorError::InvalidSize)?;
-            resizable = self.shared.gui.can_resize(&handle);
-        }
-        let size = window_size(size);
-        self.shared.size.set(size);
+            self.shared.gui.can_resize(&parts.plugin.plugin_handle())
+        };
         self.shared.resizable.set(resizable);
+        if cfg!(target_os = "macos") {
+            // AppKit has no scale to pass on, and centers a new window by the size it is created with.
+            self.shared.read_size()?;
+        }
         let callbacks: Rc<dyn EditorCallbacks> = self.shared.clone();
-        let window = Rc::new(NativeWindow::create(ui, &callbacks, title, size, resizable, owner)?);
+        let initial_size = self.shared.size.get();
+        let window = Rc::new(NativeWindow::create(
+            ui,
+            &callbacks,
+            title,
+            initial_size,
+            resizable,
+            owner,
+        )?);
         *self.shared.window.borrow_mut() = Rc::downgrade(&window);
         self.window = Some(Rc::clone(&window));
+        if let Some(scale) = window.content_scale() {
+            let mut parts = self.shared.core.parts.borrow_mut();
+            let _ = self
+                .shared
+                .gui
+                .set_scale(&parts.plugin.plugin_handle(), f64::from(scale));
+        }
+        window.set_content_size(self.shared.read_size()?);
         {
             let mut parts = self.shared.core.parts.borrow_mut();
             let handle = parts.plugin.plugin_handle();
-            if let Some(scale) = window.content_scale() {
-                let _ = self.shared.gui.set_scale(&handle, f64::from(scale));
-            }
             let parent = Window::from_generic_ptr(api_type, window.parent());
             // SAFETY: EditorWindow retains the native parent until after its Drop destroys the plugin GUI.
             unsafe {
@@ -291,6 +303,20 @@ impl EditorShared {
         self.core.shared.gui_closed.store(false, Ordering::Release);
         self.core.shared.gui_resize.store(0, Ordering::Release);
         self.core.shared.gui_visibility.store(0, Ordering::Release);
+    }
+
+    /// Asks the plugin for the size of its GUI and remembers it.
+    fn read_size(&self) -> Result<WindowSize, EditorError> {
+        let size = {
+            let mut parts = self.core.parts.borrow_mut();
+            self.gui.get_size(&parts.plugin.plugin_handle())
+        };
+        let size = size
+            .filter(|size| valid_size(*size))
+            .map(window_size)
+            .ok_or(EditorError::InvalidSize)?;
+        self.size.set(size);
+        Ok(size)
     }
 
     /// Shows a hidden GUI and captures errors without unwinding through native event callbacks.

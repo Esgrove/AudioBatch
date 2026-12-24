@@ -31,6 +31,8 @@ use clack_plugin::prelude::*;
 use clack_plugin::utils::ClapId;
 
 pub use bundle::{create_bundle, module_library_path};
+/// The plugin side of Clack, for tests that define a plugin of their own.
+pub use clack_plugin;
 pub use processor::AudioProcessor;
 
 /// Stable identifier of the sole effect exposed by this entry.
