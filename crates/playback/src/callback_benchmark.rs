@@ -144,7 +144,7 @@ struct Oracle {
     active: bool,
     paused: bool,
     needs_reset: bool,
-    insert_generation: u32,
+    audible_generation: u32,
     faded_in: usize,
     fade_remaining: Option<usize>,
 }
@@ -309,7 +309,7 @@ impl Oracle {
             active: false,
             paused: false,
             needs_reset: wet,
-            insert_generation: 0,
+            audible_generation: 0,
             faded_in: 0,
             fade_remaining: None,
         }
@@ -357,28 +357,26 @@ impl Oracle {
         }
         self.insert_changes += self.pending_changes;
         self.pending_changes = 0;
-        if self.wet {
-            if self.playing {
-                if self.needs_reset || self.insert_generation != self.generation || (!self.active && !self.paused) {
-                    self.active = true;
-                    self.paused = false;
-                    self.needs_reset = false;
-                    self.insert_generation = self.generation;
-                    self.faded_in = 0;
-                    self.fade_remaining = None;
-                    expected.resets = 1;
-                } else if !self.active || self.fade_remaining.is_some() {
-                    self.active = true;
-                    self.paused = false;
-                    self.fade_remaining = None;
-                    self.faded_in = 0;
-                }
-            } else if self.active && self.fade_remaining.is_none() {
-                self.fade_remaining = Some(TRANSITION_FRAMES);
+        if self.playing {
+            if self.needs_reset || self.audible_generation != self.generation || (!self.active && !self.paused) {
+                self.active = true;
+                self.paused = false;
+                self.needs_reset = false;
+                self.audible_generation = self.generation;
+                self.faded_in = 0;
+                self.fade_remaining = None;
+                expected.resets = usize::from(self.wet);
+            } else if !self.active || self.fade_remaining.is_some() {
+                self.active = true;
+                self.paused = false;
+                self.fade_remaining = None;
+                self.faded_in = 0;
             }
+        } else if self.active && self.fade_remaining.is_none() {
+            self.fade_remaining = Some(TRANSITION_FRAMES);
         }
         for _ in 0..frames {
-            if !(if self.wet { self.active } else { self.playing }) {
+            if !self.active {
                 expected.audio.push((0.0, 0.0));
                 continue;
             }
@@ -395,20 +393,18 @@ impl Oracle {
             } else {
                 (source.left, source.right)
             };
-            if self.wet {
-                self.faded_in = (self.faded_in + 1).min(TRANSITION_FRAMES);
-                let mut gain = self.faded_in as f32 / TRANSITION_FRAMES as f32;
-                if let Some(remaining) = &mut self.fade_remaining {
-                    gain *= *remaining as f32 / TRANSITION_FRAMES as f32;
-                    *remaining -= 1;
-                    if *remaining == 0 {
-                        self.active = false;
-                        self.paused = true;
-                    }
+            self.faded_in = (self.faded_in + 1).min(TRANSITION_FRAMES);
+            let mut gain = self.faded_in as f32 / TRANSITION_FRAMES as f32;
+            if let Some(remaining) = &mut self.fade_remaining {
+                gain *= *remaining as f32 / TRANSITION_FRAMES as f32;
+                *remaining -= 1;
+                if *remaining == 0 {
+                    self.active = false;
+                    self.paused = true;
                 }
-                left *= gain;
-                right *= gain;
             }
+            left *= gain;
+            right *= gain;
             expected.audio.push((left, right));
             self.source_position += 1;
             self.position = self.source_position;

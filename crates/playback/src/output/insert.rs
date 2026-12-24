@@ -53,6 +53,16 @@ pub struct InsertRenderer {
     playback: InsertPlayback,
 }
 
+/// The fades of audible playback, so neither its start nor its end clicks.
+/// It starts at the beginning of the fade-in.
+#[derive(Debug, Default)]
+pub struct TransitionFade {
+    /// Frames of the fade-in already output.
+    faded_in: usize,
+    /// Frames of the fade-out still to output, while stopping.
+    fade_out: Option<usize>,
+}
+
 /// The state of playback through the insert between callbacks.
 #[derive(Debug, Default)]
 struct InsertPlayback {
@@ -70,10 +80,8 @@ struct InsertPlayback {
     compensate: bool,
     /// Frames of the silent pre-roll still to process.
     pre_roll: usize,
-    /// Frames of the fade-in already output.
-    faded_in: usize,
-    /// Frames of the pause fade still to output, while pausing.
-    fade_out: Option<usize>,
+    /// The fade-in after a reset or a resume, and the fade-out while pausing.
+    fade: TransitionFade,
     /// Frames of silence still to feed through after the end of the file, while draining.
     drain: Option<usize>,
     /// Source position of the first frame pulled after the reset.
@@ -189,7 +197,7 @@ impl InsertRenderer {
             if playback.pre_roll > 0 {
                 length = length.min(playback.pre_roll);
             }
-            if let Some(remaining) = playback.fade_out {
+            if let Some(remaining) = playback.fade.fade_out {
                 length = length.min(remaining);
             }
             let (Some(left), Some(right)) = (self.left.get_mut(..length), self.right.get_mut(..length)) else {
@@ -236,7 +244,7 @@ impl InsertRenderer {
             }
             offset += length;
             if playback.drain == Some(0) {
-                if playback.fade_out.is_none() {
+                if !playback.fade.is_stopping() {
                     playback.end(shared, generation);
                     return;
                 }
@@ -247,7 +255,7 @@ impl InsertRenderer {
                 playback.paused = true;
                 break;
             }
-            if playback.fade_out == Some(0) {
+            if playback.fade.has_stopped() {
                 playback.active = false;
                 playback.paused = true;
             }
@@ -259,6 +267,37 @@ impl InsertRenderer {
         if underrun {
             shared.underruns.fetch_add(1, Ordering::Relaxed);
         }
+    }
+}
+
+impl TransitionFade {
+    /// Starts the fade-out, unless it has already started.
+    pub fn stop(&mut self) {
+        self.fade_out.get_or_insert(TRANSITION_FRAMES);
+    }
+
+    /// Returns true from the start of the fade-out.
+    pub const fn is_stopping(&self) -> bool {
+        self.fade_out.is_some()
+    }
+
+    /// Returns true once the fade-out has been output.
+    pub const fn has_stopped(&self) -> bool {
+        matches!(self.fade_out, Some(0))
+    }
+
+    /// Returns the gain of the next output frame and advances the fades by it.
+    pub fn next_gain(&mut self) -> f32 {
+        let mut gain = 1.0;
+        if self.faded_in < TRANSITION_FRAMES {
+            self.faded_in += 1;
+            gain *= self.faded_in as f32 / TRANSITION_FRAMES as f32;
+        }
+        if let Some(remaining) = self.fade_out.as_mut() {
+            gain *= *remaining as f32 / TRANSITION_FRAMES as f32;
+            *remaining = remaining.saturating_sub(1);
+        }
+        gain
     }
 }
 
@@ -304,18 +343,17 @@ impl InsertPlayback {
                     position,
                     shared.insert_gain(),
                 );
-            } else if !self.active || self.fade_out.is_some() {
+            } else if !self.active || self.fade.is_stopping() {
                 self.active = true;
                 self.paused = false;
-                self.fade_out = None;
-                self.faded_in = 0;
+                self.fade = TransitionFade::default();
             }
         } else if self.active {
             if self.pre_roll > 0 || self.generation != generation {
                 self.active = false;
                 self.paused = true;
-            } else if self.fade_out.is_none() {
-                self.fade_out = Some(TRANSITION_FRAMES);
+            } else {
+                self.fade.stop();
             }
         }
     }
@@ -413,15 +451,7 @@ impl InsertPlayback {
         convert: &impl Fn(f32) -> T,
     ) {
         for ((device_frame, &left), &right) in device_frames.chunks_mut(channels).zip(left).zip(right) {
-            let mut gain = 1.0;
-            if self.faded_in < TRANSITION_FRAMES {
-                self.faded_in += 1;
-                gain *= self.faded_in as f32 / TRANSITION_FRAMES as f32;
-            }
-            if let Some(remaining) = self.fade_out.as_mut() {
-                gain *= *remaining as f32 / TRANSITION_FRAMES as f32;
-                *remaining = remaining.saturating_sub(1);
-            }
+            let gain = self.fade.next_gain();
             write_frame(device_frame, left * gain, right * gain, convert);
         }
         self.emitted += left.len() as u64;
@@ -1256,7 +1286,7 @@ mod test_insert_playback {
         harness.push(100, 100, |index| ramp(index + 100));
         let output = harness.render(100);
         for (index, &sample) in output.iter().enumerate() {
-            assert_close(sample, ramp(index as u64 + 100), "direct frame");
+            assert_close(sample, ramp(index as u64 + 100) * fade_in(index), "direct frame");
         }
         assert_eq!(harness.position(), 200);
     }
@@ -1489,7 +1519,9 @@ mod test_insert_playback {
         harness.render(10);
         harness.control.set(None).expect("room for the change");
         let output = harness.render(10);
-        assert!(output.iter().all(|&sample| (sample - 0.5).abs() < 1e-6));
+        for (index, &sample) in output.iter().enumerate() {
+            assert_close(sample, 0.5 * fade_in(index), "direct frame");
+        }
         assert_eq!(probe.processed.load(Ordering::Relaxed), 10);
         assert_eq!(harness.control.take_retired().len(), 1);
     }

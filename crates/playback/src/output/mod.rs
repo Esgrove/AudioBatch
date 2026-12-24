@@ -5,6 +5,7 @@
 //! It never allocates, locks, or blocks:
 //! it drops frames from older generations, writes the device channels,
 //! and publishes the source position of the last played frame for the playhead.
+//! Playback fades in when it starts and out when it is paused or stopped, so neither clicks.
 //! While a preview insert is attached, playback goes through it instead, see `insert`,
 //! and only then is the insert gain applied, before the insert.
 
@@ -16,7 +17,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use rtrb::Consumer;
 
 use crate::pipeline::{Frame, source_frame};
-use insert::{DeviceFormat, InsertRenderer};
+use insert::{DeviceFormat, InsertRenderer, TransitionFade};
 
 /// Generation value meaning that no file is loaded.
 pub const NO_GENERATION: u32 = 0;
@@ -75,6 +76,19 @@ pub struct OutputRenderer {
     consumer: Consumer<Frame>,
     device: DeviceFormat,
     insert: InsertRenderer,
+    /// Where playback without an insert is.
+    direct: DirectPlayback,
+}
+
+/// The state of playback without an insert between callbacks.
+#[derive(Debug, Default)]
+struct DirectPlayback {
+    /// True from the start of playback until it has faded out, reached the end, or gone through an insert.
+    active: bool,
+    /// Generation of the frames being played, which a stop that moves the playhead still fades out.
+    generation: u32,
+    /// The fade-in after a start or a seek, and the fade-out while pausing or stopping.
+    fade: TransitionFade,
 }
 
 impl SharedState {
@@ -191,7 +205,7 @@ impl Default for SharedState {
 impl OutputRenderer {
     /// Creates a renderer for a device format, receiving preview inserts through `insert`.
     #[must_use]
-    pub const fn new(
+    pub fn new(
         shared: Arc<SharedState>,
         consumer: Consumer<Frame>,
         device: DeviceFormat,
@@ -202,6 +216,7 @@ impl OutputRenderer {
             consumer,
             device,
             insert,
+            direct: DirectPlayback::default(),
         }
     }
 
@@ -223,6 +238,7 @@ impl OutputRenderer {
         );
         self.insert.apply_changes(&self.shared);
         if self.insert.has_insert() {
+            self.direct.active = false;
             self.insert
                 .render(&mut self.consumer, &self.shared, output, self.device, &convert);
             return;
@@ -230,43 +246,74 @@ impl OutputRenderer {
 
         let generation = self.shared.generation.load(Ordering::Acquire);
         if self.insert.is_suspended() {
+            self.direct.active = false;
             drop_stale_frames(&mut self.consumer, generation);
             output.fill(convert(0.0));
             return;
         }
         let playing = self.shared.playing.load(Ordering::Relaxed);
+        self.direct.follow_transport(playing, generation);
         let mut last_position = None;
         let mut ran_out = false;
-        if !playing {
-            drop_stale_frames(&mut self.consumer, generation);
-        }
         for device_frame in output.chunks_mut(channels) {
             let frame = if playing {
                 pop_current_frame(&mut self.consumer, generation)
+            } else if self.direct.active {
+                pop_fading_frame(&mut self.consumer, self.direct.generation)
             } else {
                 None
             };
-            if playing && frame.is_none() {
-                ran_out = true;
-            }
-            let (left, right) = frame.map_or((0.0, 0.0), |frame| {
+            let (left, right) = if let Some(frame) = frame {
                 last_position = Some(frame.position + 1);
-                (frame.left, frame.right)
-            });
+                let gain = self.direct.fade.next_gain();
+                if self.direct.fade.has_stopped() {
+                    self.direct.active = false;
+                }
+                (frame.left * gain, frame.right * gain)
+            } else {
+                ran_out = true;
+                (0.0, 0.0)
+            };
             write_frame(device_frame, left, right, &convert);
         }
 
-        if let Some(position) = last_position {
+        if let Some(position) = last_position
+            && self.direct.generation == generation
+        {
             self.shared.position.store(position, Ordering::Relaxed);
         }
-        if playing && ran_out {
+        if !playing {
+            if ran_out {
+                self.direct.active = false;
+            }
+            if !self.direct.active {
+                drop_stale_frames(&mut self.consumer, generation);
+            }
+        } else if ran_out {
             if self.shared.finished_generation.load(Ordering::Acquire) == generation && generation != NO_GENERATION {
+                self.direct.active = false;
                 self.shared.playing.store(false, Ordering::Relaxed);
                 self.shared.ended_generation.store(generation, Ordering::Release);
                 self.shared.ended.store(true, Ordering::Release);
             } else {
                 self.shared.underruns.fetch_add(1, Ordering::Relaxed);
             }
+        }
+    }
+}
+
+impl DirectPlayback {
+    /// Follows the player's transport.
+    /// Playing fades in after a start or a seek, and a pause or a stop fades out what was playing.
+    fn follow_transport(&mut self, playing: bool, generation: u32) {
+        if !playing {
+            self.fade.stop();
+        } else if !self.active || self.generation != generation || self.fade.is_stopping() {
+            *self = Self {
+                active: true,
+                generation,
+                fade: TransitionFade::default(),
+            };
         }
     }
 }
@@ -279,6 +326,12 @@ fn pop_current_frame(consumer: &mut Consumer<Frame>, generation: u32) -> Option<
         }
     }
     None
+}
+
+/// Pops the next frame while it is of the generation that is fading out, leaving the frames after a seek in place.
+fn pop_fading_frame(consumer: &mut Consumer<Frame>, generation: u32) -> Option<Frame> {
+    let is_fading = consumer.peek().is_ok_and(|frame| frame.generation == generation);
+    if is_fading { consumer.pop().ok() } else { None }
 }
 
 /// Drops the frames of older generations at the front of the buffer without consuming current ones.
@@ -313,6 +366,7 @@ mod test_output_renderer {
 
     use rtrb::RingBuffer;
 
+    use super::insert::TRANSITION_FRAMES;
     use crate::preview_insert::insert_channel;
 
     /// Returns a stereo frame with the value on both channels.
@@ -333,7 +387,7 @@ mod test_output_renderer {
 
     /// Creates a renderer for a device with the channel count, with the frames queued, and its shared state.
     fn renderer(frames: &[Frame], channels: usize) -> RendererFixture {
-        let (mut producer, consumer) = RingBuffer::new(64);
+        let (mut producer, consumer) = RingBuffer::new(frames.len().max(64));
         for &value in frames {
             producer.push(value).expect("capacity");
         }
@@ -377,8 +431,59 @@ mod test_output_renderer {
         shared.insert_gain_bits.store(0.5_f32.to_bits(), Ordering::Relaxed);
         let mut output = [0.0_f32; 4];
         render_output(&mut renderer, &mut output);
-        assert_eq!(output, [0.5, -0.5, 0.25, -0.25]);
+        let gains = [1.0, 2.0].map(|frame| frame / TRANSITION_FRAMES as f32);
+        assert_eq!(
+            output,
+            [0.5 * gains[0], -0.5 * gains[0], 0.25 * gains[1], -0.25 * gains[1]]
+        );
         assert_eq!(shared.position.load(Ordering::Relaxed), 102);
+    }
+
+    #[test]
+    fn direct_playback_fades_when_it_starts_pauses_and_stops() {
+        const LEVEL: f32 = 0.5;
+        // The step of a linear ramp over the transition, with room for rounding.
+        const LARGEST_STEP: f32 = LEVEL / TRANSITION_FRAMES as f32 + 1e-6;
+        // Blocks that end inside a fade, at its end, and past it.
+        for block in [50, TRANSITION_FRAMES, 200] {
+            for stops in [false, true] {
+                let queued: Vec<_> = (0..1000).map(|position| frame(1, position, LEVEL)).collect();
+                let RendererFixture { mut renderer, shared } = renderer(&queued, 2);
+                shared.generation.store(1, Ordering::Relaxed);
+                shared.playing.store(true, Ordering::Relaxed);
+                let mut heard = vec![0.0];
+                let mut output = vec![0.0_f32; block * 2];
+                let mut render = |callbacks: usize| {
+                    for _ in 0..callbacks {
+                        render_output(&mut renderer, &mut output);
+                        heard.extend(output.iter().step_by(2));
+                    }
+                };
+                render(2);
+                shared.playing.store(false, Ordering::Relaxed);
+                if stops {
+                    shared.begin_seek(0.0);
+                }
+                render(3);
+                let context = format!("block {block}, stops: {stops}");
+                let largest = heard
+                    .windows(2)
+                    .map(|pair| (pair[1] - pair[0]).abs())
+                    .fold(0.0, f32::max);
+                assert!(largest <= LARGEST_STEP, "{context}: a step of {largest}");
+                assert!(
+                    (heard.iter().copied().fold(0.0, f32::max) - LEVEL).abs() < 1e-6,
+                    "{context}"
+                );
+                assert!(
+                    heard.last().is_some_and(|sample| sample.abs() < f32::EPSILON),
+                    "{context}"
+                );
+                let audible = if stops { 0 } else { 2 * block + TRANSITION_FRAMES };
+                assert_eq!(shared.position.load(Ordering::Relaxed), audible as u64, "{context}");
+                assert!(!shared.ended.load(Ordering::Relaxed), "{context}");
+            }
+        }
     }
 
     #[test]
@@ -405,7 +510,8 @@ mod test_output_renderer {
         assert_eq!(renderer.consumer.slots(), 1);
         shared.playing.store(true, Ordering::Relaxed);
         render_output(&mut renderer, &mut output);
-        assert_eq!(output, [0.5, -0.5]);
+        let first = 0.5 / TRANSITION_FRAMES as f32;
+        assert_eq!(output, [first, -first]);
     }
 
     #[test]

@@ -679,6 +679,8 @@ and tags every stereo `Frame` with the playback generation and its source positi
 The ring buffer holds half a second of output.
 Every load and seek starts a new generation, and the callback drops the frames of older ones,
 so a seek takes effect at once, and the playhead is the position of the last played frame.
+Playback fades in over 64 frames after a start or a seek, and fades out when paused or stopped, so neither clicks.
+Without an insert, a stop fades out the frames that were buffered before the playhead moved to the start.
 A seek to the end of the file stops playback there, and the next play starts over.
 A failed open, seek, or decode stops playback and reports the error, never a natural end.
 The decode thread keeps the path of the file, so the next play or seek opens it again.
@@ -696,8 +698,7 @@ The callback swaps only while the retire queue has room, so it never drops an in
 It resets the insert after a stop, seek, or insert change,
 and pre-rolls its latency in silence when latency compensation is on.
 Pausing preserves buffered input and plugin state, so resuming does not skip unheard frames or repeat the pre-roll.
-It fades in and out over 64 frames,
-and at the end of the file it feeds silence for the latency and the tail while the playhead waits.
+At the end of the file it feeds silence for the latency and the tail while the playhead waits.
 Output that is not finite stops playback.
 
 **`PreviewChain`** is built on the UI thread from the live instances of `LiveChain`,

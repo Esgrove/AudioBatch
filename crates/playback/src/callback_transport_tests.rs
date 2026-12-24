@@ -6,7 +6,7 @@ use std::thread;
 
 use rtrb::RingBuffer;
 
-use crate::output::insert::DeviceFormat;
+use crate::output::insert::{DeviceFormat, TRANSITION_FRAMES};
 use crate::output::{OutputRenderer, SharedState};
 use crate::pipeline::Frame;
 use crate::preview_insert::insert_channel;
@@ -53,13 +53,11 @@ fn repeated_reopen_and_generation_changes_preserve_source_audio() {
         assert!(output.iter().all(|sample| sample.abs() < f32::EPSILON));
         assert_eq!(producer.slots(), 65);
         render_typed_callback(&access, current_epoch, &mut output);
-        assert!(
-            output
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .all(|&[left, right]| (left - 0.5).abs() < f32::EPSILON && (right + 0.25).abs() < f32::EPSILON)
-        );
+        for (index, &[left, right]) in output.as_chunks::<2>().0.iter().enumerate() {
+            let gain = (index + 1) as f32 / TRANSITION_FRAMES as f32;
+            let expected = [0.5 * gain, -0.25 * gain];
+            assert!((left - expected[0]).abs() < f32::EPSILON && (right - expected[1]).abs() < f32::EPSILON);
+        }
         assert_eq!(shared.position.load(Ordering::Relaxed), 63);
         assert_eq!(shared.underruns.load(Ordering::Relaxed), 0);
         previous_epoch = current_epoch;
