@@ -7,6 +7,7 @@ on:
     paths:
       - ".gitattributes"
       - ".github/workflows/parity.yml"
+      - ".github/actions/setup-xtask/**"
       - ".cargo/**"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -20,6 +21,7 @@ on:
       - "fixtures/**"
       - "crates/**"
       - "scripts/**"
+      - "xtask.toml"
       - "!**/*.md"
 
 # Only the newest revision of a branch needs runner time.
