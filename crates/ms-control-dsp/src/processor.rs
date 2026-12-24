@@ -228,6 +228,7 @@ impl StripProcessor {
         };
         let values = self.controls.values();
         if self.controls.is_neutral() {
+            self.minimum_phase.silence_bands();
             if self.layout != StripLayout::Mono {
                 self.minimum_phase.advance(values, dry);
             }

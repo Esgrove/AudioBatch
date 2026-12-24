@@ -1,11 +1,13 @@
 //! Band trims against textbook filters, the exact skip of neutral bands, transitions, and stability.
 
-use ms_control_dsp::{BandParameters, MAX_BANDS, MIN_BANDS, StripLayout, StripParameters, StripProcessor};
+use ms_control_dsp::{
+    BandParameters, CrossoverSlope, MAX_BANDS, MIN_BANDS, StripLayout, StripParameters, StripProcessor,
+};
 use proptest::prelude::*;
 
 use crate::reference::{SLOPE_24, split};
 use crate::support::{
-    GLIDE_SAMPLES, LAYOUTS, assert_close, assert_identical, largest_step, noise, process_block, property_config,
+    GLIDE_SAMPLES, LAYOUTS, assert_close, assert_identical, largest_step, noise, peak, process_block, property_config,
     render, settled, shared_offsets, sines,
 };
 
@@ -183,6 +185,44 @@ fn crossovers_fade_with_the_trims() {
         assert!(largest_step(&output) < 3.0 * largest_step(&input));
         assert_identical(&output[6 * GLIDE_SAMPLES..], &input);
         assert_ne!(output[..input.len()], input[..]);
+    }
+}
+
+/// A trim or a solo that engages again after neutral bands starts its crossovers from silence,
+/// so nothing of the audio from before the pause sounds in digital silence, also not through Delta.
+#[test]
+fn bands_engage_again_without_old_audio() {
+    let audio = noise(37, 3 * GLIDE_SAMPLES);
+    let silence = vec![[0.0; 2]; 3 * GLIDE_SAMPLES];
+    let mut soloed = [BandParameters::default(); MAX_BANDS];
+    soloed[0].solo = true;
+    for slope in [CrossoverSlope::Decibels24, CrossoverSlope::Decibels48] {
+        for (layout, band_count) in LAYOUTS
+            .into_iter()
+            .flat_map(|layout| (MIN_BANDS..=MAX_BANDS).map(move |band_count| (layout, band_count)))
+        {
+            let neutral = StripParameters {
+                band_count,
+                slope,
+                ..StripParameters::default()
+            };
+            for bands in [TEST_BANDS, soloed] {
+                for delta in [false, true] {
+                    let engaged = StripParameters { bands, ..neutral };
+                    let mut processor = settled(&engaged, layout);
+                    let _ = render(&mut processor, &audio, 100);
+                    processor.shared().set_parameters(&neutral);
+                    let _ = render(&mut processor, &audio, 100);
+                    let _ = render(&mut processor, &silence, 100);
+                    processor.shared().set_parameters(&StripParameters { delta, ..engaged });
+                    assert_eq!(
+                        peak(&render(&mut processor, &silence, 100)),
+                        0.0,
+                        "{layout:?} with {band_count} bands and {slope:?}, Delta {delta}"
+                    );
+                }
+            }
+        }
     }
 }
 

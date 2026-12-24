@@ -89,6 +89,13 @@ impl MinimumPhaseStrip {
         self.reset();
     }
 
+    /// Notes that a neutral strip plays none of the splits, so each one starts from cleared filters when it returns.
+    pub const fn silence_bands(&mut self) {
+        self.two_bands.audible = false;
+        self.three_bands.audible = false;
+        self.four_bands.audible = false;
+    }
+
     /// Runs the allpass paths over a stereo sample that a neutral strip returns unchanged.
     pub fn advance(&mut self, values: &StripValues, dry: [f32; 2]) {
         let input = MidSide::from_channels(InputControls::new(values).apply(dry));
