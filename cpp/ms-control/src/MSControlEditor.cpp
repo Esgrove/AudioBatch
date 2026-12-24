@@ -593,7 +593,8 @@ void MSControlEditor::configureHeader()
         owner,
         LISTEN_ID,
         "Listen",
-        "Stereo plays the output. Mid plays its Mid and Side its stereo content alone, each on both channels"
+        "Stereo plays the output. Mid plays its Mid and Side its stereo content alone, each on both channels. The "
+        "scope still shows Side in its own direction"
     );
     bindToggle(
         mono, content, owner, MONO_ID, "Mono", "Mono", "Folds the final output to mono, after Listen, Delta, and Bypass"

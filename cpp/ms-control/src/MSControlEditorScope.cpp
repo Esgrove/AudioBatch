@@ -1,6 +1,7 @@
 /// Implements the stereo scope of MSControlEditor: opening and closing its card and its engine,
 /// the audio tap that runs only while the picture moves, and the work of one display refresh.
 
+#include "dsp/StripControls.h"
 #include "MSControlEditor.h"
 #include "MSControlProcessor.h"
 #include "Parameters.h"
@@ -14,6 +15,7 @@
 #include "scope/ScopeSettings.h"
 #include "scope/ScopeView.h"
 
+#include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <functional>
@@ -22,6 +24,17 @@
 
 namespace esgrove::ms_control
 {
+namespace
+{
+/// Returns whether the output is the Side alone, on both channels. Bypass plays the input instead.
+bool playsSideAlone(const juce::AudioProcessorValueTreeState& parameters)
+{
+    const auto& listen = *parameters.getParameter(LISTEN_ID);
+    return parameters.getRawParameterValue(BYPASS_ID)->load() < 0.5F
+        && juce::approximatelyEqual(listen.convertFrom0to1(listen.getValue()), static_cast<float>(Listen::side));
+}
+}  // namespace
+
 /// Returns the scope card, which is hidden while the scope is closed.
 ScopeView& MSControlEditor::getScopeView() noexcept
 {
@@ -80,7 +93,9 @@ void MSControlEditor::updateScope(const double elapsedSeconds)
     plot.setPictureShown(scopeEngine->getRenderer().isPictureShown());
     plot.setRendererUnavailable(scopeEngine->getRenderer().isUnavailable());
     ScopeReadings readings;
-    if (msControlProcessor.getMainBusNumOutputChannels() != 1) {
+    const bool stereo = msControlProcessor.getMainBusNumOutputChannels() != 1;
+    plot.setSideSoloed(stereo && playsSideAlone(msControlProcessor.getParameters()));
+    if (stereo) {
         const auto& analysis = scopeEngine->getAnalysis();
         readings = {.histogram = std::cref(analysis.getHistogram()), .history = analysis.getHistory()};
     }

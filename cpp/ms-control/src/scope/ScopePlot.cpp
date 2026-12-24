@@ -62,6 +62,8 @@ constexpr int LEVEL_GUIDE_DB {12};
 constexpr float MIN_LEVEL_LABEL_DISTANCE {24.0F};
 /// Width of the frame rate, which fits "240 FPS" and its background.
 constexpr float FRAME_RATE_WIDTH {56.0F};
+/// Readout that explains why the plot shows Side while both channels play the same.
+constexpr auto SIDE_SOLO_TEXT {"Side solo"};
 /// Opacity of the lines between the quadrants of the grid.
 constexpr float SEPARATOR_ALPHA {0.4F};
 /// Opacity of the outline of the selected quadrant.
@@ -247,9 +249,18 @@ juce::Rectangle<float> ScopePlot::getFrameRateArea() const
     return area.removeFromTop(LABEL_HEIGHT).removeFromRight(FRAME_RATE_WIDTH);
 }
 
+/// Returns the place of the readout of a soloed Side at the left edge of the plot, across from the frame rate.
+juce::Rectangle<float> ScopePlot::getSideSoloArea() const
+{
+    auto area = getLocalBounds().toFloat().reduced(LABEL_INSET);
+    area.removeFromTop(LABEL_HEIGHT);
+    const auto row = area.removeFromTop(LABEL_HEIGHT);
+    return plugin_shared::plotReadoutBounds(SIDE_SOLO_TEXT, row).withX(row.getX());
+}
+
 /// Returns the labels of a pane, which all lie inside it: the names of the channels, of Mid and Side,
 /// and of the ends of the axes, and the guide levels where there is room for them.
-/// A label in the place of the shown frame rate is left out.
+/// A label in the place of a shown readout is left out.
 std::vector<ScopeLabel> ScopePlot::getLabels(const ScopePane& pane) const
 {
     const auto area = paneArea(pane);
@@ -323,6 +334,11 @@ std::vector<ScopeLabel> ScopePlot::getLabels(const ScopePane& pane) const
     if (framesPerSecond.has_value()) {
         std::erase_if(labels, [rate = getFrameRateArea()](const ScopeLabel& label) {
             return label.bounds.intersects(rate);
+        });
+    }
+    if (sideSoloed) {
+        std::erase_if(labels, [solo = getSideSoloArea()](const ScopeLabel& label) {
+            return label.bounds.intersects(solo);
         });
     }
     return labels;
@@ -449,6 +465,15 @@ void ScopePlot::setRendererUnavailable(const bool unavailable)
     }
 }
 
+/// Tells the plot whether the output is Side alone.
+void ScopePlot::setSideSoloed(const bool soloed)
+{
+    if (sideSoloed != soloed) {
+        sideSoloed = soloed;
+        repaint();
+    }
+}
+
 /// Shows the displays and the look of the scope settings.
 void ScopePlot::setSettings(const ScopeViewSettings& newSettings)
 {
@@ -527,6 +552,9 @@ void ScopePlot::paint(juce::Graphics& graphics)
     }
     if (framesPerSecond.has_value()) {
         plugin_shared::paintPlotReadout(graphics, juce::String(*framesPerSecond) + " FPS", getFrameRateArea());
+    }
+    if (sideSoloed) {
+        plugin_shared::paintPlotReadout(graphics, SIDE_SOLO_TEXT, getSideSoloArea());
     }
 }
 

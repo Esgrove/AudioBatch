@@ -644,6 +644,16 @@ TEST(ScopeGrid, LabelsFitTheSmallestQuadrants)
             EXPECT_FALSE(label.bounds.intersects(plot.getFrameRateArea())) << label.text;
         }
     }
+    // So does the readout of a soloed Side, on the other side of the plot.
+    plot.setSideSoloed(true);
+    EXPECT_TRUE(plot.getLocalBounds().toFloat().contains(plot.getSideSoloArea()));
+    EXPECT_FALSE(plot.getSideSoloArea().intersects(rateArea));
+    for (const auto& pane : plot.getPanes()) {
+        for (const auto& label : plot.getLabels(pane)) {
+            EXPECT_FALSE(label.bounds.intersects(plot.getSideSoloArea())) << label.text;
+        }
+    }
+    plot.setSideSoloed(false);
     plot.setFramesPerSecond(std::nullopt);
     for (const double span : plugin_shared::HISTORY_SPAN_CHOICES) {
         state.setProperty(SCOPE_HISTORY_SECONDS_PROPERTY, span, nullptr);

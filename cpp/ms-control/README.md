@@ -136,6 +136,7 @@ Projects save their sound independently of these files.
 ## Stereo scope
 
 The scope shows the stereo image of the final output, after Listen, Output, and Bypass.
+Listen Side plays Side on both channels, and the scope still shows it in the direction of Side.
 It is off by default. The handle at the right edge of the editor, or Show stereo scope in Settings,
 opens and closes it inside the window, which keeps its size.
 It stands beside the controls in a wide window and below them in a high one.

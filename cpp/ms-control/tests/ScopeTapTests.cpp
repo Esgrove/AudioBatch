@@ -2,6 +2,7 @@
 /// the queue carries exactly the stereo output while the tap is enabled and nothing otherwise,
 /// a reopened tap or a new sample rate invalidates earlier frames, and the tap never changes the output.
 
+#include "dsp/StripControls.h"
 #include "MSControlProcessor.h"
 #include "Parameters.h"
 #include "plugin-shared/analysis/StereoSampleFifo.h"
@@ -176,7 +177,7 @@ TEST(ScopeTap, QueuedFramesAreTheOutput)
     }
 }
 
-/// The tap follows Listen, Delta, Output, and Mono, and the fades of a phase mode switch.
+/// The tap follows Listen, Delta, Output, and Mono, and the fades of a phase mode switch, all but Listen Side as it is.
 TEST(ScopeTap, TapsAfterEveryOutputStage)
 {
     const auto processor = makeProcessor(STEREO_LAYOUTS[0]);
@@ -187,12 +188,52 @@ TEST(ScopeTap, TapsAfterEveryOutputStage)
         const auto output = renderSignal(*processor);
         EXPECT_TRUE(bitIdentical(popAll(*processor).audio, output));
     };
-    expectTapped(LISTEN_ID, static_cast<float>(Listen::side));
+    expectTapped(LISTEN_ID, static_cast<float>(Listen::mid));
     expectTapped(LISTEN_ID, static_cast<float>(Listen::stereo));
     expectTapped(OUTPUT_GAIN_ID, -6.0F);
     expectTapped(PHASE_ID, static_cast<float>(plugin_shared::PhaseMode::linear));
     expectTapped(DELTA_ID, 1.0F);
     expectTapped(MONO_ID, 1.0F);
+}
+
+/// Listen Side plays Side on both channels, and the tap turns it back to opposite channels, where Side lies.
+/// Both glide together, also through Mono, while the output keeps the same signal on both channels.
+/// Bypass plays the input, which the tap leaves as it is.
+TEST(ScopeTap, SideSoloKeepsTheDirectionOfSide)
+{
+    for (const auto mode : {plugin_shared::PhaseMode::minimum, plugin_shared::PhaseMode::linear}) {
+        for (const auto split : {std::span<const int>(EQUAL_BLOCKS), std::span<const int>(IRREGULAR_BLOCKS)}) {
+            const auto processor = makeProcessor(STEREO_LAYOUTS[0], mode);
+            processor->setScopeTapEnabled(true);
+            const auto render = [&] {
+                auto output = analyticalBuffer(2, SCOPE_SAMPLES);
+                renderSplit(*processor, output, split);
+                return output;
+            };
+            constexpr int settled {static_cast<int>(TEST_SAMPLE_RATE * SMOOTHING_SECONDS) + 1};
+            const auto expectShare = [&](const juce::AudioBuffer<float>& output, const float first, const float last) {
+                const auto tapped = popAll(*processor).audio;
+                ASSERT_EQ(tapped.getNumSamples(), SCOPE_SAMPLES);
+                for (int sample = 0; sample < SCOPE_SAMPLES; ++sample) {
+                    const float share = juce::jmap(
+                        std::min(static_cast<float>(sample + 1) / static_cast<float>(settled - 1), 1.0F), first, last
+                    );
+                    ASSERT_EQ(tapped.getSample(0, sample), output.getSample(0, sample)) << sample;
+                    ASSERT_NEAR(
+                        tapped.getSample(1, sample), output.getSample(1, sample) * (1.0F - 2.0F * share), 1.0e-4F
+                    ) << sample;
+                }
+            };
+            setPlain(*processor, LISTEN_ID, static_cast<float>(Listen::side));
+            const auto soloed = render();
+            EXPECT_GT(soloed.getMagnitude(settled, SCOPE_SAMPLES - settled), 0.0F);
+            expectShare(soloed, 0.0F, 1.0F);
+            setPlain(*processor, MONO_ID, 1.0F);
+            expectShare(render(), 1.0F, 1.0F);
+            setPlain(*processor, BYPASS_ID, 1.0F);
+            expectShare(render(), 1.0F, 0.0F);
+        }
+    }
 }
 
 /// Mono output has no Side, so an enabled tap queues nothing.

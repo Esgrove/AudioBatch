@@ -36,7 +36,7 @@ struct ScopeLabel final {
 };
 
 /// Paints the guide lines and labels of the shown displays, the position histogram, the Mid/Side history,
-/// and the status text.
+/// the status text, and the readouts of the frame rate and of a soloed Side.
 /// The particle renderer draws behind the editor, so the plot is transparent while the renderer shows its picture.
 /// In the grid a press selects a quadrant, which the title row and the keys of the scope then act on.
 /// The selection starts at the top left and is never saved.
@@ -46,6 +46,7 @@ public:
     ScopePlot(std::function<void(std::size_t quadrant)> expansionToggled, std::function<void()> selectionChanged);
 
     [[nodiscard]] juce::Rectangle<float> getFrameRateArea() const;
+    [[nodiscard]] juce::Rectangle<float> getSideSoloArea() const;
     [[nodiscard]] std::vector<ScopeLabel> getLabels(const ScopePane& pane) const;
     [[nodiscard]] std::vector<ScopePane> getPanes() const;
     [[nodiscard]] juce::String getStatusText() const;
@@ -59,6 +60,7 @@ public:
     void setPictureShown(bool shown);
     void setRendererUnavailable(bool unavailable);
     void setSettings(const ScopeViewSettings& newSettings);
+    void setSideSoloed(bool soloed);
 
     void mouseDoubleClick(const juce::MouseEvent& event) override;
     void mouseDown(const juce::MouseEvent& event) override;
@@ -94,5 +96,7 @@ private:
     bool pictureShown {false};
     /// Whether the renderer cannot draw the particles.
     bool rendererUnavailable {false};
+    /// Whether the output is Side alone, which the plot names.
+    bool sideSoloed {false};
 };
 }  // namespace esgrove::ms_control

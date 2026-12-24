@@ -318,6 +318,9 @@ Mono output has no Side, correlation, or width, so those readings are NaN and th
 
 The stereo scope tap sits beside the meters and pushes the final output into a `StereoSampleFifo`, bit for bit,
 after Listen, Delta, Output, Mono, Bypass, and the phase fades, so it carries what the host gets.
+Listen Side is the exception: it plays Side on both channels, which would look like Mid.
+The tap turns the right channel back to the opposite polarity by the share of the solo, which glides like the strip,
+so the scope shows Side where it lies in the stereo image. The meters keep measuring the output.
 It has its own atomic flag, independent of metering, off by default and never saved.
 While it is off, a block only reads the flag and the queue's epoch.
 Enabling it starts a new epoch, and `prepareToPlay` publishes the sample rate, which starts one when the rate changes.

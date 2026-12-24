@@ -35,6 +35,9 @@ namespace
 /// Tag of the parameter tree, and the root element of the saved state.
 constexpr auto STATE_TAG {"MSControl"};
 
+/// Frames that the scope tap turns at a time while Side is soloed.
+constexpr std::size_t SCOPE_CHUNK_SAMPLES {256};
+
 /// Builds the fixed editor defaults, which a state restore starts from before applying the saved settings.
 juce::ValueTree defaultEditorState()
 {
@@ -66,6 +69,12 @@ std::array<std::reference_wrapper<std::atomic<float>>, MAX_BANDS> bandValues(
         std::ref(rawValue(parameters, parameterId(2).toRawUTF8())),
         std::ref(rawValue(parameters, parameterId(3).toRawUTF8())),
     };
+}
+
+/// Returns the share of Listen Side in the output that some targets end at. Bypass plays the input instead.
+float sideSoloTarget(const StripTargets& targets)
+{
+    return targets.listen == Listen::side && !targets.bypassed ? 1.0F : 0.0F;
 }
 
 /// Reads a switch parameter, which is on from half its range.
@@ -213,9 +222,11 @@ void MSControlProcessor::prepareToPlay(const double hostSampleRate, int /*maximu
     momentWeight = plugin_shared::correlationSampleWeight(sampleRate);
     scopeFifo.setSampleRate(sampleRate);
     meteredPreviousBlock = false;
+    sideSoloShare.reset(sampleRate, SMOOTHING_SECONDS);
     phaseSwitch.prepare(sampleRate, requestedMode(), requestedSlope());
     strip.setSlope(phaseSwitch.getActiveSlope());
     const auto targets = currentTargets(isOn(bypassValue));
+    sideSoloShare.setCurrentAndTargetValue(sideSoloTarget(targets));
     strip.setTargets(targets);
     strip.prepare(sampleRate);
     linearStrip.setTargets(targets);
@@ -396,6 +407,7 @@ void MSControlProcessor::process(juce::AudioBuffer<float>& buffer, const bool by
     const juce::ScopedNoDenormals noDenormals;
     const auto scopeEpoch = scopeFifo.getEpoch();
     const auto targets = currentTargets(bypassed);
+    sideSoloShare.setTargetValue(sideSoloTarget(targets));
     strip.setTargets(targets);
     linearStrip.setTargets(targets);
     linearStrip.setNonRealtime(isNonRealtime());
@@ -431,6 +443,8 @@ void MSControlProcessor::process(juce::AudioBuffer<float>& buffer, const bool by
     }
     if (scopeTapEnabled.load(std::memory_order_acquire)) {
         pushToScope(buffer, scopeEpoch);
+    } else {
+        sideSoloShare.skip(samples);
     }
 }
 
@@ -482,6 +496,8 @@ void MSControlProcessor::meterOutput(const juce::AudioBuffer<float>& buffer) noe
 }
 
 /// Queues the final output for the stereo scope, dropping the frames that do not fit.
+/// Listen Side plays Side on both channels, which would look like Mid,
+/// so the right channel turns back to the opposite polarity by the gliding share of the solo.
 /// Mono output has no Side to show, so it is not queued.
 /// Runs on the audio thread without allocating, locking, or waiting for the reader.
 void MSControlProcessor::pushToScope(
@@ -490,12 +506,24 @@ void MSControlProcessor::pushToScope(
 ) noexcept
 {
     if (buffer.getNumChannels() < 2) {
+        sideSoloShare.skip(buffer.getNumSamples());
         return;
     }
     const auto samples = static_cast<std::size_t>(buffer.getNumSamples());
     const std::span<const float> left(buffer.getReadPointer(0), samples);
     const std::span<const float> right(buffer.getReadPointer(1), samples);
-    scopeFifo.push(left, right, epoch);
+    if (!sideSoloShare.isSmoothing() && juce::exactlyEqual(sideSoloShare.getCurrentValue(), 0.0F)) {
+        scopeFifo.push(left, right, epoch);
+        return;
+    }
+    std::array<float, SCOPE_CHUNK_SAMPLES> turned {};
+    for (std::size_t start = 0; start < samples; start += turned.size()) {
+        const auto source = right.subspan(start, std::min(turned.size(), samples - start));
+        std::ranges::transform(source, turned.begin(), [this](const float sample) {
+            return sample * (1.0F - 2.0F * sideSoloShare.getNextValue());
+        });
+        scopeFifo.push(left.subspan(start, source.size()), std::span(turned).first(source.size()), epoch);
+    }
 }
 
 /// Switches to the active phase mode and slope while the output is silent between the fades of a switch,

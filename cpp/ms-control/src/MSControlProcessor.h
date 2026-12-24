@@ -9,6 +9,7 @@
 #include "Parameters.h"
 #include "plugin-shared/analysis/StereoSampleFifo.h"
 #include "plugin-shared/dsp/PhaseSwitch.h"
+#include "plugin-shared/dsp/SmoothedGain.h"
 #include "plugin-shared/dsp/StereoMoments.h"
 #include "plugin-shared/state/EditableProcessor.h"
 
@@ -161,6 +162,9 @@ private:
 
     /// The final stereo output for the stereo scope, filled by the audio thread and drained by the message thread.
     plugin_shared::StereoSampleFifo scopeFifo;
+    /// Share of Listen Side in the output, which glides like the strip and turns what the scope reads.
+    /// Owned by the audio thread once prepared.
+    plugin_shared::SmoothedGain sideSoloShare;
     /// Whether a stereo scope reads the output. Independent of the meters and never serialized.
     std::atomic<bool> scopeTapEnabled {false};
 
