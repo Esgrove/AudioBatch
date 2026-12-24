@@ -262,13 +262,10 @@ fn rust_cli(session: &Session<'_>) -> Result<()> {
 }
 
 /// Writes the summary of the last Rust run, and its LCOV and HTML reports when requested.
+/// They cover the packages that the run built, because `cargo llvm-cov report` cannot select packages.
 fn rust_reports(session: &Session<'_>, lcov: bool, open: bool, for_workflow: bool) -> Result<()> {
     let directory = session.project.root.join("target/llvm-cov");
-    let report = |options: &[&str]| {
-        llvm_cov(session, &["report"])
-            .args(application_packages())
-            .args(options.iter().copied())
-    };
+    let report = |options: &[&str]| llvm_cov(session, &["report"]).args(options.iter().copied());
     if session.executes() {
         std::fs::create_dir_all(&directory)?;
     }
@@ -384,16 +381,15 @@ mod test_plans {
     }
 
     #[test]
-    fn the_rust_reports_leave_the_plugins_out() {
+    fn the_rust_reports_follow_the_packages_of_the_run() {
         let mut arguments = CoverageArguments::new(AuditScope::Rust);
+        let commands = plan(&arguments);
+        assert!(commands[0].contains("nextest") && commands[0].contains("--exclude ms-control-plugin-rs"));
+
         arguments.report_only = true;
         let commands = plan(&arguments);
         assert_eq!(commands.len(), 3);
-        assert!(
-            commands
-                .iter()
-                .all(|command| command.contains("--exclude ms-control-plugin-rs"))
-        );
+        assert!(commands.iter().all(|command| !command.contains("--exclude")));
         assert!(commands[1].contains("--html") && !commands[1].contains("--open"));
     }
 }
