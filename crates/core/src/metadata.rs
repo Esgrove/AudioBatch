@@ -4,7 +4,7 @@
 //! so custom frames and Serato `GEOB` frames survive unchanged.
 //! Other sources go through lofty's format-independent tag.
 //! The Vorbis comments of FLAC and Ogg files are read directly, so the vendor string is not copied as a tag.
-//! Vorbis comment fields without an `ID3v2` mapping become `TXXX` frames,
+//! Vorbis comment fields and iTunes fields of MP4 files without an `ID3v2` mapping become `TXXX` frames,
 //! and native Serato fields of FLAC and Ogg files are also written as the `GEOB` frames Serato reads from AIFF files.
 //! The names, notes, and markers of an AIFF file outside its `ID3v2` tag are copied as chunks, never as tags.
 //! The Serato overview is dropped, because it pictures the audio before processing.
@@ -19,7 +19,7 @@ use lofty::config::{ParseOptions, WriteOptions};
 use lofty::file::AudioFile;
 use lofty::flac::FlacFile;
 use lofty::id3::v2::{BinaryFrame, ExtendedTextFrame, Frame, FrameId, GeneralEncapsulatedObject, Id3v2Tag};
-use lofty::mp4::{AtomData, AtomIdent, Mp4File};
+use lofty::mp4::{AtomData, AtomIdent, Ilst, Mp4File};
 use lofty::ogg::tag::VorbisComments;
 use lofty::ogg::{OggPictureStorage, OpusFile, VorbisFile};
 use lofty::picture::PictureType;
@@ -37,8 +37,11 @@ const OVERVIEW_FIELD: &str = "SERATO_OVERVIEW";
 /// Vorbis comment field for the encoding software.
 const ENCODER_FIELD: &str = "ENCODER";
 
+/// Namespace of the custom MP4 fields that iTunes and most taggers write.
+const ITUNES_NAMESPACE: &str = "com.apple.iTunes";
+
 /// Separator between the values of a multi-valued `ID3v2.4` text frame.
-const MULTI_VALUE_SEPARATOR: char = '\0';
+const MULTI_VALUE_SEPARATOR: &str = "\0";
 
 /// Description of the `USLT` frame `TagLib` writes for the lyrics of a non-`ID3v2` source.
 const LYRICS_DESCRIPTION: &str = "LYRICS";
@@ -187,11 +190,18 @@ fn read_source_tag(source: &Path) -> Result<Option<Id3v2Tag>, MetadataError> {
         return Ok(None);
     }
     let mut generic = generic.clone();
-    if generic.tag_type() == TagType::Mp4Ilst {
-        add_mp4_details(source, &mut generic);
+    let atoms = (generic.tag_type() == TagType::Mp4Ilst)
+        .then(|| read_mp4_atoms(source))
+        .flatten();
+    if let Some(atoms) = &atoms {
+        add_mp4_details(atoms, &mut generic);
     }
     map_unsupported_items(&mut generic);
-    Ok(Some(Id3v2Tag::from(generic)))
+    let mut converted = Id3v2Tag::from(generic);
+    if let Some(atoms) = &atoms {
+        add_mp4_fields(&mut converted, atoms);
+    }
+    Ok(Some(converted))
 }
 
 /// Switches `WXXX` frames with a UTF-16 description to UTF-8.
@@ -229,20 +239,23 @@ fn map_unsupported_items(tag: &mut Tag) {
     tag.remove_key(ItemKey::Lyrics);
 }
 
+/// Reads the metadata atoms of an MP4 file, which hold more than lofty's generic view of them.
+fn read_mp4_atoms(source: &Path) -> Option<Ilst> {
+    let mut file = File::open(source).ok()?;
+    let mp4 = Mp4File::read_from(&mut file, ParseOptions::new()).ok()?;
+    mp4.ilst().cloned()
+}
+
 /// Adds what lofty's generic view of an MP4 tag leaves out:
 /// the integer `tmpo` BPM, and the front cover type of the pictures, which the `covr` atom does not state.
-fn add_mp4_details(source: &Path, tag: &mut Tag) {
-    let bpm = File::open(source)
-        .ok()
-        .and_then(|mut file| Mp4File::read_from(&mut file, ParseOptions::new()).ok())
-        .and_then(|mp4| {
-            let atom = mp4.ilst()?.get(&AtomIdent::Fourcc(*b"tmpo"))?;
-            atom.data().find_map(|data| match data {
-                AtomData::SignedInteger(value) => Some(i64::from(*value)),
-                AtomData::UnsignedInteger(value) => Some(i64::from(*value)),
-                _ => None,
-            })
-        });
+fn add_mp4_details(atoms: &Ilst, tag: &mut Tag) {
+    let bpm = atoms.get(&AtomIdent::Fourcc(*b"tmpo")).and_then(|atom| {
+        atom.data().find_map(|data| match data {
+            AtomData::SignedInteger(value) => Some(i64::from(*value)),
+            AtomData::UnsignedInteger(value) => Some(i64::from(*value)),
+            _ => None,
+        })
+    });
     if let Some(bpm) = bpm.filter(|&bpm| bpm > 0) {
         tag.insert(TagItem::new(ItemKey::IntegerBpm, ItemValue::Text(bpm.to_string())));
     }
@@ -255,6 +268,30 @@ fn add_mp4_details(source: &Path, tag: &mut Tag) {
             let mut front_cover = picture.clone();
             front_cover.set_pic_type(PictureType::CoverFront);
             tag.set_picture(index, front_cover);
+        }
+    }
+}
+
+/// Adds the custom iTunes text fields that the generic conversion drops as `TXXX` frames named in uppercase.
+/// Fields of other namespaces and binary fields are left out.
+fn add_mp4_fields(tag: &mut Id3v2Tag, atoms: &Ilst) {
+    for atom in atoms {
+        let AtomIdent::Freeform { mean, name } = atom.ident() else {
+            continue;
+        };
+        let mapped = ItemKey::from_key(TagType::Mp4Ilst, &format!("----:{mean}:{name}")).is_some_and(converts_to_id3v2);
+        if mean != ITUNES_NAMESPACE || mapped {
+            continue;
+        }
+        let values: Vec<&str> = atom
+            .data()
+            .filter_map(|data| match data {
+                AtomData::UTF8(text) | AtomData::UTF16(text) => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        if !values.is_empty() {
+            tag.insert(user_text_frame(name.to_uppercase(), values.join(MULTI_VALUE_SEPARATOR)));
         }
     }
 }
@@ -308,19 +345,24 @@ fn add_vorbis_fields(tag: &mut Id3v2Tag, comments: &VorbisComments) {
         }
         let key = key.to_ascii_uppercase();
         if let Some((_, values)) = unmapped.iter_mut().find(|(existing, _)| *existing == key) {
-            values.push(MULTI_VALUE_SEPARATOR);
+            values.push_str(MULTI_VALUE_SEPARATOR);
             values.push_str(value);
         } else {
             unmapped.push((key, value.to_string()));
         }
     }
     for (description, content) in unmapped {
-        tag.insert(Frame::UserText(ExtendedTextFrame::new(
-            TextEncoding::UTF8,
-            Cow::Owned(description),
-            Cow::Owned(content),
-        )));
+        tag.insert(user_text_frame(description, content));
     }
+}
+
+/// Builds a UTF-8 `TXXX` frame with the given description and content.
+fn user_text_frame(description: String, content: String) -> Frame<'static> {
+    Frame::UserText(ExtendedTextFrame::new(
+        TextEncoding::UTF8,
+        Cow::Owned(description),
+        Cow::Owned(content),
+    ))
 }
 
 /// Builds a Serato `GEOB` frame with the given description and payload.
@@ -355,7 +397,7 @@ mod test_copy_metadata {
     use base64::Engine as _;
     use lofty::id3::v2::ExtendedUrlFrame;
     use lofty::iff::aiff::AiffFile;
-    use lofty::mp4::{Atom, Ilst};
+    use lofty::mp4::{Atom, DataType, Ilst};
     use lofty::picture::{MimeType, Picture, PictureInformation, PictureType};
     use lofty::prelude::Accessor;
 
@@ -493,6 +535,47 @@ mod test_copy_metadata {
         assert_eq!(lyrics, vec![(LYRICS_DESCRIPTION.to_string(), "Words".to_string())]);
         assert_eq!(tag.get_user_text("BPM"), None);
         assert_eq!(tag.get_user_text("LYRICS"), None);
+    }
+
+    #[test]
+    fn custom_mp4_fields_become_text_frames() {
+        let directory = tempfile::tempdir().expect("creates directory");
+        let source = directory.path().join("song.m4a");
+        fs::copy(test_fixtures::fixture(test_fixtures::AAC_FIXTURE), &source).expect("copies fixture");
+        let text = |value: &str| AtomData::UTF8(value.to_string());
+        let field = |mean: &'static str, name: &'static str| AtomIdent::Freeform {
+            mean: Cow::Borrowed(mean),
+            name: Cow::Borrowed(name),
+        };
+        let binary = AtomData::Unknown {
+            code: DataType::Reserved,
+            data: vec![1, 2, 3],
+        };
+        let mut ilst = Ilst::new();
+        let crates = vec![text("Warm Up"), text("Peak")];
+        ilst.insert(Atom::from_collection(field("com.apple.iTunes", "Crate Names"), crates).expect("has values"));
+        ilst.insert(Atom::new(
+            field("com.apple.iTunes", "MusicBrainz Album Status"),
+            text("Official"),
+        ));
+        ilst.insert(Atom::new(field("com.apple.iTunes", "MOOD"), text("Energetic")));
+        ilst.insert(Atom::new(field("com.apple.iTunes", "Encoding Params"), binary));
+        ilst.insert(Atom::new(field("org.example", "Private"), text("Not an iTunes field")));
+        ilst.save_to_path(&source, WriteOptions::default()).expect("saves");
+        let destination = directory.path().join("song.aif");
+        write_destination(&destination);
+
+        copy_metadata(&source, &destination).expect("copies");
+
+        let tag = read_aiff_tag(&destination).expect("has a tag");
+        assert_eq!(tag.get_user_text("CRATE NAMES"), Some("Warm Up\0Peak"));
+        assert_eq!(tag.get_user_text("MUSICBRAINZ ALBUM STATUS"), Some("Official"));
+        assert_eq!(tag.get_text(&FrameId::Valid(Cow::Borrowed("TMOO"))), Some("Energetic"));
+        assert_eq!(
+            tag.len(),
+            3,
+            "a mapped field is not repeated, and other fields are left out"
+        );
     }
 
     #[test]
