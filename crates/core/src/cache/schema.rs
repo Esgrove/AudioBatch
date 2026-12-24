@@ -2,7 +2,7 @@
 
 use rusqlite::{Connection, TransactionBehavior};
 
-use super::{Result, add_missing_columns, serato, spectrogram};
+use super::{Result, add_missing_columns, path_spelling, serato, spectrogram};
 
 /// Shared columns absent from older C++ databases, added without dropping gains or tag results.
 const ADDED_COLUMNS: &[(&str, &str)] = &[
@@ -121,6 +121,10 @@ pub(super) fn initialize(connection: &mut Connection) -> Result<()> {
     // Older measurements lack required source statistics and must be refilled without deleting gains or previews.
     transaction.execute_batch(serato::SCHEMA)?;
     transaction.execute_batch(spectrogram::SCHEMA)?;
+    // Every file has one path in all tables before the statements below match the rows of a path.
+    if cfg!(target_os = "macos") {
+        path_spelling::merge_path_spellings(&transaction, path_spelling::composed)?;
+    }
     // Native AAC reconstruction changes the old Rust MP4 previews, not source identity, gains, tags, or PCM previews.
     transaction.execute_batch(
         "DELETE FROM rust_waveform_cache WHERE file_path IN (

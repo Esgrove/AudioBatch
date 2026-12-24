@@ -31,6 +31,7 @@ import sys
 import tempfile
 import threading
 import time
+import unicodedata
 import unittest
 import wave
 from contextlib import closing
@@ -736,6 +737,20 @@ class CliIntegration(unittest.TestCase):
         # A changed target makes the cached result stale.
         target.write_bytes((FIXTURES / "sine_mono_24000_16.wav").read_bytes())
         assert self.analyze()[0]["status"] == "analyzed"
+
+    @unittest.skipUnless(sys.platform == "darwin", "Only macOS takes both spellings for the same name")
+    def test_both_spellings_of_an_accented_name_share_one_cached_result(self) -> None:
+        """A name whose accent is a character of its own has the cache key of the composed name."""
+        source = self.copy_fixture(destination=unicodedata.normalize("NFD", "Café Łódź テスト.wav"))
+        composed = source.with_name(unicodedata.normalize("NFC", source.name))
+        assert composed.name != source.name
+        assert self.analyze(source)[0]["status"] == "analyzed"
+        assert self.database_row(composed)["file_size"] == source.stat().st_size
+        assert self.analyze(composed)[0]["status"] == "cached"
+        result = self.invoke("--output", "json", self.audio)
+        assert [record["status"] for record in json.loads(result.stdout)] == ["cached"]
+        with closing(sqlite3.connect(self.database)) as connection, connection:
+            assert connection.execute("SELECT count(*) FROM file_analysis").fetchone() == (1,)
 
     def test_paths_beyond_the_classic_windows_limit(self) -> None:
         """A file whose path is longer than 260 characters is found, cached, and normalized like any other."""

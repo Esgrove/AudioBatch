@@ -3,6 +3,7 @@
 /// and publishes previews only against the source version and measurements they describe.
 
 #include "analysis/AnalysisCache.h"
+#include "analysis/AnalysisCachePaths.h"
 #include "analysis/AnalysisCacheSql.h"
 #include "analysis/NativeWaveformData.h"
 #include "analysis/Sqlite.h"
@@ -36,7 +37,7 @@ std::optional<juce::MemoryBlock> AnalysisCache::getWaveformData(const juce::File
     )SQL";
 
     const auto prepared = statements.borrow(*database, sql);
-    if (!prepared.isValid() || !sqlite::bindText(*prepared, 1, normalizedPath(file))) {
+    if (!prepared.isValid() || !sqlite::bindText(*prepared, 1, cachePathKey(file.getFullPathName()))) {
         return std::nullopt;
     }
 
@@ -115,7 +116,7 @@ bool AnalysisCache::storeWaveformData(const utils::FileIdentity& identity, const
         && sqlite::bindInt64(
                            *statement, waveform_parameter::UPDATED_AT_MS, juce::Time::getCurrentTime().toMilliseconds()
         )
-        && sqlite::bindText(*statement, waveform_parameter::FILE_PATH, identity.path)
+        && sqlite::bindText(*statement, waveform_parameter::FILE_PATH, cachePathKey(identity.path))
         && sqlite::bindInt64(*statement, waveform_parameter::FILE_SIZE, identity.fileSize)
         && sqlite::bindInt64(*statement, waveform_parameter::MODIFIED_TIME_MS, identity.modifiedTimeMs)
         && sqlite::bindInt64(*statement, waveform_parameter::ANALYSIS_VERSION, ANALYSIS_VERSION)

@@ -32,6 +32,7 @@ tracing-log.workspace = true
 tracing-subscriber.workspace = true
 tracing.workspace = true
 trash.workspace = true
+unicode-normalization.workspace = true
 walkdir.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]

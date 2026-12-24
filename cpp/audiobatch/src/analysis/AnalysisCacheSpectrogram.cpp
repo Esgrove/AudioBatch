@@ -3,6 +3,7 @@
 /// and publication checks the captured source before and after the write without changing measurements or gains.
 
 #include "analysis/AnalysisCache.h"
+#include "analysis/AnalysisCachePaths.h"
 #include "analysis/SpectrogramData.h"
 #include "analysis/Sqlite.h"
 #include "analysis/SqliteTransaction.h"
@@ -62,7 +63,7 @@ std::shared_ptr<const SpectrogramData> AnalysisCache::getSpectrogramData(const j
                 AND a.length_in_samples = s.length_in_samples;
         )SQL";
         const auto statement = preparedStatements.borrow(connection, sql);
-        if (!statement.isValid() || !sqlite::bindText(*statement, 1, identity.path)
+        if (!statement.isValid() || !sqlite::bindText(*statement, 1, cachePathKey(identity.path))
             || !sqlite::bindInt64(*statement, 2, SpectrogramData::ALGORITHM_VERSION)
             || !sqlite::bindInt64(*statement, 3, SpectrogramData::SERIALIZATION_VERSION)
             || !sqlite::bindInt64(*statement, 4, identity.fileSize)
@@ -137,7 +138,7 @@ bool AnalysisCache::storeSpectrogramData(const utils::FileIdentity& identity, co
                 spectrogram_data = excluded.spectrogram_data;
         )SQL";
         const auto statement = preparedStatements.borrow(connection, sql);
-        if (!statement.isValid() || !sqlite::bindText(*statement, 1, identity.path)
+        if (!statement.isValid() || !sqlite::bindText(*statement, 1, cachePathKey(identity.path))
             || !sqlite::bindInt64(*statement, 2, SpectrogramData::ALGORITHM_VERSION)
             || !sqlite::bindInt64(*statement, 3, SpectrogramData::SERIALIZATION_VERSION)
             || !sqlite::bindInt64(*statement, 4, identity.fileSize)

@@ -9,6 +9,7 @@
 
 #include "analysis/AnalysisCache.h"
 #include "analysis/AnalysisCacheColumns.h"
+#include "analysis/AnalysisCachePaths.h"
 #include "analysis/AnalysisCoordinator.h"
 #include "analysis/AudioAnalysis.h"
 #include "analysis/AudioAnalysisFormatting.h"
@@ -47,6 +48,16 @@ namespace audiobatch::tests
 {
 namespace
 {
+/// The parts of a cached row that decide which one is left when two spellings of its path are merged.
+struct SpellingRow {
+    /// Modification time of the file version that the row describes.
+    int modifiedTimeMs {0};
+    /// When the row was written.
+    int updatedAtMs {0};
+    /// The gain that the user set, in whole decibels.
+    std::optional<int> customGain;
+};
+
 /// Builds a minimal valid native thumbnail with the measured source geometry, without decoding audio.
 juce::MemoryBlock waveformForRecord(const AudioAnalysisRecord& record)
 {
@@ -66,6 +77,7 @@ juce::MemoryBlock waveformForRecord(const AudioAnalysisRecord& record)
     output.writeRepeatedByte(0, static_cast<std::size_t>(points) * static_cast<std::size_t>(record.channels) * 2);
     return result;
 }
+
 /// Makes a deterministic canonical artifact without performing spectral analysis.
 SpectrogramData spectrogramForRecord(const AudioAnalysisRecord& record)
 {
@@ -97,6 +109,8 @@ public:
 
 private:
     void runLoudnessHistoryTests();
+    void runObsoletePreviewTests();
+    void runPathSpellingTests();
     void runSharedContractTests();
     void runSpectrogramTests();
 };
@@ -532,7 +546,9 @@ void CacheTests::runTest()
 
     runSharedContractTests();
     runLoudnessHistoryTests();
+    runPathSpellingTests();
     runSpectrogramTests();
+    runObsoletePreviewTests();
 }
 
 /// Exercises cross-producer reporting, explicit edits, conditional removal and native operation fallback.
@@ -787,6 +803,175 @@ void CacheTests::runSharedContractTests()
     expect(succeeded);
 }
 
+/// Checks that opening the database drops the previews that a fixed decoder would build differently,
+/// while the measurements are only refilled and the gains stay.
+void CacheTests::runObsoletePreviewTests()
+{
+    const TemporaryDirectory directory;
+    const auto databaseFile = directory.getChildFile("obsolete.db");
+    const auto file = directory.copyFixture("sine_stereo_44100_16.wav");
+    const auto record = analyzeFile(file);
+    const utils::FileIdentity identity(file);
+    const auto artifact = spectrogramForRecord(record);
+    AnalysisCache cache(databaseFile);
+    expect(cache.storeAnalysis(record));
+    expect(cache.storeCustomGain(file, Decibels {-2.5f}));
+    expect(cache.storeSpectrogramData(identity, artifact));
+
+    beginTest("Obsolete Rust AAC previews refill without losing gains or tags");
+    expect(executeSql(*this, databaseFile, R"SQL(
+        UPDATE file_analysis SET analysis_version = 15, format_name = 'M4A file', bits_per_sample = 16;
+        UPDATE spectrogram_cache SET producer = 'rust';
+        INSERT INTO rust_waveform_cache
+            SELECT file_path, file_size, modified_time_ms, sample_rate, channels, duration_seconds, 1, x'010203'
+            FROM file_analysis;
+    )SQL"));
+    {
+        AnalysisCache reopened(databaseFile);
+        expect(reopened.open());
+        expect(!reopened.getAnalysis(file));
+        expectSqlScalar(*this, databaseFile, "SELECT COUNT(*) FROM rust_waveform_cache;", 0);
+        expectSqlScalar(*this, databaseFile, "SELECT COUNT(*) FROM spectrogram_cache;", 0);
+        expect(reopened.storeAnalysis(record));
+        const auto refilled = reopened.getAnalysis(file);
+        expect(refilled && refilled->customGain && juce::approximatelyEqual(refilled->customGain->value, -2.5f));
+        expect(reopened.storeSpectrogramData(identity, artifact));
+    }
+
+    beginTest("Obsolete C++ previews refill for FLAC files only and keep their gains");
+    for (const auto& [formatName, expectedPreviews] : {std::pair {"WAV file", 1}, std::pair {"FLAC file", 0}}) {
+        const auto sql = juce::String(
+                             "UPDATE spectrogram_cache SET producer = 'cpp';"
+                             "UPDATE file_analysis SET analysis_version = 16, waveform_data = x'010203', format_name = "
+                         )
+            + juce::String(formatName).quoted('\'') + ";";
+        expect(executeSql(*this, databaseFile, sql.toRawUTF8()));
+        AnalysisCache reopened(databaseFile);
+        expect(reopened.open());
+        expect(!reopened.getAnalysis(file));
+        expectSqlScalar(*this, databaseFile, "SELECT COUNT(waveform_data) FROM file_analysis;", expectedPreviews);
+        expectSqlScalar(*this, databaseFile, "SELECT COUNT(*) FROM spectrogram_cache;", expectedPreviews);
+        expect(reopened.storeAnalysis(record));
+        const auto refilled = reopened.getAnalysis(file);
+        expect(refilled && refilled->customGain && juce::approximatelyEqual(refilled->customGain->value, -2.5f));
+        expect(reopened.storeSpectrogramData(identity, artifact));
+    }
+}
+
+/// Checks the one cache key of every spelling of a name that the file system takes for the same,
+/// and the merge of rows that were stored before under another one.
+void CacheTests::runPathSpellingTests()
+{
+    const auto composed = juce::String::fromUTF8("/music/Caf\xc3\xa9.wav");
+    const auto decomposed = juce::String::fromUTF8("/music/Cafe\xcc\x81.wav");
+
+    beginTest("Composed and decomposed names have one cache key on macOS");
+    expectEquals(cachePathKey(composed), composed);
+#if JUCE_MAC
+    expectEquals(cachePathKey(decomposed), composed);
+#else
+    expectEquals(cachePathKey(decomposed), decomposed);
+#endif
+
+    const TemporaryDirectory directory;
+    const auto databaseFile = directory.getChildFile("spelling.db");
+    AnalysisCache cache(databaseFile);
+    expect(cache.storeAnalysis(analyzeFile(directory.copyFixture("sine_mono_44100_16.wav"))));
+    expect(executeSql(*this, databaseFile, "CREATE TABLE template AS SELECT * FROM file_analysis;"));
+
+    // Composes the one letter that the names have, because JUCE maps all of them only on macOS.
+    const auto compose = [](const juce::String& path) {
+        return path.replace(juce::String::fromUTF8("e\xcc\x81"), juce::String::fromUTF8("\xc3\xa9"));
+    };
+    const auto addRow = [&](const juce::String& path, const SpellingRow& row) {
+        expect(executeSql(
+            *this,
+            databaseFile,
+            utils::format(
+                "UPDATE template SET file_path = '{0}', modified_time_ms = {1}, updated_at_ms = {2},"
+                " custom_gain_db = {3}, has_custom_gain = {4};"
+                "INSERT INTO file_analysis SELECT * FROM template;"
+                "INSERT INTO rust_waveform_cache VALUES ('{0}', 1, {1}, 1, 1, 1, 1, x'00');",
+                path,
+                row.modifiedTimeMs,
+                row.updatedAtMs,
+                row.customGain.value_or(0),
+                row.customGain ? 1 : 0
+            )
+                .toRawUTF8()
+        ));
+    };
+    // Merges the rows of both spellings and requires that the composed one is left with the given version and gain.
+    const auto expectMerged = [&](const std::optional<SpellingRow>& decomposedRow,
+                                  const std::optional<SpellingRow>& composedRow,
+                                  const SpellingRow& expected) {
+        expect(executeSql(*this, databaseFile, "DELETE FROM file_analysis; DELETE FROM rust_waveform_cache;"));
+        if (decomposedRow) {
+            addRow(decomposed, *decomposedRow);
+        }
+        if (composedRow) {
+            addRow(composed, *composedRow);
+        }
+        cache.withDatabase([&](sqlite3& database, sqlite::StatementCache&) {
+            expect(mergePathSpellings(database, compose));
+            expect(mergePathSpellings(database, compose), "nothing is left to merge");
+        });
+        expectSqlScalar(*this, databaseFile, "SELECT count(*) FROM file_analysis;", 1);
+        expectSqlScalar(*this, databaseFile, "SELECT count(*) FROM rust_waveform_cache;", 1);
+        expectSqlScalar(
+            *this,
+            databaseFile,
+            utils::format(
+                "SELECT count(*) FROM file_analysis JOIN rust_waveform_cache USING (file_path)"
+                " WHERE file_path = '{}' AND file_analysis.modified_time_ms = {}"
+                " AND has_custom_gain = {} AND custom_gain_db = {};",
+                composed,
+                expected.modifiedTimeMs,
+                expected.customGain ? 1 : 0,
+                expected.customGain.value_or(0)
+            )
+                .toRawUTF8(),
+            1
+        );
+    };
+
+    beginTest("A single row moves to the composed name with its gain");
+    expectMerged(
+        SpellingRow {.modifiedTimeMs = 1, .updatedAtMs = 1, .customGain = -2},
+        std::nullopt,
+        {.modifiedTimeMs = 1, .updatedAtMs = 1, .customGain = -2}
+    );
+
+    beginTest("A gain of either row survives when both describe the same version");
+    expectMerged(
+        SpellingRow {.modifiedTimeMs = 1, .updatedAtMs = 1, .customGain = -2},
+        SpellingRow {.modifiedTimeMs = 1, .updatedAtMs = 5, .customGain = std::nullopt},
+        {.modifiedTimeMs = 1, .updatedAtMs = 5, .customGain = -2}
+    );
+    expectMerged(
+        SpellingRow {.modifiedTimeMs = 1, .updatedAtMs = 9, .customGain = std::nullopt},
+        SpellingRow {.modifiedTimeMs = 1, .updatedAtMs = 5, .customGain = 4},
+        {.modifiedTimeMs = 1, .updatedAtMs = 9, .customGain = 4}
+    );
+    expectMerged(
+        SpellingRow {.modifiedTimeMs = 1, .updatedAtMs = 9, .customGain = -2},
+        SpellingRow {.modifiedTimeMs = 1, .updatedAtMs = 5, .customGain = 4},
+        {.modifiedTimeMs = 1, .updatedAtMs = 9, .customGain = -2}
+    );
+
+    beginTest("The newer row wins as it is when the versions differ");
+    expectMerged(
+        SpellingRow {.modifiedTimeMs = 1, .updatedAtMs = 1, .customGain = -2},
+        SpellingRow {.modifiedTimeMs = 2, .updatedAtMs = 5, .customGain = std::nullopt},
+        {.modifiedTimeMs = 2, .updatedAtMs = 5, .customGain = std::nullopt}
+    );
+    expectMerged(
+        SpellingRow {.modifiedTimeMs = 1, .updatedAtMs = 9, .customGain = -2},
+        SpellingRow {.modifiedTimeMs = 2, .updatedAtMs = 5, .customGain = std::nullopt},
+        {.modifiedTimeMs = 1, .updatedAtMs = 9, .customGain = -2}
+    );
+}
+
 /// Exercises persistent history, automatic legacy regeneration, and corrupt payload recovery without GUI work.
 void CacheTests::runLoudnessHistoryTests()
 {
@@ -1007,43 +1192,7 @@ void CacheTests::runSpectrogramTests()
     );
     expectSqlScalar(*this, databaseFile, "SELECT updated_at_ms FROM file_analysis;", 123);
     expectSqlScalar(*this, databaseFile, "SELECT analysis_version FROM file_analysis;", 17);
-    beginTest("Obsolete Rust AAC previews refill without losing gains or tags");
-    expect(executeSql(*this, databaseFile, R"SQL(
-        UPDATE file_analysis SET analysis_version = 15, format_name = 'M4A file', bits_per_sample = 16;
-        UPDATE spectrogram_cache SET producer = 'rust';
-        INSERT INTO rust_waveform_cache
-            SELECT file_path, file_size, modified_time_ms, sample_rate, channels, duration_seconds, 1, x'010203'
-            FROM file_analysis;
-    )SQL"));
-    {
-        AnalysisCache reopened(databaseFile);
-        expect(reopened.open());
-        expect(!reopened.getAnalysis(file));
-        expectSqlScalar(*this, databaseFile, "SELECT COUNT(*) FROM rust_waveform_cache;", 0);
-        expectSqlScalar(*this, databaseFile, "SELECT COUNT(*) FROM spectrogram_cache;", 0);
-        expect(reopened.storeAnalysis(record));
-        const auto refilled = reopened.getAnalysis(file);
-        expect(refilled && refilled->customGain && juce::approximatelyEqual(refilled->customGain->value, -2.5f));
-        expect(reopened.storeSpectrogramData(identity, artifact));
-    }
-    beginTest("Obsolete C++ previews refill for FLAC files only and keep their gains");
-    for (const auto& [formatName, expectedPreviews] : {std::pair {"WAV file", 1}, std::pair {"FLAC file", 0}}) {
-        const auto sql = juce::String(
-                             "UPDATE spectrogram_cache SET producer = 'cpp';"
-                             "UPDATE file_analysis SET analysis_version = 16, waveform_data = x'010203', format_name = "
-                         )
-            + juce::String(formatName).quoted('\'') + ";";
-        expect(executeSql(*this, databaseFile, sql.toRawUTF8()));
-        AnalysisCache reopened(databaseFile);
-        expect(reopened.open());
-        expect(!reopened.getAnalysis(file));
-        expectSqlScalar(*this, databaseFile, "SELECT COUNT(waveform_data) FROM file_analysis;", expectedPreviews);
-        expectSqlScalar(*this, databaseFile, "SELECT COUNT(*) FROM spectrogram_cache;", expectedPreviews);
-        expect(reopened.storeAnalysis(record));
-        const auto refilled = reopened.getAnalysis(file);
-        expect(refilled && refilled->customGain && juce::approximatelyEqual(refilled->customGain->value, -2.5f));
-        expect(reopened.storeSpectrogramData(identity, artifact));
-    }
+
     beginTest("An identical Rust-produced spectrogram is adopted without native producer provenance");
     expect(executeSql(*this, databaseFile, "UPDATE spectrogram_cache SET producer = 'rust';"));
     const auto adopted = second.getSpectrogramData(file);

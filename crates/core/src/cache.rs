@@ -17,6 +17,7 @@ use crate::record::{
     file_identity,
 };
 
+pub(crate) mod path_spelling;
 mod schema;
 mod serato;
 mod spectrogram;
@@ -26,6 +27,8 @@ mod waveform_cache;
 mod test_migration;
 #[cfg(test)]
 mod test_overload;
+#[cfg(test)]
+mod test_path_spelling;
 #[cfg(test)]
 mod test_publication;
 #[cfg(test)]
@@ -875,9 +878,17 @@ fn is_confirmed_missing(path: &Path) -> bool {
     }
 }
 
-/// Returns the cache key of a file.
+/// Returns the cache key of a file, which is the same in both applications.
+///
+/// It has composed letters on macOS, whose file systems ignore how an accented letter is composed.
+/// Everywhere else the path is the key.
 fn path_key(path: &Path) -> String {
-    path.to_string_lossy().into_owned()
+    let path = path.to_string_lossy();
+    if cfg!(target_os = "macos") {
+        path_spelling::composed(&path)
+    } else {
+        path.into_owned()
+    }
 }
 
 /// Returns the stored code of a status.

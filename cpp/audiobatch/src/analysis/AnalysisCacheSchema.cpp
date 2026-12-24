@@ -3,6 +3,7 @@
 /// schema creation, and lightweight column migrations.
 
 #include "analysis/AnalysisCache.h"
+#include "analysis/AnalysisCachePaths.h"
 #include "analysis/AnalysisCacheSql.h"
 #include "analysis/Sqlite.h"
 #include "analysis/SqliteTransaction.h"
@@ -47,12 +48,6 @@ AnalysisCache::~AnalysisCache()
 juce::File AnalysisCache::getDatabaseFile() const
 {
     return databaseFile;
-}
-
-/// Returns the canonical path string used as the cache key for a file.
-juce::String AnalysisCache::normalizedPath(const juce::File& file)
-{
-    return file.getFullPathName();
 }
 
 /// Opens the cache database and creates or migrates tables as needed.
@@ -312,8 +307,9 @@ bool AnalysisCache::openUnlocked()
         {
             return false;
         }
+        // Every file has one path in all tables before the statements below match the rows of a path.
         // Native AAC reconstruction changes old Rust MP4 previews, not source identity, gains, tags, or PCM previews.
-        if (!sqlite::execute(*database, R"SQL(
+        if ((IGNORES_COMPOSITION && !mergePathSpellings(*database, cachePathKey)) || !sqlite::execute(*database, R"SQL(
             DELETE FROM rust_waveform_cache WHERE file_path IN (
                 SELECT file_path FROM file_analysis WHERE analysis_version < 16
                     AND format_name = 'M4A file' AND bits_per_sample = 16);

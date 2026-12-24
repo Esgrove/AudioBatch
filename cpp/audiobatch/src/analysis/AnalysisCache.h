@@ -77,8 +77,6 @@ public:
     void withDatabase(const std::function<void(sqlite3& database, sqlite::StatementCache& statements)>& function);
 
 private:
-    static juce::String normalizedPath(const juce::File& file);
-
     [[nodiscard]] bool addMissingColumns() const;
     [[nodiscard]] bool columnExists(
         const juce::String& tableName,

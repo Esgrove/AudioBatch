@@ -554,6 +554,8 @@ set(AUDIOBATCH_CORE_SOURCES
     "src/analysis/AnalysisCache.h"
     "src/analysis/AnalysisCacheColumns.cpp"
     "src/analysis/AnalysisCacheColumns.h"
+    "src/analysis/AnalysisCachePaths.cpp"
+    "src/analysis/AnalysisCachePaths.h"
     "src/analysis/AnalysisCacheSchema.cpp"
     "src/analysis/AnalysisCacheSpectrogram.cpp"
     "src/analysis/AnalysisCacheSql.h"

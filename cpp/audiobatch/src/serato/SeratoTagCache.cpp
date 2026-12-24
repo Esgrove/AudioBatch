@@ -6,6 +6,7 @@
 #include "serato/SeratoTagCache.h"
 
 #include "analysis/AnalysisCache.h"
+#include "analysis/AnalysisCachePaths.h"
 #include "analysis/Sqlite.h"
 #include "analysis/SqliteTransaction.h"
 #include "serato/SeratoTags.h"
@@ -82,7 +83,7 @@ std::optional<CachedTagRow> readTagRow(
         FROM serato_tag_cache WHERE file_path = ? AND tag_kind = ?;
     )SQL";
     const auto statement = statements.borrow(database, sql);
-    if (!statement.isValid() || !sqlite::bindText(*statement, 1, identity.path)
+    if (!statement.isValid() || !sqlite::bindText(*statement, 1, cachePathKey(identity.path))
         || !sqlite::bindInt64(*statement, 2, std::to_underlying(kind)))
     {
         return std::nullopt;
@@ -110,7 +111,7 @@ std::optional<CachedTagRow> readTagRow(
         && sqlite3_column_int64(row, tag_column::PARSER_VERSION) == parserVersion(kind)
         && sqlite3_column_int64(row, tag_column::UPDATED_AT_MS) > 0
         && sqlite3_column_type(row, tag_column::FILE_PATH) == SQLITE_TEXT
-        && sqlite::columnText(*row, tag_column::FILE_PATH) == identity.path
+        && sqlite::columnText(*row, tag_column::FILE_PATH) == cachePathKey(identity.path)
         && std::cmp_equal(sqlite3_column_int64(row, tag_column::TAG_KIND), std::to_underlying(kind));
     const auto state = sqlite3_column_int64(row, tag_column::RESULT_STATE);
     const auto stateIs
@@ -171,7 +172,7 @@ bool writeTagRow(
     const bool dataBound = status == ReadStatus::present
         ? sqlite::bindBlob(*statement, tag_parameter::DECODED_DATA, data)
         : sqlite::bindNull(*statement, tag_parameter::DECODED_DATA);
-    const bool bound = dataBound && sqlite::bindText(*statement, tag_parameter::FILE_PATH, identity.path)
+    const bool bound = dataBound && sqlite::bindText(*statement, tag_parameter::FILE_PATH, cachePathKey(identity.path))
         && sqlite::bindInt64(*statement, tag_parameter::TAG_KIND, std::to_underlying(kind))
         && sqlite::bindInt64(*statement, tag_parameter::FILE_SIZE, identity.fileSize)
         && sqlite::bindInt64(*statement, tag_parameter::MODIFIED_TIME_MS, identity.modifiedTimeMs)
@@ -274,7 +275,7 @@ bool storeCachedTag(AnalysisCache& cache, const utils::FileIdentity& identity, c
             SELECT file_size, modified_time_ms FROM serato_tag_cache WHERE file_path = ? AND tag_kind = ?;
         )SQL";
         const auto statement = statements.borrow(database, sql);
-        if (!statement.isValid() || !sqlite::bindText(*statement, 1, identity.path)
+        if (!statement.isValid() || !sqlite::bindText(*statement, 1, cachePathKey(identity.path))
             || !sqlite::bindInt64(*statement, 2, std::to_underlying(result.kind)))
         {
             return;

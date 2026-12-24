@@ -7,6 +7,7 @@
 #include "analysis/AnalysisCache.h"
 
 #include "analysis/AnalysisCacheColumns.h"
+#include "analysis/AnalysisCachePaths.h"
 #include "analysis/AnalysisCacheSql.h"
 #include "analysis/AudioAnalysisTypes.h"
 #include "analysis/OverloadHistory.h"
@@ -286,7 +287,7 @@ bool invalidateIncompatiblePreviews(
                 OR num_channels <> ? OR duration_seconds <> ?);
     )SQL";
     const auto waveform = statements.borrow(connection, waveformSql);
-    if (!waveform.isValid() || !sqlite::bindText(*waveform, 1, record.fullPath)
+    if (!waveform.isValid() || !sqlite::bindText(*waveform, 1, cachePathKey(record.fullPath))
         || !sqlite::bindInt64(*waveform, 2, record.fileSize) || !sqlite::bindInt64(*waveform, 3, record.modifiedTimeMs)
         || !sqlite::bindInt64(*waveform, 4, record.sampleRate)
         || !sqlite::bindInt64(*waveform, channelsParameter, record.channels)
@@ -299,8 +300,9 @@ bool invalidateIncompatiblePreviews(
         DELETE FROM serato_tag_cache WHERE file_path = ? AND (file_size <> ? OR modified_time_ms <> ?);
     )SQL";
     const auto tags = statements.borrow(connection, tagsSql);
-    return tags.isValid() && sqlite::bindText(*tags, 1, record.fullPath) && sqlite::bindInt64(*tags, 2, record.fileSize)
-        && sqlite::bindInt64(*tags, 3, record.modifiedTimeMs) && sqlite::stepToCompletion(*tags);
+    return tags.isValid() && sqlite::bindText(*tags, 1, cachePathKey(record.fullPath))
+        && sqlite::bindInt64(*tags, 2, record.fileSize) && sqlite::bindInt64(*tags, 3, record.modifiedTimeMs)
+        && sqlite::stepToCompletion(*tags);
 }
 
 /// Removes incompatible optional spectra after commit only while the published source and geometry still win.
@@ -322,7 +324,7 @@ bool invalidateIncompatibleSpectrograms(
                 AND a.channels = ?5 AND a.length_in_samples = ?6);
     )SQL";
     const auto statement = statements.borrow(connection, sql);
-    return statement.isValid() && sqlite::bindText(*statement, 1, record.fullPath)
+    return statement.isValid() && sqlite::bindText(*statement, 1, cachePathKey(record.fullPath))
         && sqlite::bindInt64(*statement, 2, record.fileSize) && sqlite::bindInt64(*statement, 3, record.modifiedTimeMs)
         && sqlite::bindInt64(*statement, 4, record.sampleRate)
         && sqlite::bindInt64(*statement, channelsParameter, record.channels)
@@ -371,7 +373,7 @@ std::optional<AudioAnalysisRecord> AnalysisCache::getAnalysis(const juce::File& 
     )SQL";
 
     const auto prepared = statements.borrow(*database, sql);
-    if (!prepared.isValid() || !sqlite::bindText(*prepared, 1, normalizedPath(file))) {
+    if (!prepared.isValid() || !sqlite::bindText(*prepared, 1, cachePathKey(file.getFullPathName()))) {
         return std::nullopt;
     }
 
@@ -468,7 +470,7 @@ bool AnalysisCache::storeAnalysis(const AudioAnalysisRecord& record)
     std::optional<std::pair<std::int64_t, std::int64_t>> observedSource;
     bool observed = false;
     withDatabase([&](sqlite3& connection, sqlite::StatementCache& preparedStatements) {
-        observed = readStoredSource(connection, preparedStatements, record.fullPath, observedSource);
+        observed = readStoredSource(connection, preparedStatements, cachePathKey(record.fullPath), observedSource);
     });
     // Filesystem work must precede the database lock and transaction.
     if (!observed || !validMeasurements(record) || !record.matchesFileOnDisk()) {
@@ -582,7 +584,7 @@ bool AnalysisCache::storeAnalysis(const AudioAnalysisRecord& record)
     }
 
     auto& statement = *prepared;
-    const bool textBound = sqlite::bindText(statement, analysis_parameter::FILE_PATH, record.fullPath)
+    const bool textBound = sqlite::bindText(statement, analysis_parameter::FILE_PATH, cachePathKey(record.fullPath))
         && sqlite::bindText(statement, analysis_parameter::FILE_NAME, record.fileName)
         && sqlite::bindText(statement, analysis_parameter::FORMAT_NAME, record.formatName)
         && sqlite::bindText(statement, analysis_parameter::ERROR_MESSAGE, record.errorMessage)
@@ -659,7 +661,7 @@ std::optional<Decibels> AnalysisCache::getCustomGain(
     )SQL";
 
     const auto statement = statements.borrow(*database, sql);
-    if (!statement.isValid() || !sqlite::bindText(*statement, 1, normalizedPath(file))
+    if (!statement.isValid() || !sqlite::bindText(*statement, 1, cachePathKey(file.getFullPathName()))
         || !sqlite::bindInt64(*statement, 2, fileSize) || !sqlite::bindInt64(*statement, 3, modifiedTimeMs)
         || sqlite3_step(statement.get()) != SQLITE_ROW)
     {
@@ -742,7 +744,8 @@ int AnalysisCache::storeCustomGains(const std::vector<CustomGainUpdate>& updates
         const bool stored
             = sqlite::bindDouble(*statement, 1, static_cast<double>(customGain.value_or(Decibels {}).value))
             && sqlite::bindInt64(*statement, 2, customGain.has_value() ? 1 : 0)
-            && sqlite::bindInt64(*statement, 3, updatedAtMs) && sqlite::bindText(*statement, 4, normalizedPath(file))
+            && sqlite::bindInt64(*statement, 3, updatedAtMs)
+            && sqlite::bindText(*statement, 4, cachePathKey(file.getFullPathName()))
             && sqlite::bindInt64(*statement, 5, fileSize) && sqlite::bindInt64(*statement, 6, modifiedTimeMs)
             && sqlite::stepToCompletion(*statement);
 
@@ -769,7 +772,7 @@ bool AnalysisCache::removeAnalysis(const juce::File& file)
             "UNION ALL SELECT file_size, modified_time_ms FROM rust_waveform_cache WHERE file_path = ?1 "
             "UNION ALL SELECT file_size, modified_time_ms FROM spectrogram_cache WHERE file_path = ?1 LIMIT 1;"
         );
-        if (statement.isValid() && sqlite::bindText(*statement, 1, normalizedPath(file))
+        if (statement.isValid() && sqlite::bindText(*statement, 1, cachePathKey(file.getFullPathName()))
             && sqlite3_step(statement.get()) == SQLITE_ROW)
         {
             captured.fileSize = sqlite3_column_int64(statement.get(), 0);
@@ -803,7 +806,7 @@ bool AnalysisCache::removeAnalysis(const AudioAnalysisRecord& record)
          })
     {
         const auto statement = statements.borrow(*database, sql);
-        if (!statement.isValid() || !sqlite::bindText(*statement, 1, record.fullPath)
+        if (!statement.isValid() || !sqlite::bindText(*statement, 1, cachePathKey(record.fullPath))
             || !sqlite::bindInt64(*statement, 2, record.fileSize)
             || !sqlite::bindInt64(*statement, 3, record.modifiedTimeMs) || !sqlite::stepToCompletion(*statement))
         {

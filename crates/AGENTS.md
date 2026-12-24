@@ -122,7 +122,8 @@ and the coordinated `vst3` and Clack pins described below.
     `file_selection.rs` chooses the paths of a drag out and groups selected files by folder for revealing them.
   - `cache.rs` is the SQLite result cache, with its Serato tag table in `cache/serato.rs`,
     the Rust waveform table in `cache/waveform_cache.rs`,
-    and the shared `spectrogram_cache` table in `cache/spectrogram.rs`,
+    the shared `spectrogram_cache` table in `cache/spectrogram.rs`,
+    and the spelling of the paths in the tables in `cache/path_spelling.rs`,
     while the `cache/test_*.rs` files hold its tests by area,
     `coordinator.rs` runs analysis in parallel with cancellation and progress events,
     and `normalize_coordinator.rs` does the same for normalization, keeping the cache in step with the outputs.
