@@ -66,7 +66,11 @@ pub fn compare_by_mode(first: &AnalysisRecord, second: &AnalysisRecord, mode: So
     }
 }
 
-/// Compares two strings in natural order, ignoring case, so "track 2" sorts before "track 10".
+/// Compares two names in natural order, ignoring case, so "track 2" sorts before "Track 10".
+///
+/// Path separators sort first, then spaces and punctuation, digits, and letters.
+/// Names that differ only in case are ordered by their code points, so only identical names compare equal.
+/// The C++ application follows the same rules, which `fixtures/natural_order.tsv` lists for both.
 #[must_use]
 pub fn compare_natural(first: &str, second: &str) -> Ordering {
     let mut first_remaining = first;
@@ -85,7 +89,9 @@ pub fn compare_natural(first: &str, second: &str) -> Ordering {
                         return ordering;
                     }
                 } else {
-                    let ordering = first_char.to_lowercase().cmp(second_char.to_lowercase());
+                    let ordering = character_rank(first_char)
+                        .cmp(&character_rank(second_char))
+                        .then_with(|| first_char.to_lowercase().cmp(second_char.to_lowercase()));
                     if ordering != Ordering::Equal {
                         return ordering;
                     }
@@ -94,6 +100,17 @@ pub fn compare_natural(first: &str, second: &str) -> Ordering {
                 }
             }
         }
+    }
+}
+
+/// Returns the group a character sorts in, whatever its code point is.
+/// Separators come first, so that a folder stays together before its neighbors with longer names,
+/// and spaces and ASCII punctuation come before digits and letters.
+const fn character_rank(character: char) -> u8 {
+    match character {
+        '/' | '\\' => 0,
+        _ if character.is_ascii() && !character.is_ascii_alphanumeric() => 1,
+        _ => 2,
     }
 }
 
@@ -160,6 +177,20 @@ mod test_natural_order {
             assert_eq!(compare_natural(second, first), Ordering::Greater, "{second} vs {first}");
             assert_eq!(compare_natural(first, first), Ordering::Equal);
         }
+    }
+
+    #[test]
+    fn shared_pairs_are_in_order() {
+        let table =
+            std::fs::read_to_string(test_fixtures::fixture("natural_order.tsv")).expect("reads the shared pairs");
+        let mut cases = 0;
+        for line in table.lines().filter(|line| !line.starts_with('#')) {
+            let (first, second) = line.split_once('\t').expect("a pair of names");
+            assert_eq!(compare_natural(first, second), Ordering::Less, "{first} vs {second}");
+            assert_eq!(compare_natural(second, first), Ordering::Greater, "{second} vs {first}");
+            cases += 1;
+        }
+        assert!(cases >= 40, "the shared table covers every rule");
     }
 
     #[test]
@@ -273,8 +304,8 @@ mod test_order_properties {
     fn records() -> impl Strategy<Value = Vec<AnalysisRecord>> {
         prop::collection::vec(
             (
-                "[aAbB]{0,2}[0-9]{0,3}[ _.]?[aB0-9]{0,2}",
-                "[a-c/]{0,4}",
+                "[aAbBäÄ]{0,2}[0-9]{0,3}[ _.~:-]?[aB0-9]{0,2}",
+                "[a-c/\\\\ !2]{0,4}",
                 prop_oneof![Just(0.5_f32), Just(-0.5), -1.0_f32..1.0],
                 prop_oneof![Just(-14.0), Just(-70.0), -60.0..0.0_f64],
                 prop::bool::weighted(0.2),

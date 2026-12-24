@@ -1,0 +1,53 @@
+# Name<TAB>name that sorts after it.
+# Both applications sort file names, paths, plugins, and presets in this natural order.
+# The pairs were written by hand from the rules in the comments, independently of both applications.
+# Numbers compare by value, and fewer leading zeros come first between equal values.
+track 2	track 10
+track 9 mix 2	track 9 mix 10
+track 02	track 3
+track 2	track 003
+track 02	track 10
+007	8
+track 0	track 1
+track 0	track 00
+track 2	track 02
+track 02	track 002
+1.09	1.10
+1.5	1.09
+a99999999999999999999999	a100000000000000000000000
+# A name comes before the longer names that start with it.
+	a
+track	track 1
+track 2	track 2a
+# Path separators come before every other character, so a folder stays together before its longer named neighbors.
+Album/02.wav	Album 2/01.wav
+Album/02.wav	Album!/01.wav
+Album/02.wav	Album-2/01.wav
+Album/02.wav	Album2/01.wav
+Album\02.wav	Album 2\01.wav
+Album\02.wav	Album (Remixes)\01.wav
+Album 2/01.wav	Album 10/01.wav
+# Spaces and punctuation come before digits, and digits before letters.
+track 1.wav	track.wav
+track.wav	track1.wav
+track-1	track1
+track_1	track1
+track:1	track1
+track[1]	track1
+track_a	tracka
+track~a	tracka
+track{a	tracka
+1	a
+track1	tracka
+# Case is ignored for every letter, and decides only between names that are otherwise equal.
+Alpha	beta
+alpha	Beta
+Track 2	track 2
+Track 2	track 10
+track 2	Track 10
+älä	Ängel
+Ängel	ärje
+Ä 2	ä 10
+ö 2	Ö 10
+zebra	äiti
+ж 2	Ж 10

@@ -274,6 +274,7 @@ The fixtures workflow in CI fails when the committed files differ from what the 
 
 ## Folder Display
 
+`natural_order.tsv` lists pairs of names in the natural order that both applications sort files, plugins, and presets in.
 `folder_display.tsv` holds shared platform-specific expectations for the results table's Folder column.
 Both formatting suites check user-home shortening, shared folders, absolute paths, Unicode, and Windows paths.
 These are presentation expectations only. Sorting and stored identities retain the complete source paths.
