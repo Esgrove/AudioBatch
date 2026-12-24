@@ -141,8 +141,7 @@ public:
             const auto* view = (__bridge NSView*)peer->getNativeHandle();
             const NSWindow* window = view.window;
             const auto backingScale = window != nil ? static_cast<float>(window.backingScaleFactor) : 1.0F;
-            const auto plotInPeer = peer->getComponent().getLocalArea(&surface, frame.plotInSurface);
-            const auto bounds = (plotInPeer * backingScale).getSmallestIntegerContainer();
+            const auto bounds = paintedPixels(*peer, surface, frame.plotInSurface, backingScale);
             if (peer->setNativeUnderlay((__bridge void*)layer, bounds)) {
                 layerPeerId = peer->getUniqueID();
                 if (refused) {

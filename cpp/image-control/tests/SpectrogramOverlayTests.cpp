@@ -2,10 +2,13 @@
 /// Geometry observations use the production view without requiring GPU rendering or pixel assertions.
 
 #include "dsp/BandResponse.h"
+#include "ImageControlEditor.h"
 #include "ImageControlProcessor.h"
 #include "Parameters.h"
 #include "plugin-shared/analysis/StereoPositionCurve.h"
 #include "plugin-shared/state/ParameterHistory.h"
+#include "plugin-shared/tests/DesktopTestSupport.h"
+#include "plugin-shared/ui/particles/ParticlePresenter.h"
 #include "plugin-shared/ui/particles/ParticleRenderer.h"
 #include "plugin-shared/ui/PluginLookAndFeel.h"
 #include "ui/SpatialSpectrogramView.h"
@@ -22,10 +25,29 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace esgrove::image_control::test
 {
+namespace
+{
+/// Returns the spectrogram view below a component, which must have one.
+SpatialSpectrogramView& findView(const juce::Component& parent)
+{
+    std::vector<juce::Component*> pending(parent.getChildren().begin(), parent.getChildren().end());
+    for (std::size_t index = 0; index < pending.size(); ++index) {
+        auto* component = pending.at(index);
+        if (auto* view = dynamic_cast<SpatialSpectrogramView*>(component)) {
+            return *view;
+        }
+        pending.insert(pending.end(), component->getChildren().begin(), component->getChildren().end());
+    }
+    throw std::runtime_error("The component has no spectrogram view");
+}
+}  // namespace
+
 /// Exposes cache observations without requiring GPU rendering or adding production control APIs.
 struct SpectrogramViewTestAccess {
     /// Selects the production view whose cache and animation state are observed.
@@ -554,6 +576,49 @@ TEST(SpectrogramOverlay, PlotOpensTheWindowOnlyForAShownPicture)
         }
         EXPECT_EQ(openOutside, 0);
         EXPECT_EQ(openInside > 0, shown);
+    }
+}
+
+/// Every pixel that the window leaves translucent has the picture behind it,
+/// also when the scaled size of the window rounds to whole pixels and JUCE stretches the drawing to fit.
+TEST(SpectrogramOverlay, PictureCoversEveryOpenedPixelAtAnyScale)
+{
+    constexpr float pixelScale {1.25F};
+    ImageControlProcessor processor;
+    ImageControlEditor editor(processor);
+    auto& view = findView(editor);
+    plugin_shared::test::showOnDesktop(editor, juce::ComponentPeer::windowIgnoresKeyPresses);
+    for (const float hostScale : {1.0F, 1.1F, 1.25F, 1.5F, 1.75F}) {
+        editor.setScaleFactor(hostScale);
+        for (const auto [width, height] : {std::pair {1000, 700}, std::pair {811, 607}, std::pair {933, 701}}) {
+            editor.setSize(width, height);
+            view.setPictureShown(true);
+            auto* peer = editor.getPeer();
+            ASSERT_NE(peer, nullptr);
+            const auto windowSize = (peer->getBounds().toFloat() * pixelScale).getSmallestIntegerContainer();
+            const juce::Image window(
+                juce::Image::ARGB, windowSize.getWidth(), windowSize.getHeight(), true, juce::SoftwareImageType {}
+            );
+            {
+                const auto context = window.createLowLevelContext();
+                context->addTransform(juce::AffineTransform::scale(pixelScale));
+                peer->handlePaint(*context);
+            }
+            const auto picture = plugin_shared::paintedPixels(*peer, view, view.getPlotBounds(), pixelScale);
+            const juce::Image::BitmapData pixels(window, juce::Image::BitmapData::readOnly);
+            int openInside = 0;
+            int openOutside = 0;
+            // The last row and column can lie outside the drawing, where the size rounds up.
+            for (int row = 0; row < window.getHeight() - 1; ++row) {
+                for (int column = 0; column < window.getWidth() - 1; ++column) {
+                    if (!pixels.getPixelColour(column, row).isOpaque()) {
+                        ++(picture.contains(column, row) ? openInside : openOutside);
+                    }
+                }
+            }
+            EXPECT_EQ(openOutside, 0) << hostScale << ", " << width << " x " << height;
+            EXPECT_GT(openInside, 0);
+        }
     }
 }
 

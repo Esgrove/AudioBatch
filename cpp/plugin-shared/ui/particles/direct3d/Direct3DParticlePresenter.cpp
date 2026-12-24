@@ -44,21 +44,18 @@ bool isSoftwareDevice(const ComPtr<ID3D11Device>& device)
 }
 
 /// Returns where the plot of a frame is in the window of the surface.
-/// The bounds contain every pixel that the plot touches, so none of them stays without a picture.
 ParticlePlacement placementIn(
     juce::ComponentPeer& peer,
     const juce::Component& surface,
     const juce::Rectangle<float> plot
 )
 {
-    const auto& window = peer.getComponent();
     const auto platformScale = static_cast<float>(peer.getPlatformScaleFactor());
-    const auto inWindow = window.getLocalArea(&surface, plot).transformedBy(window.getTransform());
     // The approximate scale of a component leaves out the global one.
     const float surfaceScale = juce::Component::getApproximateScaleFactorForComponent(&surface)
         * juce::Desktop::getInstance().getGlobalScaleFactor();
     return {
-        .bounds = (inWindow * (window.getDesktopScaleFactor() * platformScale)).getSmallestIntegerContainer(),
+        .bounds = paintedPixels(peer, surface, plot, platformScale),
         .scale = surfaceScale * platformScale,
     };
 }

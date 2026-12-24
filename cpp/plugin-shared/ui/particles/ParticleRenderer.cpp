@@ -88,6 +88,32 @@ void ParticleRenderer::submitFrame(const ParticleFrame& frame)
     }
 }
 
+/// The pixel scale is the one between the logical units of the window and its pixels.
+/// The picture must fill all of these pixels, or the desktop behind the window shines through the edge of the plot.
+juce::Rectangle<int> paintedPixels(
+    juce::ComponentPeer& peer,
+    const juce::Component& surface,
+    const juce::Rectangle<float> area,
+    const float pixelScale
+)
+{
+    const auto& window = peer.getComponent();
+    const auto transform = window.getTransform();
+    const auto drawing = window.getLocalBounds().transformedBy(transform);
+    if (drawing.isEmpty()) {
+        return {};
+    }
+    // juce::ComponentPeer::handlePaint stretches the drawing to the whole units of the window in the same way.
+    const auto size = peer.getBounds();
+    const auto stretch = juce::AffineTransform::scale(
+        static_cast<float>(size.getWidth()) / static_cast<float>(drawing.getWidth()),
+        static_cast<float>(size.getHeight()) / static_cast<float>(drawing.getHeight())
+    );
+    return window.getLocalArea(&surface, area)
+        .transformedBy(transform.followedBy(stretch).scaled(pixelScale))
+        .getSmallestIntegerContainer();
+}
+
 /// Makes the area of a plot transparent, whatever the components behind it painted there,
 /// so the picture of the renderer shows through.
 /// A component between the plot and the window that paints with an alpha below 1

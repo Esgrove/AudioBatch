@@ -46,6 +46,14 @@ public:
     virtual void requestFrame() = 0;
 };
 
+/// Returns the pixels of the window that the area of a component touches when the window paints itself.
+[[nodiscard]] juce::Rectangle<int> paintedPixels(
+    juce::ComponentPeer& peer,
+    const juce::Component& surface,
+    juce::Rectangle<float> area,
+    float pixelScale
+);
+
 /// Creates the presenter of the backend this build uses. The surface, the queue, and the status must outlive it.
 [[nodiscard]] std::unique_ptr<ParticlePresenter> createParticlePresenter(
     juce::Component& surface,
