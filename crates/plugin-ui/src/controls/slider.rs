@@ -42,6 +42,7 @@ struct SliderInteraction {
 /// Selects native event adaptations without reading or mirroring the slider's private state.
 #[derive(Default)]
 struct SliderDispatch {
+    ignored: bool,
     modifiers: Option<keyboard::Modifiers>,
     finish_reset: bool,
     interrupt: bool,
@@ -184,6 +185,9 @@ where
         );
         if focus_before != (state.focused, state.keyboard_focus, state.window_inactive) {
             shell.request_redraw();
+        }
+        if dispatch.ignored {
+            return;
         }
         if dispatch.numeric
             && let Some(message) = self.on_numeric.clone()
@@ -445,7 +449,11 @@ impl SliderInteraction {
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
                 dispatch.finish_reset = std::mem::take(&mut self.reset_pending);
             }
-            Event::Mouse(mouse::Event::WheelScrolled { .. }) if hovered => {
+            // The native slider takes every event that does not scroll down for a step up.
+            Event::Mouse(mouse::Event::WheelScrolled {
+                delta: mouse::ScrollDelta::Lines { y, .. } | mouse::ScrollDelta::Pixels { y, .. },
+            }) if hovered => {
+                dispatch.ignored = *y == 0.0;
                 dispatch.modifiers = Some(self.modifiers | keyboard::Modifiers::CTRL);
             }
             Event::Keyboard(keyboard::Event::KeyPressed {

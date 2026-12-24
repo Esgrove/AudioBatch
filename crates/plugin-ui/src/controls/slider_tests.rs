@@ -567,3 +567,22 @@ fn a_modifier_released_behind_a_modal_reaches_the_background() {
         "{messages:?}"
     );
 }
+
+/// A wheel event without a vertical part leaves a slider alone, also while Control enables the native wheel steps.
+#[test]
+fn horizontal_and_empty_wheel_events_change_nothing() {
+    let mut driver = Driver::new(configured_slider(0.5).into());
+    let cursor = mouse::Cursor::Available(Point::new(100.0, 13.0));
+    for modifiers in [keyboard::Modifiers::NONE, keyboard::Modifiers::CTRL] {
+        let _ = driver.send(Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers)), cursor);
+        for delta in [
+            mouse::ScrollDelta::Lines { x: 1.0, y: 0.0 },
+            mouse::ScrollDelta::Lines { x: 0.0, y: 0.0 },
+            mouse::ScrollDelta::Pixels { x: -12.0, y: 0.0 },
+            mouse::ScrollDelta::Pixels { x: 0.0, y: -0.0 },
+        ] {
+            let messages = driver.send(Event::Mouse(mouse::Event::WheelScrolled { delta }), cursor);
+            assert!(messages.is_empty(), "{delta:?} gives {messages:?}");
+        }
+    }
+}
