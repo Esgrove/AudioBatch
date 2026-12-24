@@ -433,6 +433,28 @@ void NormalizationTests::runConflictTests()
             const auto conflicts = findBatchOutputConflicts(records);
             expectEquals(conflicts.size(), 1);
         }
+
+        beginTest("Letters outside ASCII ignore case like the file system does");
+        {
+            const auto conflictsOf = [&root](const char* first, const char* second) {
+                return findBatchOutputConflicts({
+                    recordForPath(root.getChildFile(juce::String::fromUTF8(first)).getFullPathName()),
+                    recordForPath(root.getChildFile(juce::String::fromUTF8(second)).getFullPathName()),
+                });
+            };
+            expectEquals(conflictsOf("Été.mp3", "été.flac").size(), 1);
+            expectEquals(conflictsOf("ŁÓDŹ.mp3", "łódź.flac").size(), 1);
+            expectEquals(conflictsOf("ПЕСНЯ.mp3", "песня.flac").size(), 1);
+            expectEquals(conflictsOf("Été.mp3", "Ete.flac").size(), 0);
+
+            const auto inPlaceConflicts = conflictsOf("Été.wav", "été.aif");
+            expectEquals(inPlaceConflicts.size(), 1);
+            expect(inPlaceConflicts[0].endsWith(juce::String::fromUTF8("Été.wav")), "The in-place source must win");
+#if JUCE_MAC
+            // The file system also takes the composed and the decomposed spelling for the same name.
+            expectEquals(conflictsOf("\u00e9t\u00e9.mp3", "e\u0301te\u0301.flac").size(), 1);
+#endif
+        }
     }
 }
 

@@ -760,6 +760,33 @@ class CliIntegration(unittest.TestCase):
         assert first.with_suffix(".aif").exists()
         assert sum(path.exists() for path in (first, second)) == 1
 
+    def test_output_names_that_differ_only_in_non_ascii_case_conflict(self) -> None:
+        """Both writers follow the case rules of the file system, so forcing one output never replaces another."""
+        commands: dict[str, tuple[str | Path, ...]] = {
+            "normalize": ("--normalize",),
+            "process": ("process", "--preset", self.plugin_preset(0.5, 1, 0)),
+        }
+        for command, arguments in commands.items():
+            for rival, fixture in (("été.aif", "sine_stereo_44100_16.aif"), ("été.flac", "sine_stereo_44100_16.flac")):
+                with self.subTest(command=command, rival=rival):
+                    folder = f"{command} {rival}"
+                    upper = self.copy_fixture(destination=f"{folder}/Été.wav")
+                    lower = self.copy_fixture(fixture, f"{folder}/{rival}")
+                    if not upper.with_name("ÉTÉ.WAV").exists():
+                        self.skipTest("The file system tells names apart by case")
+                    sources = {upper: upper.read_bytes(), lower: lower.read_bytes()}
+                    result = self.invoke(
+                        *arguments, "--delete", "--force", "--output", "json", upper, lower, expected=2
+                    )
+                    failed = [record for record in json.loads(result.stdout) if record["status"] == "failed"]
+                    assert len(failed) == 1, result.stdout
+                    assert "Another selected file is also written to" in str(failed[0]["error"])
+                    refused = Path(str(failed[0]["path"]))
+                    assert refused.read_bytes() == sources[refused], "The refused source must stay unchanged"
+                    names = [path.suffix for path in upper.parent.iterdir()]
+                    assert len(names) == 2, "Neither recording may be lost"
+                    assert names.count(".aif") == 1, "The accepted source must be written"
+
     def test_in_place_aif_keeps_path_and_cleans_temporary_outputs(self) -> None:
         """AIFF normalization publishes at the original path and retains no transaction files."""
         source = self.copy_fixture("sine_stereo_44100_16.aif")

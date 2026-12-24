@@ -18,7 +18,9 @@
 #include <optional>
 #include <utility>
 #if !JUCE_WINDOWS
+#include <CoreFoundation/CoreFoundation.h>
 #include <sys/stat.h>
+#include <type_traits>
 #endif
 
 #if JUCE_WINDOWS
@@ -51,6 +53,21 @@ struct OutputBackup {
     juce::File file;
     std::optional<FileIdentity> identity;
 };
+
+#if !JUCE_WINDOWS
+/// Releases a Core Foundation object when its owning pointer goes out of scope.
+struct CoreFoundationReleaser {
+    /// Releases the object, which the owning pointer only passes when it holds one.
+    void operator()(const void* object) const noexcept
+    {
+        CFRelease(object);
+    }
+};
+
+/// Owning pointer to a Core Foundation object of the given reference type.
+template<typename Reference>
+using CoreFoundationPointer = std::unique_ptr<std::remove_pointer_t<Reference>, CoreFoundationReleaser>;
+#endif
 
 #if JUCE_WINDOWS
 /// Releases a COM interface when its owning pointer goes out of scope.
@@ -323,6 +340,35 @@ std::filesystem::path nativePath(const juce::File& file)
 #endif
 }
 
+/// Returns one spelling for every path that the file system takes for the same name.
+/// The usual Windows and macOS file systems ignore the case of all letters,
+/// while juce::String only maps ASCII letters, because it follows the C locale.
+/// Windows maps with the rules that NTFS uses, and macOS also ignores how accents are composed.
+juce::String fileNameKey(const std::filesystem::path& path)
+{
+#if JUCE_WINDOWS
+    auto text = path.wstring();
+    const auto length = static_cast<int>(text.size());
+    if (LCMapStringEx(
+            LOCALE_NAME_INVARIANT, LCMAP_UPPERCASE, text.data(), length, text.data(), length, nullptr, nullptr, 0
+        )
+        == 0)
+    {
+        logWarn("Could not map the case of {}", juce::String(path.c_str()).quoted());
+    }
+    return {text.c_str()};
+#else
+    const auto text = juce::String::fromUTF8(path.c_str());
+    const CoreFoundationPointer<CFStringRef> original(text.toCFString());
+    const CoreFoundationPointer<CFMutableStringRef> folded(
+        CFStringCreateMutableCopy(kCFAllocatorDefault, 0, original.get())
+    );
+    CFStringNormalize(folded.get(), kCFStringNormalizationFormD);
+    CFStringFold(folded.get(), kCFCompareCaseInsensitive, nullptr);
+    return juce::String::fromCFString(folded.get());
+#endif
+}
+
 /// Claims a new directory entry atomically, never replacing an occupant or dangling symlink.
 bool linkWithoutReplacing(const juce::File& source, const juce::File& destination)
 {
@@ -586,13 +632,7 @@ juce::String resolvedOutputKey(const juce::File& file)
     if (error) {
         parent = nativePath(file.getParentDirectory());
     }
-    const auto resolved = parent / nativePath(file).filename();
-#if JUCE_WINDOWS
-    const auto text = juce::String(resolved.wstring().c_str());
-#else
-    const auto text = juce::String::fromUTF8(resolved.string().c_str());
-#endif
-    return juce::File::areFileNamesCaseSensitive() ? text : text.toLowerCase();
+    return fileNameKey(parent / nativePath(file).filename());
 }
 
 /// Moves a file or folder to the OS trash or recycle bin.
