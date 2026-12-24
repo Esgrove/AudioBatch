@@ -30,10 +30,19 @@ constexpr int FULL_BAND_WIDTH {33};
 constexpr int PHASE {34};
 constexpr int SLOPE {35};
 /// Number of semantic sound controls, independent of either plugin's exposed host index order.
-constexpr int PARAMETER_COUNT {36};
+constexpr int PARAMETER_COUNT {48};
+
+/// Selects a routing field in the shared semantic order, not by VST3 parameter id.
+constexpr int routingParameter(const int band, const int field)
+{
+    return FIRST_BAND_ROUTING + band * static_cast<int>(BAND_ROUTING_NAMES.size()) + field;
+}
 
 /// Workloads that also run in minimum-phase mode with both slopes.
-constexpr std::array<std::string_view, 14> MINIMUM_PHASE_SCENARIOS {
+constexpr std::array<std::string_view, 17> MINIMUM_PHASE_SCENARIOS {
+    "band_routing",
+    "band_routing_recover",
+    "band_routing_glide",
     "neutral",
     "active",
     "automation",
@@ -50,7 +59,9 @@ constexpr std::array<std::string_view, 14> MINIMUM_PHASE_SCENARIOS {
     "full_band_active",
 };
 /// Workloads that run with every block pattern.
-constexpr std::array<std::string_view, 5> EVERY_PATTERN_SCENARIOS {
+constexpr std::array<std::string_view, 7> EVERY_PATTERN_SCENARIOS {
+    "band_routing_glide",
+    "minimum_24_band_routing_glide",
     "neutral",
     "active",
     "automation",
@@ -158,6 +169,16 @@ std::vector<ParameterSpec> parameters()
     );
     result.push_back(phaseSpec(LINEAR_PHASE));
     result.push_back(slopeSpec());
+    static_assert(SLOPE + 1 == FIRST_BAND_ROUTING);
+    for (std::size_t band = 0; band < bands.size(); ++band) {
+        for (const auto* name : BAND_ROUTING_NAMES) {
+            result.push_back({
+                .cppName = fmt::format("{}: {}", bands.at(band), name),
+                .rustName = fmt::format("Band {} {}", band + 1, name),
+                .kind = Kind::toggle,
+            });
+        }
+    }
     if (result.size() != PARAMETER_COUNT) {
         throw std::runtime_error("Internal semantic parameter count differs from the specification");
     }
@@ -317,6 +338,10 @@ std::vector<Scenario> scenarios()
             append(scenario.settings, allBands(2, 0.0));
         }
     }
+    result.push_back(allBandsSwapped({}));
+    auto recovering = allBands(2, 0.4);
+    append(recovering, allBands(3, RECOVER_COMMON_MAX_PERCENT));
+    appendBandRoutingScenarios(result, {}, std::move(recovering));
     std::vector<Scenario> minimumPhase;
     for (const double slope : {SLOPE_24, SLOPE_48}) {
         for (const auto& scenario : result) {
@@ -333,6 +358,63 @@ std::vector<Scenario> scenarios()
     return result;
 }
 }  // namespace
+
+/// Swapping every complementary linear-phase band must reconstruct the delayed opposite channel.
+Scenario allBandsSwapped(std::vector<Setting> settings)
+{
+    for (int band = 0; band < 4; ++band) {
+        settings.push_back({.parameter = routingParameter(band, 0), .value = 1.0});
+    }
+    return {"band_swap_all", std::move(settings), {}, Oracle::swappedBands};
+}
+
+/// Compares asymmetric routing alone and with narrowed Side, then reverses switches inside the 20 ms glide.
+/// Staggering the triplets makes each band exercise every field without always inverting both channels together.
+void appendBandRoutingScenarios(
+    std::vector<Scenario>& scenarios,
+    std::vector<Setting> neutral,
+    std::vector<Setting> recovering
+)
+{
+    constexpr int swap = 0;
+    constexpr int invertLeft = 1;
+    constexpr int invertRight = 2;
+    const std::vector<Setting> routing {
+        {.parameter = routingParameter(0, swap), .value = 1.0},
+        {.parameter = routingParameter(1, invertLeft), .value = 1.0},
+        {.parameter = routingParameter(2, invertRight), .value = 1.0},
+        {.parameter = routingParameter(3, swap), .value = 1.0},
+        {.parameter = routingParameter(3, invertLeft), .value = 1.0},
+    };
+    append(neutral, routing);
+    scenarios.emplace_back("band_routing", std::move(neutral));
+    auto settled = recovering;
+    append(settled, routing);
+    scenarios.emplace_back("band_routing_recover", std::move(settled));
+
+    std::vector<Setting> reversed;
+    std::vector<Setting> reset;
+    for (int band = 0; band < 4; ++band) {
+        for (int field = swap; field <= invertRight; ++field) {
+            const int parameter = routingParameter(band, field);
+            const bool enabled = std::ranges::any_of(routing, [parameter](const Setting& setting) {
+                return setting.parameter == parameter;
+            });
+            reversed.push_back({.parameter = parameter, .value = enabled ? 0.0 : 1.0});
+            reset.push_back({.parameter = parameter, .value = 0.0});
+        }
+    }
+    scenarios.push_back({
+        "band_routing_glide",
+        std::move(recovering),
+        {
+            {.frame = 4093, .settings = routing},
+            {.frame = 4393, .settings = std::move(reversed)},
+            {.frame = 4393, .settings = {}, .afterGlide = true},
+            {.frame = 12'291, .settings = std::move(reset)},
+        },
+    });
+}
 
 /// Owns one case's explicit controls and events, leaving omitted controls at independently specified neutrality.
 Scenario::Scenario(

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -17,6 +18,10 @@ inline constexpr double MINIMUM_PHASE {1.0};
 /// Plain values of the Slope choice.
 inline constexpr double SLOPE_24 {0.0};
 inline constexpr double SLOPE_48 {1.0};
+
+/// Both semantic catalogues append the same routing triplet for each band.
+inline constexpr int FIRST_BAND_ROUTING {36};
+inline constexpr std::array BAND_ROUTING_NAMES {"Swap L/R", "Invert Left", "Invert Right"};
 
 /// The independently specified shared plain-unit parameter domain.
 enum class Kind : std::uint8_t { frequency, gain, width, recover, pan, toggle, choice };
@@ -35,6 +40,8 @@ enum class Oracle : std::uint8_t {
     mono,
     side,
     swapped,
+    /// Unlike a direct channel swap, summing filtered bands can round the reconstructed samples.
+    swappedBands,
     inverted,
 };
 /// Input transforms cover polarity consistency and distinct channel ordering without assuming recovery symmetry.
@@ -99,6 +106,12 @@ struct Product {
     int phaseParameter {0};
 };
 
+Scenario allBandsSwapped(std::vector<Setting> settings);
+void appendBandRoutingScenarios(
+    std::vector<Scenario>& scenarios,
+    std::vector<Setting> neutral,
+    std::vector<Setting> recovering
+);
 ParameterSpec phaseSpec(double neutral);
 ParameterSpec slopeSpec();
 Product imageControlProduct();

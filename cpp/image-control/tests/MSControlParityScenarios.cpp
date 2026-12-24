@@ -55,7 +55,9 @@ constexpr double LISTEN_SIDE {2.0};
 constexpr double LISTEN_DELTA {3.0};
 
 /// Workloads that run with every block pattern.
-constexpr std::array<std::string_view, 5> EVERY_PATTERN_SCENARIOS {
+constexpr std::array<std::string_view, 7> EVERY_PATTERN_SCENARIOS {
+    "linear_band_routing_glide",
+    "minimum_24_band_routing_glide",
     "minimum_24_neutral",
     "minimum_24_active",
     "minimum_24_automation",
@@ -327,6 +329,7 @@ std::vector<Scenario> bandScenarios()
             Oracle::delayed,
         },
     };
+    appendBandRoutingScenarios(result, {bandCount(MAX_BANDS)}, combine(trimmedBands(MAX_BANDS), recovering));
     for (int bands = 2; bands <= MAX_BANDS; ++bands) {
         for (int band = 0; band < bands; ++band) {
             result.push_back({
@@ -371,6 +374,7 @@ std::vector<Scenario> inPhase(
 {
     for (auto& scenario : sources) {
         scenario.name = fmt::format("{}_{}", prefix, scenario.name);
+
         if (scenario.oracle == Oracle::null && phase > LINEAR_PHASE) {
             scenario.oracle = Oracle::silence;
         }
@@ -429,6 +433,13 @@ std::vector<ParameterSpec> parameters()
             });
         }
     }
+    static_assert(BANDS + MAX_BANDS * BAND_FIELDS == FIRST_BAND_ROUTING);
+    for (int band = 0; band < MAX_BANDS; ++band) {
+        for (const auto* name : BAND_ROUTING_NAMES) {
+            const auto control = fmt::format("Band {}: {}", band + 1, name);
+            result.push_back({.cppName = control, .rustName = control, .kind = Kind::toggle});
+        }
+    }
     return result;
 }
 
@@ -446,6 +457,7 @@ std::vector<Scenario> scenarios()
     {
         result.insert(result.end(), group.begin(), group.end());
     }
+    result.push_back(allBandsSwapped({bandCount(MAX_BANDS), {.parameter = PHASE, .value = LINEAR_PHASE}}));
     result.push_back(phaseSwitchScenario());
     for (auto& scenario : result) {
         scenario.everyPattern = std::ranges::contains(EVERY_PATTERN_SCENARIOS, scenario.name);

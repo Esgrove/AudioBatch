@@ -348,6 +348,14 @@ ParameterMap mapParameters(
             }
         }
         require(matches == 1, fmt::format("Expected one parameter named {}", name));
+        // Only the appended routing triplets share their host positions across both implementations.
+        const auto index = static_cast<int>(result.size()) - 1;
+        if (index >= FIRST_BAND_ROUTING) {
+            require(
+                instance.getParameters()[index] == &result.back().get(),
+                fmt::format("Expected {} at host index {}", name, index)
+            );
+        }
     }
     return result;
 }
@@ -695,6 +703,7 @@ double expectedSample(
         case Oracle::side:
             return (left - right) * 0.5;
         case Oracle::swapped:
+        case Oracle::swappedBands:
             return channel == 0 ? right : left;
         case Oracle::inverted:
             return -source;
