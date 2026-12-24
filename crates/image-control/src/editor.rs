@@ -58,7 +58,7 @@ use plugin_shared_framework::{EditorGeometry, EditorScale, HostMenuAction};
 use plugin_shared_ui::interface::InterfaceChange;
 use plugin_shared_ui::menu::{ContextMenu, MenuEvent, MenuOpening, menu_uses_key, opens_menu};
 use plugin_shared_ui::meters::{PeakFeed, PeakSignal};
-use plugin_shared_ui::sound_editor::{ControlMessage, SoundEditor};
+use plugin_shared_ui::sound_editor::{ControlMessage, SoundEditor, held_input_message};
 use plugin_shared_ui::theme_preference::ThemePreference;
 use plugin_shared_ui::{ProgramContext, ShortcutState, theme};
 use rules::ImagerRules;
@@ -890,20 +890,13 @@ fn shortcut_message(key: &Key, modifiers: iced::keyboard::Modifiers) -> Option<M
 }
 
 /// Closes pointer, keyboard, touch, and interrupted gestures even when a child captured their release.
-const fn release_message(event: &iced::Event) -> Option<Message> {
+fn release_message(event: &iced::Event) -> Option<Message> {
     match event {
         iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => Some(Message::Pointer(*position)),
         iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
             key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
             ..
         }) => Some(Message::CloseSettings),
-        iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { .. })
-        | iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left))
-        | iced::Event::Touch(iced::touch::Event::FingerPressed { .. }) => Some(Message::Control(ControlMessage::Hold)),
-        iced::Event::Keyboard(iced::keyboard::Event::KeyReleased { .. })
-        | iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left))
-        | iced::Event::Touch(iced::touch::Event::FingerLifted { .. } | iced::touch::Event::FingerLost { .. })
-        | iced::Event::Window(iced::window::Event::Unfocused) => Some(Message::Control(ControlMessage::EndGesture)),
-        _ => None,
+        _ => held_input_message(event).map(Message::Control),
     }
 }

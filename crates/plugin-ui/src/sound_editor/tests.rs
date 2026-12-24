@@ -211,6 +211,24 @@ fn a_restore_during_a_begin_rejects_the_rest_of_the_drag() {
     assert_eq!(*binding.calls.borrow(), [HostCall::Begin(GAIN), HostCall::End(GAIN)]);
 }
 
+/// The rest of a drag from before a restore writes nothing until the button is released, whatever a key does meanwhile.
+#[test]
+fn a_released_key_does_not_revive_a_drag_from_before_a_restore() {
+    let (mut editor, _) = editor(Rules::default());
+    editor.update(ControlMessage::Change(GAIN, 0.25));
+    editor.update(ControlMessage::Hold);
+    assert!(editor.parameters.restore(&SCHEMA.defaults()));
+    assert!(editor.synchronize_restore());
+    let restored = editor.normalized(GAIN);
+    editor.update(ControlMessage::HoldKey);
+    editor.update(ControlMessage::ReleaseKey);
+    editor.update(ControlMessage::Change(GAIN, 0.75));
+    assert_eq!(editor.normalized(GAIN).to_bits(), restored.to_bits());
+    editor.update(ControlMessage::EndGesture);
+    editor.update(ControlMessage::Change(GAIN, 0.75));
+    assert_eq!(editor.normalized(GAIN).to_bits(), 0.75_f64.to_bits());
+}
+
 #[test]
 fn value_entries_reach_the_parameter_only_when_they_are_valid() {
     let (mut editor, binding) = editor(Rules::default());

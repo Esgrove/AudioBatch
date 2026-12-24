@@ -126,6 +126,30 @@ pub(super) fn drive_chrome(
     }
 }
 
+/// Returns the press and the release of a named key without modifiers.
+fn key_events(named: iced::keyboard::key::Named) -> [iced::Event; 2] {
+    let key = iced::keyboard::Key::Named(named);
+    let physical_key = iced::keyboard::key::Physical::Unidentified(iced::keyboard::key::NativeCode::Unidentified);
+    [
+        iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+            key: key.clone(),
+            modified_key: key.clone(),
+            physical_key,
+            location: iced::keyboard::Location::Standard,
+            modifiers: iced::keyboard::Modifiers::default(),
+            text: None,
+            repeat: false,
+        }),
+        iced::Event::Keyboard(iced::keyboard::Event::KeyReleased {
+            key: key.clone(),
+            modified_key: key,
+            physical_key,
+            location: iced::keyboard::Location::Standard,
+            modifiers: iced::keyboard::Modifiers::default(),
+        }),
+    ]
+}
+
 /// Local history survives editor replacement, while automation alone remains outside it.
 #[test]
 fn local_history_replays_only_touched_values_and_survives_editor_replacement() {
@@ -578,6 +602,49 @@ fn divider_changes_layout_only_and_release_stops_dragging() {
     let _ = state.update(Message::Pointer(Point::new(500.0, 200.0)));
     assert!((state.band_height - 324.0).abs() < f32::EPSILON);
     assert!(binding.events.borrow().is_empty());
+}
+
+/// A key that is released while a button drags, such as Shift after a fine step, ends neither the gesture nor the drag.
+#[test]
+fn a_released_key_leaves_a_drag_to_its_button() {
+    let (mut state, binding) = editor();
+    let press = iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left));
+    let release = iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left));
+    let raw = |state: &mut EditorState, event: &iced::Event| {
+        if let Some(message) = release_message(event) {
+            let _ = state.update(message);
+        }
+    };
+    for named in [iced::keyboard::key::Named::Shift, iced::keyboard::key::Named::Space] {
+        binding.events.borrow_mut().clear();
+        let _ = state.update(Message::Control(ControlMessage::Change(GAIN_PARAMETER, 0.25)));
+        raw(&mut state, &press);
+        for (event, value) in key_events(named).iter().zip([0.5, 0.75]) {
+            raw(&mut state, event);
+            let _ = state.update(Message::Control(ControlMessage::Change(GAIN_PARAMETER, value)));
+        }
+        assert!(state.sound.is_editing());
+        raw(&mut state, &release);
+        assert!(!state.sound.is_editing());
+        let edges = |wanted: bool| {
+            let events = binding.events.borrow();
+            events
+                .iter()
+                .filter(|(_, value, begin)| value.is_none() && *begin == wanted)
+                .count()
+        };
+        assert_eq!((edges(true), edges(false)), (1, 1), "{named:?}");
+
+        let height = state.band_height;
+        let _ = state.update(Message::DividerStart(Point::new(500.0, 300.0)));
+        raw(&mut state, &press);
+        for event in key_events(named) {
+            raw(&mut state, &event);
+        }
+        let _ = state.update(Message::Pointer(Point::new(500.0, 290.0)));
+        assert!((state.band_height - height - 10.0).abs() < f32::EPSILON, "{named:?}");
+        raw(&mut state, &release);
+    }
 }
 
 #[test]

@@ -2,11 +2,11 @@
 
 use iced::keyboard::key::Named;
 use iced::keyboard::{Key, Modifiers};
-use iced::{Event, Subscription, event, keyboard, mouse, touch, window};
+use iced::{Event, Subscription, event, keyboard};
 use iced_baseview as iced;
 use plugin_shared_ui::ShortcutState;
 use plugin_shared_ui::menu::{menu_uses_key, opens_menu};
-use plugin_shared_ui::sound_editor::ControlMessage;
+use plugin_shared_ui::sound_editor::{ControlMessage, held_input_message};
 
 use super::Message;
 use crate::params::BYPASS_PARAMETER;
@@ -77,26 +77,23 @@ fn shortcut_message(key: &Key, modifiers: Modifiers) -> Option<Message> {
 
 /// Keeps gestures open while a button or key is held, and closes them after its release,
 /// even when a control used the event.
-const fn release_message(event: &Event) -> Option<Message> {
+fn release_message(event: &Event) -> Option<Message> {
     match event {
         Event::Keyboard(keyboard::Event::KeyPressed {
             key: Key::Named(Named::Escape),
             ..
         }) => Some(Message::CloseDialog),
-        Event::Keyboard(keyboard::Event::KeyPressed { .. })
-        | Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
-        | Event::Touch(touch::Event::FingerPressed { .. }) => Some(Message::Control(ControlMessage::Hold)),
-        Event::Keyboard(keyboard::Event::KeyReleased { .. })
-        | Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
-        | Event::Touch(touch::Event::FingerLifted { .. } | touch::Event::FingerLost { .. })
-        | Event::Window(window::Event::Unfocused) => Some(Message::Control(ControlMessage::EndGesture)),
-        _ => None,
+        _ => held_input_message(event).map(Message::Control),
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use iced::mouse;
+
+    use super::super::tests::Fixture;
     use super::*;
+    use crate::params::{MID_PARAMETER, Parameters};
 
     /// Modifiers of a shortcut with the platform's command key.
     fn command(shift: bool) -> Modifiers {
@@ -105,6 +102,30 @@ mod tests {
         } else {
             Modifiers::COMMAND
         }
+    }
+
+    /// Returns the press and the release of a named key without modifiers.
+    fn key_events(named: Named) -> [Event; 2] {
+        let key = Key::Named(named);
+        let physical_key = keyboard::key::Physical::Unidentified(keyboard::key::NativeCode::Unidentified);
+        [
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key: key.clone(),
+                modified_key: key.clone(),
+                physical_key,
+                location: keyboard::Location::Standard,
+                modifiers: Modifiers::empty(),
+                text: None,
+                repeat: false,
+            }),
+            Event::Keyboard(keyboard::Event::KeyReleased {
+                key: key.clone(),
+                modified_key: key,
+                physical_key,
+                location: keyboard::Location::Standard,
+                modifiers: Modifiers::empty(),
+            }),
+        ]
     }
 
     /// Key of a letter or sign.
@@ -150,6 +171,31 @@ mod tests {
             assert!(claims_key(&Key::Named(key), Modifiers::empty(), menu));
         }
         assert!(!claims_key(&character("z"), command(false), menu));
+    }
+
+    /// A key that is released while a button drags, such as Shift after a fine step, leaves the gesture to the button.
+    #[test]
+    fn a_released_key_leaves_a_drag_to_its_button() {
+        let mut editor = Fixture::new(Parameters::new());
+        for named in [Named::Shift, Named::Space] {
+            editor.host.gestures.borrow_mut().clear();
+            let [key_press, key_release] = key_events(named);
+            editor.send(Message::Control(ControlMessage::Change(MID_PARAMETER, 0.25)));
+            for (event, value) in [
+                (Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)), 0.5),
+                (key_press, 0.6),
+                (key_release, 0.7),
+            ] {
+                if let Some(message) = release_message(&event) {
+                    editor.send(message);
+                }
+                editor.send(Message::Control(ControlMessage::Change(MID_PARAMETER, value)));
+            }
+            assert_eq!(*editor.host.gestures.borrow(), [MID_PARAMETER], "{named:?}");
+            let release = Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
+            editor.send(release_message(&release).expect("release of the button"));
+            assert!(!editor.state.sound.is_editing());
+        }
     }
 
     /// The keys that open a menu have nothing to open over a dialog.

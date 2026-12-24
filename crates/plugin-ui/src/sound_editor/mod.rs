@@ -9,6 +9,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use iced::keyboard::Key;
+use iced::keyboard::key::Named;
+use iced::{Event, keyboard, mouse, touch, window};
+use iced_baseview as iced;
 use plugin_shared_framework::{EditingState, EditorBinding, ParameterSpec, ParameterStore};
 
 mod commands;
@@ -65,8 +69,8 @@ where
     group: Option<GroupGesture>,
     /// Uncommitted value entry.
     numeric_draft: Option<NumericDraft>,
-    /// Whether a button or key is held on a control, so refreshes keep the gesture open.
-    input_held: bool,
+    /// Input that is held on a control, so refreshes keep the gesture open.
+    held_input: Option<HeldInput>,
     /// Whether a host restore cancelled the held edit, so its remaining movement is ignored.
     input_cancelled: bool,
 }
@@ -109,10 +113,14 @@ pub enum ControlMessage {
     Begin(u32),
     /// Writes a normalized value, opening its gesture when none is open.
     Change(u32, f64),
-    /// Closes every open gesture after a release.
+    /// Closes every open gesture after the release of the pointer, or when its input is lost.
     EndGesture,
-    /// Keeps the open gesture while a button or key is held.
+    /// Keeps the open gesture while the pointer is held.
     Hold,
+    /// Keeps the open gesture while a key is held, unless the pointer already holds it.
+    HoldKey,
+    /// Closes every open gesture after the release of a key, unless the pointer holds it.
+    ReleaseKey,
     /// Flips a switch as one complete host gesture.
     Toggle(u32),
     /// Selects a normalized value as one complete host gesture, such as an entry of a choice.
@@ -153,6 +161,15 @@ pub enum ControlMessage {
     CancelPreset,
 }
 
+/// Input that keeps a gesture open until its own release.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum HeldInput {
+    /// Button of the pointer, or a finger.
+    Pointer,
+    /// Key that is not a modifier.
+    Key,
+}
+
 impl<Parameters, Rules> SoundEditor<Parameters, Rules>
 where
     Parameters: Deref<Target = ParameterStore>,
@@ -170,7 +187,7 @@ where
             gesture: None,
             group: None,
             numeric_draft: None,
-            input_held: false,
+            held_input: None,
             input_cancelled: false,
         }
     }
@@ -181,11 +198,16 @@ where
         match message {
             ControlMessage::Begin(id) => self.begin_pointer_gesture(id),
             ControlMessage::Change(id, value) => self.change_parameter(id, value),
-            ControlMessage::EndGesture => {
-                self.input_cancelled = false;
-                self.interrupt();
+            ControlMessage::EndGesture => self.release_input(),
+            ControlMessage::Hold => self.held_input = Some(HeldInput::Pointer),
+            ControlMessage::HoldKey => {
+                self.held_input.get_or_insert(HeldInput::Key);
             }
-            ControlMessage::Hold => self.input_held = true,
+            ControlMessage::ReleaseKey => {
+                if self.held_input != Some(HeldInput::Pointer) {
+                    self.release_input();
+                }
+            }
             ControlMessage::Toggle(id) => self.toggle_parameter(id),
             ControlMessage::Select(id, value) => self.select_value(id, value),
             ControlMessage::Reset(id) => self.reset_parameter(id),
@@ -218,8 +240,8 @@ where
         self.restore_generation = generation;
         self.presets.invalidate();
         self.numeric_draft = None;
-        self.input_cancelled |= self.input_held || self.gesture.is_some();
-        self.input_held = false;
+        // The input stays held until its release, so the release of another one does not let its movement write again.
+        self.input_cancelled |= self.held_input.is_some() || self.gesture.is_some();
         self.end_gesture();
         true
     }
@@ -229,7 +251,7 @@ where
         if !self.is_editing() {
             self.poll_presets();
         }
-        if !self.input_held
+        if self.held_input.is_none()
             && self
                 .gesture
                 .as_ref()
@@ -303,7 +325,7 @@ where
         self.input_cancelled = false;
         self.finish_numeric();
         if generation == self.parameters.restore_generation() {
-            self.input_held = true;
+            self.held_input = Some(HeldInput::Pointer);
             self.begin_gesture(id);
         }
     }
@@ -371,7 +393,7 @@ where
             generation,
             ids: opened,
         });
-        self.input_held = true;
+        self.held_input = Some(HeldInput::Pointer);
     }
 
     /// Writes the normalized value of every parameter in the open group.
@@ -385,13 +407,19 @@ where
 
     /// Releases the held input and closes every open gesture, as after a release or a window resize.
     pub fn interrupt(&mut self) {
-        self.input_held = false;
+        self.held_input = None;
         self.end_gesture();
     }
 
     /// Closes every captured participant even if the plugin's rules changed during the edit.
     pub fn end_gesture(&mut self) {
         end_gestures(&self.parameters, &*self.binding, self.group.take(), self.gesture.take());
+    }
+
+    /// Closes every open gesture after its input was released, and accepts the movement of the next input.
+    fn release_input(&mut self) {
+        self.input_cancelled = false;
+        self.interrupt();
     }
 
     /// Returns one parameter's specification.
@@ -529,6 +557,43 @@ impl ControlMessage {
     pub const fn is_sound_shortcut(&self) -> bool {
         matches!(self, Self::Undo | Self::Redo | Self::Toggle(_) | Self::Select(..))
     }
+}
+
+/// Returns the message that keeps gestures open while a button, finger, or key is held,
+/// and the one that closes them after its release or when the window loses the focus.
+///
+/// An editor maps every raw event with it, even when a control used the event.
+/// Modifier keys only select the steps of an edit, so they hold and release nothing.
+#[must_use]
+pub const fn held_input_message(event: &Event) -> Option<ControlMessage> {
+    match event {
+        Event::Keyboard(
+            keyboard::Event::KeyPressed {
+                key: Key::Named(modifier),
+                ..
+            }
+            | keyboard::Event::KeyReleased {
+                key: Key::Named(modifier),
+                ..
+            },
+        ) if is_modifier(*modifier) => None,
+        Event::Keyboard(keyboard::Event::KeyPressed { .. }) => Some(ControlMessage::HoldKey),
+        Event::Keyboard(keyboard::Event::KeyReleased { .. }) => Some(ControlMessage::ReleaseKey),
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+        | Event::Touch(touch::Event::FingerPressed { .. }) => Some(ControlMessage::Hold),
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
+        | Event::Touch(touch::Event::FingerLifted { .. } | touch::Event::FingerLost { .. })
+        | Event::Window(window::Event::Unfocused) => Some(ControlMessage::EndGesture),
+        _ => None,
+    }
+}
+
+/// Returns whether a named key only modifies other input.
+const fn is_modifier(key: Named) -> bool {
+    matches!(
+        key,
+        Named::Shift | Named::Control | Named::Alt | Named::AltGraph | Named::Super | Named::Meta | Named::Hyper
+    )
 }
 
 /// Ends the host gestures and the local history commands of taken gestures.
