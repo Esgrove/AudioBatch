@@ -15,6 +15,7 @@
 #include "plugin-shared/ui/ControlSlider.h"
 #include "plugin-shared/ui/CorrelationMeter.h"
 #include "plugin-shared/ui/EditorScale.h"
+#include "plugin-shared/ui/Explanations.h"
 #include "plugin-shared/ui/HistoryAttachments.h"
 #include "plugin-shared/ui/MeterRange.h"
 #include "plugin-shared/ui/PeakMeter.h"
@@ -597,11 +598,19 @@ void MSControlEditor::configureHeader()
         owner,
         LISTEN_ID,
         "Listen",
-        "Stereo plays the output. Mid plays its Mid and Side its stereo content alone, each on both channels. The "
-        "scope still shows Side in its own direction"
+        "Stereo plays the output. Mid plays only what both channels share, and Side only what differs, "
+        "each on both channels. The scope shows Side in its own direction, and the meters measure what you hear"
     );
     bindToggle(
-        mono, content, owner, MONO_ID, "Mono", "Mono", "Folds the final output to mono, after Listen, Delta, and Bypass"
+        mono,
+        content,
+        owner,
+        MONO_ID,
+        "Mono",
+        "Mono",
+        "Folds the final output to mono, after Listen, Delta, and Bypass. "
+        "Sound that gets quieter or disappears was wide or out of phase. "
+        "The scope and the meters show the result, and renders include it, so turn it off afterwards"
     );
     bindToggle(
         delta,
@@ -610,8 +619,9 @@ void MSControlEditor::configureHeader()
         DELTA_ID,
         "Delta",
         "Delta",
-        "Plays only what the processing changes: the output minus the input. Bypass turns it off (" + shortcutModifier
-            + "+D)"
+        "Plays only what the processing changes: the output minus the input. Silence means that nothing changes. "
+        "The scope and the meters show the difference too. Bypass turns it off ("
+            + shortcutModifier + "+D)"
     );
     plugin_shared::setThemedColour(
         delta.button, juce::TextButton::buttonOnColourId, plugin_shared::ColourRole::caution
@@ -673,31 +683,20 @@ void MSControlEditor::configureMainControls()
         "Invert right polarity",
         "Inverts the polarity of the right input"
     );
-    bindCaptionedSlider(mid, content, owner, MID_ID, "Mid", "Level of the Mid, before Width. Double-click to reset");
+    bindCaptionedSlider(
+        mid, content, owner, MID_ID, "Mid", "Level of Mid, what both channels share. Double-click to reset"
+    );
     bindCaptionedSlider(
         side,
         content,
         owner,
         SIDE_ID,
         "Side",
-        "Level of the Side, before Width. Off makes the output mono. Double-click to reset"
+        "Level of Side, what differs between the channels, before Width. Off makes the output mono. "
+        "Double-click to reset"
     );
-    bindCaptionedSlider(
-        width,
-        content,
-        owner,
-        WIDTH_ID,
-        "Width",
-        "Side multiplier: 0 is mono, 1 is unchanged, and 2 doubles Side. Double-click to reset"
-    );
-    bindCaptionedSlider(
-        recover,
-        content,
-        owner,
-        RECOVER_ID,
-        "Recover",
-        "Below Width 1, adds a 90 degree rotated share of the removed Side to Mid, keeping its energy"
-    );
+    bindCaptionedSlider(width, content, owner, WIDTH_ID, "Width", plugin_shared::explanation::WIDTH);
+    bindCaptionedSlider(recover, content, owner, RECOVER_ID, "Recover", plugin_shared::explanation::RECOVER);
     bindCaptionedSlider(pan, content, owner, PAN_ID, "Pan", {});
     bindCaptionedSlider(output, content, owner, OUTPUT_GAIN_ID, "Gain", "Output level. Double-click to reset");
     output.control.slider.setName("Output gain");
@@ -718,7 +717,10 @@ void MSControlEditor::configureMeters()
     plugin_shared::setThemedColour(widthCaption, juce::Label::textColourId, plugin_shared::ColourRole::textSecondary);
     widthReadout.setComponentID("width-readout");
     widthReadout.setTitle("Output width");
-    widthReadout.setTooltip("Measured Side to Mid level ratio of the output");
+    widthReadout.setTooltip(
+        "Level of Side relative to Mid in the output: 0 is mono, and 1 is as much Side as Mid. "
+        "Above 1 the Side is louder, so check the sound in mono"
+    );
     widthReadout.setFont(plugin_shared::monoFont(READOUT_FONT_HEIGHT));
     widthReadout.setJustificationType(juce::Justification::centredRight);
     widthCaption.setJustificationType(juce::Justification::centredRight);

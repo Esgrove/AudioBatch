@@ -36,6 +36,7 @@ set(MS_CONTROL_TEST_SOURCES
     "${PLUGIN_SHARED_DIR}/tests/SnapshotSupport.h"
     "${PLUGIN_SHARED_DIR}/tests/SystemErrorTestSupport.h"
     "${PLUGIN_SHARED_DIR}/tests/ThemeTestSupport.h"
+    "${PLUGIN_SHARED_DIR}/tests/TooltipTestSupport.h"
     ${PLUGIN_PARTICLE_PICTURE_SOURCES}
 )
 add_executable(MSControlTests ${MS_CONTROL_TEST_SOURCES})

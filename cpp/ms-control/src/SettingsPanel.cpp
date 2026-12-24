@@ -7,6 +7,7 @@
 #include "Parameters.h"
 #include "plugin-shared/ParameterSupport.h"
 #include "plugin-shared/state/ParameterHistory.h"
+#include "plugin-shared/ui/Explanations.h"
 #include "plugin-shared/ui/SettingsControls.h"
 #include "scope/ScopeSettingsSection.h"
 
@@ -40,15 +41,14 @@ std::vector<plugin_shared::ProcessingChoice> processingChoices()
             .caption = "Phase",
             .title = "Crossover phase",
             .options = {"Linear", "Minimum"},
-            .tooltip = "Linear-phase crossovers keep every band in phase with a latency of about 90 ms. "
-                       "Minimum-phase crossovers have no latency and shift the phase around each crossover",
+            .tooltip = plugin_shared::explanation::CROSSOVER_PHASE,
         },
         {
             .parameterId = plugin_shared::SLOPE_ID,
             .caption = "Slope",
             .title = "Crossover slope",
             .options = {"24 dB/oct", "48 dB/oct"},
-            .tooltip = "Slope of the minimum-phase crossovers. Linear-phase crossovers always use one octave",
+            .tooltip = plugin_shared::explanation::CROSSOVER_SLOPE,
         },
     };
 }

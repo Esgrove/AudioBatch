@@ -63,5 +63,6 @@ struct UsedScopeOptions final {
     const juce::ValueTree& editorState,
     std::size_t quadrant
 );
+[[nodiscard]] juce::String scopeDisplayExplanation(ScopeDisplay display);
 void cycleSettingsChoice(const plugin_shared::SettingsChoice& choice, juce::ValueTree& editorState, int step);
 }  // namespace esgrove::ms_control

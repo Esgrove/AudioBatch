@@ -9,6 +9,7 @@
 #include "plugin-shared/state/ParameterHistory.h"
 #include "plugin-shared/tests/DesktopTestSupport.h"
 #include "plugin-shared/tests/ThemeTestSupport.h"
+#include "plugin-shared/tests/TooltipTestSupport.h"
 #include "plugin-shared/ui/ControlSlider.h"
 #include "plugin-shared/ui/PeakMeter.h"
 #include "plugin-shared/ui/RadioChoice.h"
@@ -550,7 +551,7 @@ TEST(Editor, TooltipsShowTheControlAndPresetLibraryFeedback)
     editor.refresh();
     auto* mid = control<juce::Slider>(editor, MID_ID);
     ASSERT_NE(mid, nullptr);
-    EXPECT_EQ(restPointerOver(editor, *mid), "Level of the Mid, before Width. Double-click to reset");
+    EXPECT_EQ(restPointerOver(editor, *mid), "Level of Mid, what both channels share. Double-click to reset");
 
     auto* selector = findDescendant(editor.getContent(), "preset-selector");
     ASSERT_NE(selector, nullptr);
@@ -559,6 +560,46 @@ TEST(Editor, TooltipsShowTheControlAndPresetLibraryFeedback)
     const auto feedback = client->getTooltip();
     ASSERT_TRUE(feedback.contains("Click the name to edit"));
     EXPECT_EQ(restPointerOver(editor, *selector), feedback);
+}
+
+/// Every shown control has a tooltip, and the longest fits in the smallest window,
+/// with four bands, the scope in place of the controls, and the Settings.
+TEST(Editor, EveryControlExplainsItselfInTheSmallestWindow)
+{
+    MSControlProcessor processor;
+    MSControlEditor editor(processor);
+    setPlainValue(processor, BAND_COUNT_ID, 2.0F);
+    editor.refresh();
+    editor.setSize(editor.getConstrainer()->getMinimumWidth(), editor.getConstrainer()->getMinimumHeight());
+    auto& content = editor.getContent();
+    ASSERT_GT(plugin_shared::test::expectControlTooltips(content, content), 30);
+
+    auto* settings = control<juce::Button>(editor, "settings");
+    ASSERT_NE(settings, nullptr);
+    settings->onClick();
+    ASSERT_GT(plugin_shared::test::expectControlTooltips(content, content), 50);
+}
+
+/// The name of the shown display explains how to read it, and follows the display.
+TEST(Editor, TheScopeExplainsItsDisplay)
+{
+    MSControlProcessor processor;
+    MSControlEditor editor(processor);
+    auto& state = processor.getEditorState();
+    state.setProperty(SHOW_STEREO_SCOPE_PROPERTY, true, nullptr);
+    editor.refresh();
+    auto* display = dynamic_cast<juce::Button*>(findDescendant(editor.getContent(), "scope-display"));
+    ASSERT_NE(display, nullptr);
+    std::vector<juce::String> explanations;
+    for (const auto* name : SCOPE_DISPLAY_NAMES) {
+        state.setProperty(SCOPE_MODE_PROPERTY, name, nullptr);
+        editor.refresh();
+        const auto tooltip = display->getTooltip();
+        EXPECT_TRUE(tooltip.isNotEmpty()) << name;
+        EXPECT_FALSE(std::ranges::contains(explanations, tooltip)) << name;
+        explanations.push_back(tooltip);
+        plugin_shared::test::expectTooltipFits(editor.getContent(), *display);
+    }
 }
 
 /// The editor draws its background, the Bypass button, the slider value boxes, and the meters in the theme it applies,

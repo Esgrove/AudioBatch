@@ -86,7 +86,7 @@ ScopeChoices scopeChoices()
             .property = SCOPE_MODE_PROPERTY,
             .caption = "Display",
             .title = "Scope display",
-            .tooltip = "What the scope shows",
+            .tooltip = "What the scope shows. The name of the display in the scope explains how to read it",
             .options = namedOptions(
                 {"Lissajous", "Polar sample", "Polar level", "Mid/Side history", "Position histogram"},
                 SCOPE_DISPLAY_NAMES
@@ -111,7 +111,11 @@ ScopeChoices scopeChoices()
             .property = SCOPE_COLOURS_PROPERTY,
             .caption = "Colours",
             .title = "Scope colours",
-            .tooltip = "Colours the scope by level, by frequency, or by the phase between the channels",
+            .tooltip = "Level: dark blue is quiet, through cyan, green, and yellow to amber, "
+                       "and red is -1 dBFS or higher. "
+                       "Frequency: red is bass, green the middle, and blue to violet the highs. "
+                       "Phase: blue is in phase, purple is unrelated channels, "
+                       "and red is out of phase and cancels in mono",
             .options = namedOptions({"Level", "Frequency", "Phase"}, SCOPE_COLOUR_NAMES),
             .selectedIndex = [](const juce::ValueTree& state) {
                 return static_cast<std::size_t>(scopeViewSettings(state).colours);
@@ -220,6 +224,34 @@ plugin_shared::SettingsChoice shownDisplayChoice(const juce::ValueTree& editorSt
         }
     };
     return choice;
+}
+
+/// Explains the axes of a display, and how mono, wide, and out-of-phase sound look in it.
+juce::String scopeDisplayExplanation(const ScopeDisplay display)
+{
+    switch (display) {
+        case ScopeDisplay::lissajous:
+            return "Every sample, with Mid upward and Side sideways. "
+                   "Mono is a vertical line, wide sound a round cloud, and out-of-phase sound a horizontal line. "
+                   "A single channel lies on its diagonal";
+        case ScopeDisplay::polarSample:
+            return "The samples of Lissajous, folded into a half disc. "
+                   "Mono points straight up, wide sound fills a fan, and out-of-phase sound lies along the bottom. "
+                   "A single channel lies on its diagonal";
+        case ScopeDisplay::polarLevel:
+            return "The level of each frequency in its direction, louder further out. "
+                   "Mono points straight up, wide sound fills a fan, and out-of-phase sound lies along the bottom. "
+                   "A single channel lies on its diagonal";
+        case ScopeDisplay::midSideHistory:
+            return "The recent peak levels of Mid and Side, with the newest on the right. "
+                   "The closer Side comes to Mid, the wider the sound. "
+                   "Check the sound in mono where Side is louder than Mid";
+        case ScopeDisplay::positionHistogram:
+            return "The level at each position from left to right, averaged over the persistence. "
+                   "A peak in the middle is centred sound, and a broad line is spread between the channels. "
+                   "Out-of-phase sound of equal level also stands in the middle";
+    }
+    return {};
 }
 
 /// Selects the option a number of steps after the selected one, wrapping at both ends.

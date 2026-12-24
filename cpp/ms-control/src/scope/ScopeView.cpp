@@ -113,7 +113,6 @@ ScopeView::ScopeView(juce::ValueTree& state, plugin_shared::ContextMenuPresenter
     previousButton.setTooltip("Previous display (Left)");
     previousButton.onClick = [this] { stepDisplay(-1); };
     identify(displayButton, "scope-display", *this);
-    displayButton.setTooltip("Choose the display");
     displayButton.onClick = [this] { showDisplayList(); };
     identify(nextButton, "scope-next", *this);
     nextButton.setTitle("Next display");
@@ -236,7 +235,9 @@ void ScopeView::showDisplayList()
 void ScopeView::showSelectedDisplay()
 {
     const auto choice = shownDisplayChoice(editorState, plot.getSelectedQuadrant());
-    showChoice(displayButton, choice.caption, choice.options.at(choice.selectedIndex(editorState)).label);
+    const auto selected = choice.selectedIndex(editorState);
+    showChoice(displayButton, choice.caption, choice.options.at(selected).label);
+    displayButton.setTooltip(scopeDisplayExplanation(static_cast<ScopeDisplay>(selected)));
 }
 
 /// Selects the display a number of steps after the current one, wrapping at both ends.
