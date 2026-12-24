@@ -160,13 +160,12 @@ fn main() -> ExitCode {
                 ..Default::default()
             };
             let opening = gpui_kit::open_window(window_options, cx, move |window, cx| {
-                if cfg!(target_os = "windows") {
-                    // Quit before Win32 destroys the HWND, so GPUI tears down its resources once.
-                    window.on_window_should_close(cx, |_, cx| {
-                        cx.quit();
-                        false
-                    });
-                }
+                // The window stays open until the running files have stopped.
+                // On Windows, quitting before Win32 destroys the HWND also makes GPUI tear down its resources once.
+                window.on_window_should_close(cx, |window, cx| {
+                    window.dispatch_action(Box::new(menus::Quit), cx);
+                    false
+                });
                 cx.new(|cx| {
                     let mut view = AppView::new(&options, dispatcher, window, cx);
                     view.schedule_preview_startup_fit(initially_maximized, window, cx);

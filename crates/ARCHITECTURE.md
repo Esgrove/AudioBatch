@@ -193,8 +193,12 @@ The Folder column formats its text with `core::format` and sorts by the absolute
 `columns_revision` in the saved settings hides newly added default-hidden columns once,
 so a later choice to show them is kept.
 
-On Windows, the main window's native close request quits through GPUI without letting Win32 destroy the handle first.
-GPUI then owns native resource teardown, so application shutdown does not destroy the same window twice.
+The Quit action and the close request of the main window go through `app/quit.rs`.
+It cancels the running files and tells GPUI to quit once their workers have stopped,
+because GPUI itself waits only 200 ms, too short for a worker to remove its unfinished output.
+The wait ends after 30 seconds, or after 60 seconds for a plugin processing run, so a plugin that hangs cannot block it.
+The close request keeps the native window, so on Windows GPUI owns the native resource teardown,
+and application shutdown does not destroy the same window twice.
 Auxiliary windows use GPUI's normal close path.
 Any framework teardown errors remain visible in the log.
 

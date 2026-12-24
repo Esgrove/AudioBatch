@@ -218,8 +218,14 @@ impl AppView {
         discard_run(&mut self.normalize_run, &mut self.normalize_winding_down);
     }
 
-    /// Returns true while a cancelled normalization or processing run still has files that may commit.
+    /// Returns true while a cancelled normalization or processing run still has files that may commit,
+    /// and while the app waits for its workers to quit, since no other run may start then.
     pub(super) const fn is_winding_down(&self) -> bool {
+        self.has_cancelled_writers() || self.quit_task.is_some()
+    }
+
+    /// Returns true while a cancelled normalization or processing run still has files that may commit.
+    pub(super) const fn has_cancelled_writers(&self) -> bool {
         self.normalize_winding_down || self.process_winding_down
     }
 

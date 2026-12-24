@@ -10,6 +10,7 @@
 //! and the live preview through the chain is in `preview`.
 //! The tags of the selected file are read in `tags` and its album artwork in `artwork`,
 //! the preferences are in `preferences`, and the layout is in `render`.
+//! Quitting, which first stops the running files, is in `quit`.
 
 mod actions;
 mod analysis;
@@ -27,6 +28,7 @@ mod plugins;
 mod preferences;
 mod preview;
 mod process;
+mod quit;
 mod render;
 mod selection;
 mod startup;
@@ -233,6 +235,8 @@ pub struct AppView {
     autoplay_pending: bool,
     /// Applies the events of the current run. Dropping it stops listening to the run.
     analysis_task: Option<Task<()>>,
+    /// Tells gpui to quit once the running files have stopped, present from the first request to quit.
+    quit_task: Option<Task<()>>,
     /// Drives the stress test, present only in demo mode.
     demo_task: Option<Task<()>>,
     /// Files with pending explicit slider or wheel gain edits, retained until submitted to the writer.
@@ -339,6 +343,7 @@ impl AppView {
         ];
         subscriptions.extend(slider_subscriptions);
         subscriptions.push(cx.on_app_quit(Self::prepare_quit));
+        quit::handle_quit_action(cx);
 
         let mut menu_state = initial_menu_state(&settings, &table, cx);
         let editor_owner = window.window_handle().ok().map(|handle| handle.as_raw());
@@ -433,6 +438,7 @@ impl AppView {
             panel_width_drag: None,
             autoplay_pending: options.autoplay,
             analysis_task: None,
+            quit_task: None,
             demo_task: None,
             pending_gain_paths: Vec::new(),
             start_after_cues: None,
@@ -529,30 +535,6 @@ impl AppView {
             }
         });
         self.cache_prune = Some((stop, task));
-    }
-
-    /// Invalidates readers and drains ordered explicit gains off the message thread before application quit.
-    fn prepare_quit(&mut self, cx: &mut Context<Self>) -> Task<()> {
-        #[cfg(target_os = "macos")]
-        self.invalidate_device_refresh(true);
-        if let Some((stop, _)) = &self.cache_prune {
-            stop.store(true, Ordering::Release);
-        }
-        self.flush_gain_store(cx);
-        if self.normalize_target_store_task.is_some() {
-            self.store_normalize_target(cx);
-        }
-        self.save_plugin_chain();
-        self.invalidate_artwork(cx);
-        self.enrichment.invalidate();
-        self.gain_prediction.stopped = true;
-        self.gain_prediction.cancel();
-        let writer = self.gain_writer.as_mut().and_then(gain_writer::GainWriter::finish);
-        cx.background_executor().spawn(async move {
-            if let Some(writer) = writer {
-                let _ = writer.join();
-            }
-        })
     }
 
     /// Updates both the system menus and the Windows in-window menu bar.

@@ -20,7 +20,7 @@ use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::test::{TestAppContextExt as _, TestEventExt as _, TestQueryExt as _, TestWindowExt as _};
 use gpui_kit::{
     Action, App, AppContext as _, Bounds, Entity, Focusable as _, InputEvent as _, Modifiers, MouseButton,
-    OwnedMenuItem, Pixels, Point, ScrollDelta, Subscription, TestAppContext, Window, WindowBounds, WindowOptions,
+    OwnedMenuItem, Pixels, Point, ScrollDelta, Subscription, Task, TestAppContext, Window, WindowBounds, WindowOptions,
     point, px, size,
 };
 use tempfile::TempDir;
@@ -3788,6 +3788,76 @@ async fn integration_slider_quit_flushes_pending_gain_and_target(cx: &mut TestAp
     });
 }
 
+/// Quits while a long file is being normalized.
+/// gpui waits only 200 ms for its quit handlers, so the worker must have removed its unfinished output
+/// before the app tells gpui to quit, and the source stays as it was.
+#[gpui_kit::test]
+async fn integration_quit_during_normalization_leaves_no_temporary_file(cx: &mut TestAppContext) {
+    let workflow = Workflow::new(cx);
+    let folder = workflow.directory.path().join("music");
+    fs::create_dir(&folder).expect("music folder");
+    let source = folder.join("long.wav");
+    fs::write(&source, long_wav()).expect("long source");
+    let source = source.canonicalize().expect("canonical source");
+    let files = move || -> Vec<std::ffi::OsString> {
+        fs::read_dir(&folder)
+            .expect("music folder")
+            .map(|entry| entry.expect("music file").file_name())
+            .collect()
+    };
+    workflow.add(vec![source.clone()], cx);
+    workflow.idle(cx).await;
+    workflow.select(&source, cx);
+    workflow.dispatch(crate::menus::NormalizeSelected, cx);
+    cx.wait_for(workflow.window, Duration::from_secs(30), {
+        let files = files.clone();
+        move |_, _| {
+            std::thread::yield_now();
+            files().len() > 1
+        }
+    })
+    .await;
+    workflow.dispatch(crate::menus::Quit, cx);
+    let view = workflow.view.clone();
+    cx.wait_for(workflow.window, Duration::from_secs(30), move |_, cx| {
+        std::thread::yield_now();
+        view.read(cx).quit_task.as_ref().is_some_and(Task::is_ready)
+    })
+    .await;
+    cx.quit();
+    assert_eq!(files(), ["long.wav"]);
+}
+
+/// Quits although a worker never stops, after the time that its kind of run gets.
+/// No other run can start while the app waits.
+#[gpui_kit::test]
+fn integration_quit_waits_only_so_long_for_a_worker_that_hangs(cx: &mut TestAppContext) {
+    for processing in [false, true] {
+        let workflow = Workflow::new(cx);
+        let source = workflow.copy("sine_stereo_44100_16.wav", "late.wav");
+        workflow.view.update(cx, |view, _| {
+            view.normalize_winding_down = !processing;
+            view.process_winding_down = processing;
+        });
+        workflow.dispatch(crate::menus::Quit, cx);
+        let has_quit = |cx: &TestAppContext| {
+            cx.read(|cx| {
+                let view = workflow.view.read(cx);
+                view.quit_task.as_ref().is_some_and(Task::is_ready)
+            })
+        };
+        let limit = if processing { 60 } else { 30 };
+        advance_slider_clock(Duration::from_secs(limit - 1), cx);
+        assert!(!has_quit(cx), "processing: {processing}");
+        workflow.view.update(cx, |view, cx| {
+            view.start_run(super::analysis::RunKind::Scan, vec![source], false, cx);
+            assert_eq!(view.analysis_workers, 0);
+        });
+        advance_slider_clock(Duration::from_secs(2), cx);
+        assert!(has_quit(cx), "processing: {processing}");
+    }
+}
+
 /// Changes the custom gain with the secondary key and the wheel over the waveform,
 /// one slider step per event, one step per ten events with Shift also held, and not at all without the modifier.
 #[gpui_kit::test]
@@ -4190,4 +4260,34 @@ async fn integration_gained_loudness_rejects_stale_gain_selection_and_toggle(cx:
             assert!(view.gained_loudness(cx).is_none());
         });
     });
+}
+
+/// Returns a stereo 16-bit WAV file that takes a worker far longer to render than an action takes to arrive.
+fn long_wav() -> Vec<u8> {
+    const SAMPLE_RATE: u32 = 44_100;
+    const FRAME_BYTES: u32 = 4;
+    const SECONDS: u32 = 60;
+    let data_bytes = SECONDS * SAMPLE_RATE * FRAME_BYTES;
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(b"RIFF");
+    bytes.extend_from_slice(&(data_bytes + 36).to_le_bytes());
+    bytes.extend_from_slice(b"WAVEfmt ");
+    bytes.extend_from_slice(&16_u32.to_le_bytes());
+    for field in [1_u16, 2] {
+        bytes.extend_from_slice(&field.to_le_bytes());
+    }
+    bytes.extend_from_slice(&SAMPLE_RATE.to_le_bytes());
+    bytes.extend_from_slice(&(SAMPLE_RATE * FRAME_BYTES).to_le_bytes());
+    for field in [4_u16, 16] {
+        bytes.extend_from_slice(&field.to_le_bytes());
+    }
+    bytes.extend_from_slice(b"data");
+    bytes.extend_from_slice(&data_bytes.to_le_bytes());
+    // A sawtooth of about 345 Hz at a quarter of full scale.
+    bytes.extend((0..data_bytes / FRAME_BYTES).flat_map(|frame| {
+        let sample = (i16::try_from(frame % 128).unwrap_or_default() - 64) * 128;
+        let [low, high] = sample.to_le_bytes();
+        [low, high, low, high]
+    }));
+    bytes
 }

@@ -234,7 +234,8 @@ and the coordinated `vst3` and Clack pins described below.
   `app/analysis.rs` the analysis runs, `app/selection.rs` the selection, `app/gain.rs` the per-file gain,
   `app/actions.rs` the menu and transport actions, `app/normalize.rs` normalization, and `app/render.rs` the layout.
   `app/preferences.rs` holds the Audio Settings window and the preview options,
-  and `app/tags.rs` the tags of the selected file with its Serato cue points and Overview.
+  `app/quit.rs` stops the running files before the app quits,
+  and `app/tags.rs` reads the tags of the selected file with its Serato cue points and Overview.
   `app/enrichment.rs` owns post-load waveform, spectrogram, and Serato filling with one active cancellable reader.
   `app/gain_loudness.rs` debounces selected-file gain predictions and shares decoder admission with enrichment,
   and `app/gain_writer.rs` serializes coalesced explicit gain edits without blocking the GUI.
