@@ -700,6 +700,10 @@ PluginProcessingResult processFileWithPlugins(
         return fail(file, "Unsupported or unreadable audio file");
     }
 
+    if (reader->lengthInSamples <= 0) {
+        return fail(file, "File contains no audio to process");
+    }
+
     const auto aiffFormat = utils::findAiffFormat(formatManager);
     if (!aiffFormat) {
         return fail(file, "AIFF writer not available in this build");

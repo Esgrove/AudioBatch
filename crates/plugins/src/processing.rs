@@ -142,6 +142,9 @@ enum ProcessingError {
         kind: Option<AnalysisError>,
         message: String,
     },
+    /// The source holds no samples, so its output would replace it with an empty file.
+    #[error("File contains no audio to process")]
+    EmptySource,
     /// The source could not be opened.
     #[error("Unsupported or unreadable audio file")]
     OpenSource(#[source] DecodeError),
@@ -374,6 +377,9 @@ fn try_process_file(
         is_cancelled,
         &mut progress_range(on_progress, render_start, RENDER_PROGRESS_END),
     )?;
+    if rendered.source_frames == 0 {
+        return Err(ProcessingError::EmptySource);
+    }
     // Closes the source before it may be replaced in place, since Windows cannot replace an open file.
     drop(decoder);
     let final_frames = rendered.final_frames();
