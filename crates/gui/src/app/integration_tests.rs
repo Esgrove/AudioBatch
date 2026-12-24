@@ -34,6 +34,7 @@ use crate::menus::{
     ToggleOverloadLines, TogglePlayFromFirstCuePoint, TogglePreviewSection, ToggleSampleOverloads, ToggleSeratoColours,
     ToggleTruePeakOverloads,
 };
+use crate::results::{ResultRow, RowState};
 use crate::settings::{GuiSettings, NormalizeMode, PreviewViewMode};
 use crate::test_helpers::{open_test_window, plugin_dispatcher};
 use crate::waveform::WaveformEvent;
@@ -2517,6 +2518,67 @@ async fn integration_cancel_and_clear_pending_work_never_resurrects_rows(cx: &mu
         assert_eq!(table.len(), 1);
         assert!(table.row_for(&source).is_none());
         assert!(table.row_for(&replacement).is_some());
+    });
+}
+
+/// Re-analyzes one file of a cancelled scan and then another before the first has finished.
+/// The second request is refused, because the first row has no earlier result to fall back to when its run is replaced.
+#[gpui_kit::test]
+async fn integration_reanalysis_waits_for_the_one_in_progress(cx: &mut TestAppContext) {
+    let workflow = Workflow::new(cx);
+    let first = workflow.copy("sine_stereo_44100_16.wav", "first.wav");
+    let second = workflow.copy("sine_stereo_44100_16.wav", "second.wav");
+    workflow.add(vec![first.clone(), second.clone()], cx);
+    workflow.idle(cx).await;
+    let table = cx.read(|cx| workflow.view.read(cx).table.clone());
+    table.update(cx, |state, _| {
+        let rows = [&first, &second].map(|path| ResultRow::pending(path.clone()));
+        state.delegate_mut().set_rows(rows.into());
+        state.delegate_mut().finish_cancelled_analysis(|_| None);
+    });
+    let click = |path: &Path, cx: &mut TestAppContext| {
+        cx.update_window(workflow.window, |_, window, cx| {
+            window.render_frame(cx);
+            window.within(Arc::<Path>::from(path)).click(("cell", 0_usize), cx);
+        })
+        .expect("click result row without polling worker events");
+    };
+    let reanalyze = |cx: &mut TestAppContext| {
+        cx.update_window(workflow.window, |_, window, cx| {
+            let focus = workflow.view.read(cx).focus_handle.clone();
+            window.focus(&focus, cx);
+            window.render_frame(cx);
+            window.dispatch_action(Box::new(ReanalyzeSelected), cx);
+        })
+        .expect("dispatch reanalysis without polling worker events");
+    };
+    workflow.select(&first, cx);
+    cx.read(|cx| assert!(!menu_disabled(cx, &ReanalyzeSelected)));
+    reanalyze(cx);
+    // The plan of the run, which its event drain applies on the next poll.
+    table.update(cx, |state, _| state.delegate_mut().mark_pending(&first));
+    let disabled_while_running = cx.read(|cx| menu_disabled(cx, &ReanalyzeSelected));
+    click(&second, cx);
+    reanalyze(cx);
+    workflow.idle(cx).await;
+    cx.read(|cx| {
+        let view = workflow.view.read(cx);
+        let delegate = view.table.read(cx).delegate();
+        assert_eq!(view.selected_paths(cx), std::slice::from_ref(&second));
+        for path in [&first, &second] {
+            let row = delegate.row_for(path).expect("listed row");
+            assert_eq!(row.state, RowState::Done, "{} still waits", path.display());
+        }
+        assert!(delegate.row_for(&first).expect("first row").ready_record().is_some());
+        assert!(delegate.row_for(&second).expect("second row").ready_record().is_none());
+        assert!(disabled_while_running, "the menu item is disabled during a run");
+        assert!(!menu_disabled(cx, &ReanalyzeSelected));
+    });
+    workflow.dispatch(ReanalyzeSelected, cx);
+    workflow.idle(cx).await;
+    cx.read(|cx| {
+        let table = workflow.view.read(cx).table.read(cx).delegate();
+        assert!(table.row_for(&second).expect("second row").ready_record().is_some());
     });
 }
 

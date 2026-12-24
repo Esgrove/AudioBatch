@@ -489,8 +489,9 @@ fn file_menu(state: &MenuState) -> Menu {
         MenuItem::action("Rescan", Rescan).disabled(state.file_operation_active),
         MenuItem::separator(),
         MenuItem::action(REVEAL_LABEL, RevealSelected).disabled(!state.has_selection),
+        // A run that can be cancelled is an analysis, a normalization, or a processing run.
         MenuItem::action("Re-analyze Selected", ReanalyzeSelected)
-            .disabled(!state.has_selection || state.file_operation_active),
+            .disabled(!state.has_selection || state.file_operation_active || state.can_cancel),
         MenuItem::action(
             format!("Normalize Selected to {}", state.normalize_target),
             NormalizeSelected,

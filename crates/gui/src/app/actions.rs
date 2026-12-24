@@ -37,18 +37,14 @@ impl AppView {
     }
 
     /// Analyzes the selected files again, ignoring their cached results.
-    /// Waits for a scan in progress, whose files would otherwise be left waiting.
+    /// Refused during another analysis, whose files would otherwise be left waiting.
     pub(super) fn reanalyze_selected(&mut self, cx: &mut Context<Self>) {
         let selected = self.selected_paths(cx);
         if selected.is_empty() {
             return;
         }
-        if self
-            .run
-            .as_ref()
-            .is_some_and(|run| run.kind == RunKind::Scan && self.is_analyzing())
-        {
-            self.status = SharedString::from("Wait for the scan to finish before analyzing again");
+        if self.is_analyzing() {
+            self.status = SharedString::from("Wait for the analysis to finish before analyzing again");
             self.status_sticky = true;
             cx.notify();
             return;
