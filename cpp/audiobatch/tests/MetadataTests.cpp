@@ -24,6 +24,7 @@
 #include <generalencapsulatedobjectframe.h>
 #include <id3v2tag.h>
 #include <memory>
+#include <mp4file.h>
 #include <mpegfile.h>
 #include <privateframe.h>
 #include <span>
@@ -94,6 +95,7 @@ private:
 
     void checkMappedTextFrames();
     void checkMixedFlacFrames();
+    void checkMp4Fields();
     void checkProcessingFrames();
     void checkUnsupportedFrames();
     void checkVorbisConventions();
@@ -135,6 +137,7 @@ void MetadataTests::runTest()
     checkCompressedFrames();
     checkVorbisConventions();
     checkMappedTextFrames();
+    checkMp4Fields();
     checkAiffChunks();
 
     beginTest("Metadata and artwork reads preserve the source identity");
@@ -646,6 +649,39 @@ void MetadataTests::checkFlacFrames()
             }
         }
     }
+}
+
+/// Checks the text frames that the custom fields of an MP4 file become, which the Rust tests expect the same way.
+void MetadataTests::checkMp4Fields()
+{
+    beginTest("Custom iTunes fields of an MP4 file become TXXX frames named in uppercase");
+    const TemporaryDirectory directory;
+    const auto source = directory.copyFixture("sine_stereo_44100_aac.m4a", "source.m4a");
+    const auto output = directory.copyFixture("sine_stereo_44100_16.aif", "output.aif");
+    {
+        const auto& path = source.getFullPathName();
+        TagLib::MP4::File tagged(utils::tagLibFileName(path), false);
+        auto& tag = *tagged.tag();
+        expect(tag.strip());
+        tag.setItem("----:com.apple.iTunes:Crate Names", TagLib::StringList({"Warm Up", "Peak"}));
+        tag.setItem("----:com.apple.iTunes:MusicBrainz Album Status", TagLib::StringList("Official"));
+        tag.setItem("----:com.apple.iTunes:MOOD", TagLib::StringList("Energetic"));
+        tag.setItem("----:com.apple.iTunes:Encoding Params", TagLib::ByteVectorList({"binary"}));
+        tag.setItem("----:org.example:Private", TagLib::StringList("Not an iTunes field"));
+        expect(tagged.save());
+    }
+    expect(copyMetadata(source, output));
+    const auto& path = output.getFullPathName();
+    const TagLib::RIFF::AIFF::File tagged(utils::tagLibFileName(path), false);
+    const auto& tag = *tagged.tag();
+    const auto userText = [&tag](const char* description) {
+        const auto* frame = TagLib::ID3v2::UserTextIdentificationFrame::find(&tag, description);
+        return frame != nullptr ? frame->fieldList() : TagLib::StringList();
+    };
+    expect(userText("CRATE NAMES") == TagLib::StringList({"CRATE NAMES", "Warm Up", "Peak"}));
+    expect(userText("MUSICBRAINZ ALBUM STATUS") == TagLib::StringList({"MUSICBRAINZ ALBUM STATUS", "Official"}));
+    expectEquals(onlyFrameText(tag, "TMOO"), juce::String("Energetic"));
+    expectEquals(static_cast<int>(tag.frameList().size()), 3);
 }
 
 /// Checks which chunks are copied, their size limit, and the outputs they are refused for.

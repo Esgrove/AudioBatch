@@ -350,6 +350,7 @@ TagLib::String toTagLib(const juce::String& juceString)
 }
 
 /// Translates a TagLib PropertyMap into our format-agnostic representation.
+/// Properties without a value, such as TagLib's view of a binary MP4 field, are left out.
 std::vector<MetadataProperty> readProperties(const TagLib::PropertyMap& propertyMap)
 {
     std::vector<MetadataProperty> entries;
@@ -363,7 +364,7 @@ std::vector<MetadataProperty> readProperties(const TagLib::PropertyMap& property
             entry.values.add(toJuce(value));
         }
 
-        if (!entry.key.isEmpty()) {
+        if (!entry.key.isEmpty() && !entry.values.isEmpty()) {
             entries.push_back(std::move(entry));
         }
     }
