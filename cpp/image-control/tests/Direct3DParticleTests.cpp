@@ -129,6 +129,7 @@ ComPtr<ID3D11Device> createSoftwareDevice()
 class OffscreenPlot final
 {
 public:
+    /// Creates the software device and its passes, and fails the test when the passes are not ready.
     OffscreenPlot() : device(createSoftwareDevice()), passes(device, plugin_shared::ParticleRendererStyle {})
     {
         // The debug layer collects messages only where it is installed.

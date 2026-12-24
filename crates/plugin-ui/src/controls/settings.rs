@@ -10,7 +10,7 @@ use super::{FocusSafeSlider, hint};
 use crate::setting::{PERSISTENCE_SECONDS, SettingChoice, SettingToggle};
 use crate::theme::{self, ColorRole};
 
-/// Gap between two radio options of a settings choice, as in the C++ `RadioChoice`.
+/// Gap between two radio options of a settings choice.
 const RADIO_OPTION_GAP: f32 = 16.0;
 /// Gap between a radio indicator and its option text.
 const RADIO_TEXT_GAP: f32 = 6.0;

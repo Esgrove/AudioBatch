@@ -31,8 +31,11 @@ struct ParticleBenchmarkGpuSample {
 
 /// What the report says about the backend.
 struct ParticleBenchmarkBackend {
+    /// Name of the graphics API.
     juce::String name;
+    /// Pixel format of the texture that accumulates the particles.
     juce::String accumulationFormat;
+    /// Pixel format of the finished picture.
     juce::String outputFormat;
     /// What the CPU time of a frame covers beyond its submission.
     juce::String cpuTimingBoundary;

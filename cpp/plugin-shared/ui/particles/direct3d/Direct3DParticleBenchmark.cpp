@@ -37,6 +37,8 @@ constexpr std::size_t BYTES_PER_PIXEL {4};
 class Direct3DBenchmarkRenderer final : public ParticleBenchmarkRenderer
 {
 public:
+    /// Creates the drawing passes, the timer, and the query that marks the end of a batch.
+    /// The queue must outlive the renderer.
     Direct3DBenchmarkRenderer(
         const ComPtr<ID3D11Device>& direct3dDevice,
         ParticleQueue& particleQueue,

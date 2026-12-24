@@ -58,6 +58,7 @@ bool waitUntil(const Condition& condition)
 class PresentedPlot final
 {
 public:
+    /// Sizes the component and attaches a presenter that creates its devices with the factory.
     explicit PresentedPlot(plugin_shared::ParticleDeviceFactory deviceFactory = createSoftwareDevice) :
         factory(std::move(deviceFactory))
     {

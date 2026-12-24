@@ -154,7 +154,7 @@ TEST(ParticlePresenter, RecoversFromAPlotThatIsTooLarge)
     ParticleRenderer renderer;
     renderer.attachTo(surface);
     EXPECT_TRUE(serveUntil([&] {
-        refresh(renderer, {0.0F, 0.0F, 40000.0F, 100.0F});
+        refresh(renderer, {0.0F, 0.0F, 40'000.0F, 100.0F});
         return renderer.isUnavailable();
     }));
     EXPECT_FALSE(renderer.isPictureShown());

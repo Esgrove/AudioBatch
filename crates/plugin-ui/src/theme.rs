@@ -93,7 +93,7 @@ pub const FIELD_RADIUS: f32 = 4.0;
 /// Side length of a checkbox.
 pub const CHECKBOX_SIZE: f32 = 16.0;
 
-/// Widest tooltip bubble before its text wraps, as the C++ tooltip window.
+/// Widest tooltip bubble before its text wraps.
 pub const TOOLTIP_MAX_WIDTH: f32 = 400.0;
 
 /// Opaque colors of one theme, named by their role, so the same role reads well in either theme.
@@ -260,7 +260,7 @@ pub fn callout(theme: &Theme) -> container::Style {
     })
 }
 
-/// Styles explicit choices with the same muted background as the C++ combo boxes.
+/// Styles explicit choices with a muted background.
 #[must_use]
 pub fn choice(theme: &Theme, _: pick_list::Status) -> pick_list::Style {
     let colors = palette(theme);
@@ -320,7 +320,7 @@ pub fn check(theme: &Theme, status: checkbox::Status) -> checkbox::Style {
     }
 }
 
-/// Draws a tooltip bubble like the C++ editor's: dark grey with an outline and bright text.
+/// Draws a dark grey tooltip bubble with an outline and bright text.
 #[must_use]
 pub fn tooltip(theme: &Theme) -> container::Style {
     let colors = palette(theme);
