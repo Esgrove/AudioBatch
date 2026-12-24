@@ -99,7 +99,7 @@ checksum = "21e4227379beff4205943696e6c3e0cd809bacdf3f0edd6e3dd153e2269571a4"
 
 [[package]]
 name = "audiobatch-cli"
-version = "2.1.3"
+version = "2.2.0"
 dependencies = [
  "anyhow",
  "audiobatch-core",
@@ -122,7 +122,7 @@ dependencies = [
 
 [[package]]
 name = "audiobatch-core"
-version = "2.1.3"
+version = "2.2.0"
 dependencies = [
  "cli-tools-serato",
  "crossbeam-channel",
@@ -168,7 +168,7 @@ dependencies = [
 
 [[package]]
 name = "audiobatch-plugins"
-version = "2.1.3"
+version = "2.2.0"
 dependencies = [
  "audiobatch-core",
  "base64",
@@ -213,7 +213,7 @@ dependencies = [
 
 [[package]]
 name = "build-info"
-version = "2.1.3"
+version = "2.2.0"
 dependencies = [
  "jiff",
 ]
@@ -303,7 +303,7 @@ dependencies = [
 
 [[package]]
 name = "clap-host"
-version = "2.1.3"
+version = "2.2.0"
 dependencies = [
  "clack-extensions",
  "clack-host",
@@ -718,7 +718,7 @@ dependencies = [
 
 [[package]]
 name = "image-control-plugin-rs"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "arc-swap",
  "build-info",
@@ -1141,7 +1141,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "plugin-host-core"
-version = "2.1.3"
+version = "2.2.0"
 dependencies = [
  "async-channel",
  "crossbeam-queue",
@@ -1832,7 +1832,7 @@ dependencies = [
 
 [[package]]
 name = "vst3-host"
-version = "2.1.3"
+version = "2.2.0"
 dependencies = [
  "crossbeam-queue",
  "libloading 0.9.1",

@@ -3,36 +3,36 @@ resolver = "3"
 members = ["crates/*"]
 # The application and plugin crates, without the xtask task runner, which is repository tooling.
 default-members = [
-  "crates/build-info",
-  "crates/clap-host",
-  "crates/cli",
-  "crates/core",
-  "crates/gui",
-  "crates/image-control",
-  "crates/image-control-dsp",
-  "crates/ms-control",
-  "crates/ms-control-dsp",
-  "crates/playback",
-  "crates/plugin-dsp",
-  "crates/plugin-framework",
-  "crates/plugin-host-core",
-  "crates/plugin-ui",
-  "crates/plugins",
-  "crates/test-clap-plugin",
-  "crates/test-fixtures",
-  "crates/test-plugin",
-  "crates/vst3-host",
+    "crates/build-info",
+    "crates/clap-host",
+    "crates/cli",
+    "crates/core",
+    "crates/gui",
+    "crates/image-control",
+    "crates/image-control-dsp",
+    "crates/ms-control",
+    "crates/ms-control-dsp",
+    "crates/playback",
+    "crates/plugin-dsp",
+    "crates/plugin-framework",
+    "crates/plugin-host-core",
+    "crates/plugin-ui",
+    "crates/plugins",
+    "crates/test-clap-plugin",
+    "crates/test-fixtures",
+    "crates/test-plugin",
+    "crates/vst3-host",
 ]
 # Nightly fuzz targets keep their own dependency graph and toolchain.
 exclude = ["fuzz"]
 
 [workspace.package]
-version = "2.1.3"
+version = "2.2.0"
 edition = "2024"
 authors = ["Esgrove <esgrove@outlook.com>"]
 license-file = "LICENSE"
 repository = "https://github.com/Esgrove/AudioBatch"
-rust-version = "1.100"
+rust-version = "1.101.0"
 
 [workspace.dependencies]
 audiobatch-core = { path = "crates/core" }
@@ -43,8 +43,6 @@ audiobatch-test-clap-plugin = { path = "crates/test-clap-plugin" }
 build-info = { path = "crates/build-info" }
 clap-host = { path = "crates/clap-host" }
 plugin-host-core = { path = "crates/plugin-host-core" }
-# The Serato tag parsers are shared with track-rename in cli-tools, pinned to a reviewed commit.
-# The C++ parser follows the same bounds and frame selection rules, so a new pin needs the matching C++ change.
 serato-tags = { package = "cli-tools-serato", git = "https://github.com/Esgrove/cli-tools", rev = "09c8d59dd83de4da16f82d70d72d34b6c6bf0ada" }
 plugin-shared-dsp = { path = "crates/plugin-dsp" }
 plugin-shared-framework = { path = "crates/plugin-framework" }
@@ -130,20 +128,11 @@ vst3 = "=0.3.0"
 # It also handles input in the order and at the pointer position it arrived in.
 [patch.crates-io]
 iced_baseview = { git = "https://github.com/Esgrove/iced_baseview.git", rev = "f6ccbb64324cd5bd9c4a2d834166cce3e4b352ae" }
-# The Esgrove/lofty-rs fork skips the rest of an ID3v2 frame that its content parser leaves unread,
-# so bytes inside a frame are never read as more frames, as TagLib reads them in the C++ application.
 lofty = { git = "https://github.com/Esgrove/lofty-rs", branch = "esgrove" }
-# The Esgrove/clack fork keeps the pointer provenance of CLAP events and streams under strict Stacked Borrows,
-# and fixes the channel lists of multi-port host buffers.
-# Keep the revision equal to the one in fuzz/Cargo.toml.
 clack-common = { git = "https://github.com/Esgrove/clack", rev = "56835d8476511e2142dfa9c9379862e7c71460da" }
 clack-extensions = { git = "https://github.com/Esgrove/clack", rev = "56835d8476511e2142dfa9c9379862e7c71460da" }
 clack-host = { git = "https://github.com/Esgrove/clack", rev = "56835d8476511e2142dfa9c9379862e7c71460da" }
 clack-plugin = { git = "https://github.com/Esgrove/clack", rev = "56835d8476511e2142dfa9c9379862e7c71460da" }
-# The Esgrove/Symphonia fork is the upstream main branch, whose decoder fixes are not released yet,
-# with overflow checks for malformed WAV formats and CAF fields, the frame count of AIFF headers as a limit,
-# and the last frame of FLAC files that have other data after the audio.
-# Keep the revision equal to the one in fuzz/Cargo.toml.
 symphonia = { git = "https://github.com/Esgrove/Symphonia", rev = "63e88fc06017366ba5bb54c066b4964fe0056c6c" }
 symphonia-common = { git = "https://github.com/Esgrove/Symphonia", rev = "63e88fc06017366ba5bb54c066b4964fe0056c6c" }
 
