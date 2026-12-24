@@ -8,6 +8,7 @@
 #include "normalization/AudioNormalization.h"
 #include "utils/AudioFormatUtils.h"
 #include "utils/FileUtils.h"
+#include "utils/NaturalOrder.h"
 #include "utils/StringFormat.h"
 
 #include <algorithm>
@@ -140,7 +141,7 @@ std::vector<AudioNormalizationFormatSupport> collectFormatSupport()
             return lhs.canNormalize > rhs.canNormalize;
         }
 
-        return lhs.formatName.compareNatural(rhs.formatName) < 0;
+        return utils::compareNatural(lhs.formatName, rhs.formatName) < 0;
     });
 
     return support;

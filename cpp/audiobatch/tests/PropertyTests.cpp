@@ -93,8 +93,11 @@ std::vector<AudioAnalysisRecord> generateRecords()
     records.reserve(static_cast<std::size_t>(count));
     for (int index = 0; index < count; ++index) {
         AudioAnalysisRecord record;
-        record.fileName = *rc::gen::element<juce::String>("a", "A", "track 2", "track 10", "Track 02", "b1");
-        record.fullPath = utils::format("{}{}/{}", *rc::gen::element<juce::String>("/x", "/X"), index, record.fileName);
+        record.fileName = *rc::gen::element<juce::String>(
+            "a", "A", "track 2", "track 10", "Track 02", "track 002", "track 020", "track-2", "track_2", "track2", "b1"
+        );
+        const auto folder = *rc::gen::element<juce::String>("/x", "/X", "/x/", "/x 0", "/x-", "/x0");
+        record.fullPath = utils::format("{}{}/{}", folder, index, record.fileName);
         record.overallPeak = static_cast<float>(*decimalInRange(-1.0, 1.0));
         record.integratedLufs = *rc::gen::element(-14.0, -70.0, -23.5);
         record.status = *rc::gen::element(AudioAnalysisStatus::analyzed, AudioAnalysisStatus::failed);

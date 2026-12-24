@@ -135,6 +135,7 @@ The source lists in `CMakeLists.txt` decide which target builds each file.
       and copies them with its names and markers onto processed output.
     - `TagReadStream.*` is the read-only stream through which TagLib reads the tags of every source,
       and corrects the size of an extended ID3v2.3 header, which TagLib misreads.
+    - `NaturalOrder.*` compares names in the natural order that both applications sort their lists in.
     - `ThreadUtils.*` holds the `CancellationCheck` callback the services poll
       and the cancellable blocking call from a worker to the message thread.
     - `CallbackAccess.h` holds `CallbackAccess` and its guard,

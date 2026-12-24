@@ -14,6 +14,7 @@
 #include "utils/AudioFormatUtils.h"
 #include "utils/FileUtils.h"
 #include "utils/Log.h"
+#include "utils/NaturalOrder.h"
 #include "utils/ThreadUtils.h"
 
 #include <algorithm>
@@ -102,8 +103,8 @@ std::weak_ordering compareBySortMode(
     const AudioAnalysisSortMode sortMode
 )
 {
-    const auto byName = [&] { return lhs.fileName.compareNatural(rhs.fileName) <=> 0; };
-    const auto byPath = [&] { return lhs.fullPath.compareNatural(rhs.fullPath) <=> 0; };
+    const auto byName = [&] { return utils::compareNatural(lhs.fileName, rhs.fileName); };
+    const auto byPath = [&] { return utils::compareNatural(lhs.fullPath, rhs.fullPath); };
     const auto byLoudness = [&] { return compareValues(lhs.integratedLufs, rhs.integratedLufs); };
     const auto byPeak
         = [&] { return compareValues(utils::peakMagnitude(lhs.overallPeak), utils::peakMagnitude(rhs.overallPeak)); };
@@ -313,7 +314,7 @@ juce::Array<juce::File> collectInputFiles(
     }
 
     std::ranges::sort(files, [](const juce::File& lhs, const juce::File& rhs) {
-        return lhs.getFullPathName().compareNatural(rhs.getFullPathName()) < 0;
+        return utils::compareNatural(lhs.getFullPathName(), rhs.getFullPathName()) < 0;
     });
 
     return files;

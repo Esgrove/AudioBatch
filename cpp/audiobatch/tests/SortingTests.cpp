@@ -5,6 +5,7 @@
 #include "analysis/AudioAnalysisTypes.h"
 #include "gui/AudioBatchComponentConstants.h"
 #include "gui/ResultsSorting.h"
+#include "TestHelpers.h"
 #include "TestSuites.h"
 #include "utils/StringFormat.h"
 
@@ -96,6 +97,26 @@ public:
             auto otherUser = first;
             otherUser.file = juce::File("/Users/a/Music/Album 20/track.wav");
             expect(results_sorting::compareRecordsByColumn(otherUser, first, AudioFileTableColumn::folder) < 0);
+        }
+
+        beginTest("File names sort in the shared natural order");
+        {
+            const auto pairs = juce::StringArray::fromLines(fixtureFile("natural_order.tsv").loadFileAsString());
+            int cases = 0;
+            for (const auto& line : pairs) {
+                if (!line.containsChar('\t') || line.startsWithChar('#')) {
+                    continue;
+                }
+                const auto first = makeRecord(line.upToFirstOccurrenceOf("\t", false, false), 0.5f, -14.0);
+                const auto second = makeRecord(line.fromFirstOccurrenceOf("\t", false, false), 0.5f, -14.0);
+                expect(
+                    results_sorting::compareRecordsByColumn(first, second, AudioFileTableColumn::name) < 0
+                        && results_sorting::compareRecordsByColumn(second, first, AudioFileTableColumn::name) > 0,
+                    line
+                );
+                ++cases;
+            }
+            expect(cases >= 40);
         }
 
         beginTest("GUI-only cached status preserves measurement producer and settled sort order");

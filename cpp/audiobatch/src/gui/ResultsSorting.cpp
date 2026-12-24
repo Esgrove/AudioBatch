@@ -5,6 +5,7 @@
 #include "analysis/AudioAnalysisFormatting.h"
 #include "analysis/AudioAnalysisTypes.h"
 #include "gui/AudioBatchComponentConstants.h"
+#include "utils/NaturalOrder.h"
 #include "utils/StringFormat.h"
 
 #include <algorithm>
@@ -21,7 +22,11 @@ namespace
 /// Three-way natural-order string comparison, so numbered file names sort as expected.
 int compareNatural(const juce::String& left, const juce::String& right)
 {
-    return left.compareNatural(right);
+    const auto ordering = utils::compareNatural(left, right);
+    if (ordering == 0) {
+        return 0;
+    }
+    return ordering < 0 ? -1 : 1;
 }
 
 /// Three-way comparison of floating point values using the IEEE total order.

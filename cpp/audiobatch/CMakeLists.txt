@@ -630,6 +630,8 @@ set(AUDIOBATCH_CORE_SOURCES
     "src/utils/Log.h"
     "src/utils/MessageThreadBatcher.cpp"
     "src/utils/MessageThreadBatcher.h"
+    "src/utils/NaturalOrder.cpp"
+    "src/utils/NaturalOrder.h"
     "src/utils/OptionalRef.h"
     "src/utils/StringFormat.h"
     "src/utils/TagReadStream.cpp"

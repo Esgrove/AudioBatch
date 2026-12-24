@@ -10,6 +10,7 @@
 #include "plugins/PluginScanner.h"
 #include "utils/AppInfo.h"
 #include "utils/ConsolePrint.h"
+#include "utils/NaturalOrder.h"
 #include "utils/StringFormat.h"
 #include "utils/ThreadUtils.h"
 #include <fmt/base.h>
@@ -148,16 +149,17 @@ std::optional<Column> groupedColumn(const PluginListGrouping grouping)
 void sortPlugins(std::vector<juce::PluginDescription>& plugins)
 {
     std::ranges::sort(plugins, [](const juce::PluginDescription& lhs, const juce::PluginDescription& rhs) {
-        if (const auto byName = lhs.name.compareNatural(rhs.name); byName != 0) {
+        if (const auto byName = utils::compareNatural(lhs.name, rhs.name); byName != 0) {
             return byName < 0;
         }
 
-        if (const auto byManufacturer = lhs.manufacturerName.compareNatural(rhs.manufacturerName); byManufacturer != 0)
+        if (const auto byManufacturer = utils::compareNatural(lhs.manufacturerName, rhs.manufacturerName);
+            byManufacturer != 0)
         {
             return byManufacturer < 0;
         }
 
-        return lhs.pluginFormatName.compareNatural(rhs.pluginFormatName) < 0;
+        return utils::compareNatural(lhs.pluginFormatName, rhs.pluginFormatName) < 0;
     });
 }
 
@@ -264,7 +266,7 @@ void printGroups(const std::vector<juce::PluginDescription>& plugins, const Plug
             return rhsUnknown;
         }
 
-        return lhs.label.compareNatural(rhs.label) < 0;
+        return utils::compareNatural(lhs.label, rhs.label) < 0;
     });
 
     std::vector<Column> columns;

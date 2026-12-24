@@ -7,6 +7,7 @@
 #include "plugins/PluginChainPresets.h"
 
 #include "utils/Log.h"
+#include "utils/NaturalOrder.h"
 #include "utils/StringFormat.h"
 #include <string_view>
 
@@ -218,7 +219,7 @@ std::vector<ChainPresetInfo> listPresets(const juce::File& directory)
     }
 
     std::ranges::sort(presets, [](const ChainPresetInfo& first, const ChainPresetInfo& second) {
-        return first.name.compareNatural(second.name) < 0;
+        return utils::compareNatural(first.name, second.name) < 0;
     });
     return presets;
 }
