@@ -47,12 +47,13 @@ use crate::info_panel::{COMPACT_METRIC_SPACING, render_compact_info_panel, rende
 use crate::menus::{
     About, AddFiles, AddFolder, AddPluginToChain, CancelRun, ChooseFolder, ClearCustomGain, ClearList,
     ClearPluginChain, JumpToHotCue, KEY_CONTEXT, LoadChainPreset, NormalizeAll, NormalizeSelected, OpenAudioSettings,
-    OpenParentFolder, OpenPluginChain, OpenPluginManager, ProcessAll, ProcessSelected, ReanalyzeSelected,
-    RemoveSelected, Rescan, RescanPlugins, RevealSelected, SaveChainPreset, SelectAll, SelectOutputDevice,
-    SetPreviewViewMode, ShowPresetsFolder, StopPlayback, ToggleAlbumArtwork, ToggleColumn, ToggleContinuePlayback,
-    ToggleGainAdjustedMetrics, ToggleLoudnessGraph, ToggleOverloadLines, TogglePlayFromFirstCuePoint, TogglePlayback,
-    TogglePluginPreview, TogglePreviewLatencyCompensation, TogglePreviewSection, ToggleSampleOverloads,
-    ToggleSeratoColours, ToggleTruePeakOverloads, TrashSelected, TrashSelectedNow,
+    OpenParentFolder, OpenPluginChain, OpenPluginManager, OpenUserGuide, ProcessAll, ProcessSelected,
+    ReanalyzeSelected, RemoveSelected, Rescan, RescanPlugins, RevealSelected, SaveChainPreset, SelectAll,
+    SelectOutputDevice, SetPreviewViewMode, ShowPresetsFolder, StopPlayback, ToggleAlbumArtwork, ToggleColumn,
+    ToggleContinuePlayback, ToggleGainAdjustedMetrics, ToggleLoudnessGraph, ToggleOverloadLines,
+    TogglePlayFromFirstCuePoint, TogglePlayback, TogglePluginPreview, TogglePreviewLatencyCompensation,
+    TogglePreviewSection, ToggleSampleOverloads, ToggleSeratoColours, ToggleTruePeakOverloads, TrashSelected,
+    TrashSelectedNow,
 };
 use crate::normalization::target_value_text;
 use crate::playback_status::format_playback_time;
@@ -665,6 +666,7 @@ impl Render for AppView {
             .on_action(cx.listener(|view, _: &ProcessSelected, window, cx| view.process_selected(window, cx)))
             .on_action(cx.listener(|view, _: &ProcessAll, window, cx| view.process_all(window, cx)))
             .on_action(cx.listener(|view, _: &CancelRun, _, cx| view.cancel_run(cx)))
+            .on_action(cx.listener(|view, _: &OpenUserGuide, _, cx| view.show_user_guide(cx)))
             .on_action(cx.listener(|_, _: &About, window, cx| Self::show_about(window, cx)))
             .on_drop(cx.listener(|view, paths: &ExternalPaths, window, cx| {
                 view.handle_drop(paths.paths(), window.modifiers().shift, cx);

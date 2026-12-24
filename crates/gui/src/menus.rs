@@ -37,6 +37,11 @@ pub struct Quit;
 #[action(namespace = audiobatch)]
 pub struct About;
 
+/// Opens the user guide in the default browser.
+#[derive(Clone, Default, PartialEq, Eq, Debug, gpui_kit::Action)]
+#[action(namespace = audiobatch)]
+pub struct OpenUserGuide;
+
 /// Opens a folder dialog whose choice replaces the listed folders.
 #[derive(Clone, Default, PartialEq, Eq, Debug, gpui_kit::Action)]
 #[action(namespace = audiobatch)]
@@ -462,7 +467,11 @@ pub fn set_menus(cx: &mut App, state: &MenuState) {
     menus.push(file_menu(state));
     menus.push(plugins_menu(state));
     menus.push(options_menu(state));
-    menus.push(Menu::new("Help").items([MenuItem::action("About AudioBatchRs", About)]));
+    menus.push(Menu::new("Help").items([
+        MenuItem::action("User Guide", OpenUserGuide),
+        MenuItem::separator(),
+        MenuItem::action("About AudioBatchRs", About),
+    ]));
     cx.set_menus(menus);
     #[cfg(target_os = "windows")]
     {
@@ -721,6 +730,39 @@ mod test_preview_menus {
                     .all(|binding| binding.match_keystrokes(std::slice::from_ref(&comma)) != Some(false)),
                 "primary-comma is not bound, Audio Settings uses primary-P"
             );
+        });
+    }
+
+    #[expect(
+        clippy::needless_pass_by_ref_mut,
+        reason = "the GPUI test macro provides a mutable test context"
+    )]
+    #[gpui_kit::test]
+    fn the_help_menu_opens_a_guide_that_names_every_option(cx: &mut TestAppContext) {
+        /// Expects the page to name every item of a menu and its submenus, in any case.
+        fn expect_named(menu: &OwnedMenu, page: &str) {
+            for item in &menu.items {
+                let name = match item {
+                    OwnedMenuItem::Action { name, .. } => name.to_lowercase(),
+                    OwnedMenuItem::Submenu(submenu) => {
+                        expect_named(submenu, page);
+                        submenu.name.to_lowercase()
+                    }
+                    _ => continue,
+                };
+                assert!(page.contains(name.trim_end_matches('…')), "{name}");
+            }
+        }
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            install(cx);
+            expect_named(&options_menu(cx), &crate::user_guide::PAGE.to_lowercase());
+            let menus = cx.get_menus().expect("menus installed");
+            let help = menus.iter().find(|menu| menu.name == "Help").expect("Help menu");
+            assert!(help.items.iter().any(|item| matches!(item,
+                OwnedMenuItem::Action { name, action, .. }
+                if name == "User Guide" && action.as_any().is::<OpenUserGuide>()
+            )));
         });
     }
 

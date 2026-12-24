@@ -1,5 +1,5 @@
 //! File system actions on listed files: revealing files in the platform file manager and opening their folders.
-//! `open_folder` also opens single folders, such as the chain presets folder.
+//! `open_path` also opens single folders and files, such as the chain presets folder and the user guide.
 //!
 //! Both act on the selected files grouped by parent folder through `group_by_parent_folder`,
 //! one file manager window per folder, up to `MAXIMUM_REVEAL_FOLDERS` folders,
@@ -56,17 +56,17 @@ pub fn open_parent_folders(paths: &[PathBuf]) -> io::Result<usize> {
         skipped_folders,
     } = group_by_parent_folder(paths, MAXIMUM_REVEAL_FOLDERS);
     for (folder, _) in &groups {
-        open_folder(folder)?;
+        open_path(folder)?;
     }
     Ok(skipped_folders)
 }
 
-/// Opens a folder in the platform file manager.
+/// Opens a folder in the platform file manager, or a file in its default application.
 ///
 /// # Errors
 ///
 /// Returns an error when the file manager cannot be started.
-pub fn open_folder(folder: &Path) -> io::Result<()> {
+pub fn open_path(path: &Path) -> io::Result<()> {
     let program = if cfg!(target_os = "macos") {
         "open"
     } else if cfg!(target_os = "windows") {
@@ -74,7 +74,7 @@ pub fn open_folder(folder: &Path) -> io::Result<()> {
     } else {
         "xdg-open"
     };
-    Command::new(program).arg(folder).spawn().map(drop)
+    Command::new(program).arg(path).spawn().map(drop)
 }
 
 /// Shows the files of one folder selected in the platform file manager.
@@ -82,14 +82,14 @@ pub fn open_folder(folder: &Path) -> io::Result<()> {
 fn reveal_folder_files(folder: &Path, files: &[PathBuf]) -> io::Result<()> {
     let existing: Vec<&PathBuf> = files.iter().filter(|file| file.exists()).collect();
     if existing.is_empty() {
-        return open_folder(folder);
+        return open_path(folder);
     }
     if cfg!(target_os = "macos") {
         return Command::new("open").arg("-R").args(existing).spawn().map(drop);
     }
     match existing.first() {
         Some(first) if cfg!(target_os = "windows") => explorer_reveal_command(first).spawn().map(drop),
-        _ => open_folder(folder),
+        _ => open_path(folder),
     }
 }
 

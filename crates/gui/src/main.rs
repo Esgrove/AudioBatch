@@ -42,6 +42,7 @@ mod snapshot;
 #[cfg(test)]
 mod test_helpers;
 mod theme;
+mod user_guide;
 mod waveform;
 
 use std::path::PathBuf;

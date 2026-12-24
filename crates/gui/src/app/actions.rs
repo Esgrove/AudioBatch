@@ -21,6 +21,7 @@ use crate::controls::{ControlsEvent, SliderControl};
 use crate::demo::{DemoRandom, ROWS_PER_TICK, advance_row, demo_rows, demo_waveform};
 use crate::files::{open_parent_folders, reveal_in_file_manager};
 use crate::playback_status::format_playback_time;
+use crate::user_guide::open_user_guide;
 use crate::waveform::{MAXIMUM_ZOOM, MINIMUM_ZOOM, PlayheadSource, WaveformEvent, WaveformView};
 
 /// How often player events are checked.
@@ -312,6 +313,13 @@ impl AppView {
             WaveformEvent::GainBy(_) => {}
         }
         cx.notify();
+    }
+
+    /// Opens the user guide in the default browser, and reports a failure in the status bar.
+    pub(super) fn show_user_guide(&mut self, cx: &mut Context<Self>) {
+        if let Err(message) = open_user_guide() {
+            self.report_status(message, cx);
+        }
     }
 
     /// Opens a dialog for choosing folders or files, then replaces or adds to the list.

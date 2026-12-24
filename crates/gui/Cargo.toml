@@ -27,6 +27,7 @@ image.workspace = true
 raw-window-handle.workspace = true
 serde_json.workspace = true
 serde.workspace = true
+tempfile.workspace = true
 tracing.workspace = true
 trash.workspace = true
 vst3-host = { workspace = true, features = ["editor"] }
@@ -35,7 +36,6 @@ vst3-host = { workspace = true, features = ["editor"] }
 audiobatch-test-clap-plugin.workspace = true
 audiobatch-test-plugin.workspace = true
 gpui-kit = { workspace = true, features = ["test-support"] }
-tempfile.workspace = true
 test-fixtures.workspace = true
 
 # The OLE drag source of `src/file_drag/windows.rs`, which drags files out of the results table.
