@@ -38,6 +38,10 @@ mod test_native_audio_artifacts;
 /// Maximum retained display-tag results, including negative results, independent of table size.
 const TAG_RESULT_LIMIT: usize = 8;
 
+/// Queued sources without a usable row that one update may drop.
+/// Each check reads the disk on the UI thread, so a renamed folder is spread over several updates.
+const STALE_SOURCES_PER_UPDATE: usize = 32;
+
 /// Maximum source channels accepted by native waveform previews.
 const MAXIMUM_PREVIEW_CHANNELS: usize = 64;
 
@@ -361,16 +365,21 @@ impl EnrichmentQueue {
                     preview: request.preview.clone(),
                 });
             }
-            self.discard(&request.identity);
+            self.discard(&HashSet::from([request.identity.clone()]));
         }
     }
 
-    /// Removes a source that no longer belongs to a usable row so stale candidates cannot hold progress open.
-    fn discard(&mut self, identity: &EnrichmentIdentity) {
-        self.pending.retain(|candidate| candidate != identity);
-        self.queued.remove(identity);
-        self.completed.remove(identity);
-        self.candidates.remove(identity);
+    /// Removes sources that no longer belong to a usable row so stale candidates cannot hold progress open.
+    fn discard(&mut self, stale: &HashSet<EnrichmentIdentity>) {
+        if stale.is_empty() {
+            return;
+        }
+        self.pending.retain(|candidate| !stale.contains(candidate));
+        for identity in stale {
+            self.queued.remove(identity);
+            self.completed.remove(identity);
+            self.candidates.remove(identity);
+        }
     }
 
     /// Remembers a small number of display reads so selection changes do not reread the same source repeatedly.
@@ -507,26 +516,9 @@ impl AppView {
         if self.is_demo() || !self.artwork_rewrites.is_empty() || self.gain_prediction.has_active_reader() {
             return;
         }
-        let repair_allowed = !self.is_running() && self.analysis_workers == 0;
-        let Some(request) =
-            self.enrichment
-                .take_next(self.selected.as_deref(), self.preview_source.token(), repair_allowed)
-        else {
+        let Some((request, mut record)) = self.admit_enrichment(cx) else {
             return;
         };
-        let record = self
-            .table
-            .read(cx)
-            .delegate()
-            .row_for(&request.identity.path)
-            .and_then(|row| row.ready_record());
-        let Some(record) = record.filter(|record| request.identity.matches_record(record)) else {
-            self.enrichment.active = None;
-            self.enrichment.discard(&request.identity);
-            self.start_enrichment(cx);
-            return;
-        };
-        let mut record = record.clone();
         record.short_term_loudness = None;
         record.overloads = None;
         let known_tags = self
@@ -578,6 +570,20 @@ impl AppView {
         }));
     }
 
+    /// Queues sources without a usable row, as a renamed folder leaves behind, with background repair admitted.
+    #[cfg(test)]
+    pub(super) fn queue_vanished_sources(&mut self, count: usize) {
+        self.enrichment.gate_open = true;
+        for index in 0..count {
+            let identity = EnrichmentIdentity {
+                path: PathBuf::from(format!("vanished/{index}.wav")),
+                file_size: 1,
+                modified_time_ms: 1,
+            };
+            self.enrichment.enqueue(identity, false);
+        }
+    }
+
     /// Captures the actual asynchronous adoption boundary for hardware-free stale-delivery workflows.
     #[cfg(test)]
     pub(super) fn delayed_tags(
@@ -597,6 +603,46 @@ impl AppView {
             artifacts_attempted: false,
         };
         move |view, cx| view.adopt_enrichment(&request, EnrichmentPart::Tags(Some(tags)), cx)
+    }
+
+    /// Admits the next queued source that still has its row, and drops the ones before it that lost theirs.
+    /// Continues on a later update when it reaches the limit of checks for this one.
+    fn admit_enrichment(&mut self, cx: &Context<Self>) -> Option<(EnrichmentRequest, AnalysisRecord)> {
+        let repair_allowed = !self.is_running() && self.analysis_workers == 0;
+        let mut stale = HashSet::new();
+        let mut admitted = None;
+        while admitted.is_none() && stale.len() < STALE_SOURCES_PER_UPDATE {
+            let Some(request) =
+                self.enrichment
+                    .take_next(self.selected.as_deref(), self.preview_source.token(), repair_allowed)
+            else {
+                break;
+            };
+            let record = self
+                .table
+                .read(cx)
+                .delegate()
+                .row_for(&request.identity.path)
+                .and_then(|row| row.ready_record())
+                .filter(|record| request.identity.matches_record(record))
+                .cloned();
+            if let Some(record) = record {
+                admitted = Some((request, record));
+            } else {
+                self.enrichment.active = None;
+                stale.insert(request.identity);
+            }
+        }
+        self.enrichment.discard(&stale);
+        if admitted.is_none() && stale.len() == STALE_SOURCES_PER_UPDATE {
+            self.enrichment_task = Some(cx.spawn(async move |this, cx| {
+                let _ = this.update(cx, |view, cx| {
+                    view.start_enrichment(cx);
+                    cx.notify();
+                });
+            }));
+        }
+        admitted
     }
 
     /// Adopts artifact fields only, leaving measurement provenance, messages, gain, transport and selection intact.

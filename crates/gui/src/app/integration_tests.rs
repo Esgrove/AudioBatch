@@ -2520,6 +2520,28 @@ async fn integration_cancel_and_clear_pending_work_never_resurrects_rows(cx: &mu
     });
 }
 
+/// A renamed folder leaves one stale candidate for each of its files, and any number of them must drain.
+/// Each check reads the disk on the UI thread, so one update takes only a part of them.
+#[gpui_kit::test]
+fn integration_vanished_sources_drain_in_bounded_updates(cx: &mut TestAppContext) {
+    const VANISHED_SOURCES: usize = 10_000;
+    let workflow = Workflow::new(cx);
+    let remaining = |cx: &TestAppContext| {
+        cx.read(|cx| {
+            let progress = workflow.view.read(cx).enrichment.progress();
+            progress.map_or(0, |progress| progress.total - progress.completed)
+        })
+    };
+    workflow.view.update(cx, |view, cx| {
+        view.queue_vanished_sources(VANISHED_SOURCES);
+        view.start_enrichment(cx);
+    });
+    let after_first_update = remaining(cx);
+    assert!(after_first_update > 0 && after_first_update < VANISHED_SOURCES);
+    cx.run_until_parked();
+    assert_eq!(remaining(cx), 0);
+}
+
 /// Dispatches every preview mode through the root while retaining source, metadata, gain, and source-time mapping.
 #[expect(
     clippy::too_many_lines,
