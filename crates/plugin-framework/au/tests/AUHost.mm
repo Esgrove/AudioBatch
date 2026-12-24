@@ -25,6 +25,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace esgrove::image_control::test
@@ -33,6 +34,8 @@ namespace
 {
 
 constexpr UInt32 PARAMETER_COUNT {36};
+/// Bypass switch, which the bypass property of the host reads and writes.
+constexpr AudioUnitParameterID BYPASS_PARAMETER {28};
 /// Phase choice, which selects the latency.
 constexpr AudioUnitParameterID PHASE_PARAMETER {34};
 /// Slope choice of the minimum-phase crossovers.
@@ -44,8 +47,8 @@ constexpr UInt32 SIGNAL_FRAMES {16'384};
 constexpr UInt32 CROSSOVER_CHANGE_FRAME {4096};
 /// Upper bound of the contention case, far above its expected duration.
 constexpr auto CONTENTION_DEADLINE {std::chrono::seconds(20)};
-/// Longest wait for a latency report that the component delivers from its main run loop timer.
-constexpr auto LATENCY_REPORT_DEADLINE {std::chrono::seconds(5)};
+/// Longest wait for a report that the component delivers from its main run loop timer.
+constexpr auto REPORT_DEADLINE {std::chrono::seconds(5)};
 constexpr double SAMPLE_RATE {48'000.0};
 constexpr AudioComponentDescription DESCRIPTION {
     .componentType = 0x61756678,
@@ -960,7 +963,7 @@ void checkLatencyReports(AudioComponent component)
     requireReport(2, LATENCY_FRAMES, "A state restore");
     std::thread([&] { setParameter(unit.instance, PHASE_PARAMETER, 1.0F); }).join();
     const auto started = std::chrono::steady_clock::now();
-    while (reports.count < 3 && std::chrono::steady_clock::now() - started < LATENCY_REPORT_DEADLINE) {
+    while (reports.count < 3 && std::chrono::steady_clock::now() - started < REPORT_DEADLINE) {
         CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, 0u);
     }
     requireReport(3, 0.0, "A change of another thread");
@@ -972,7 +975,72 @@ void checkLatencyReports(AudioComponent component)
     fmt::print("PASS Phase latency reports without an editor\n");
 }
 
-/// Runs independent layout instances, then the offline, contention, slice-limit, latency, and editor lifetime cases.
+/// Counts the notifications of a property.
+void countNotification(
+    void* context,
+    AudioUnit /*unit*/,
+    AudioUnitPropertyID /*propertyId*/,
+    AudioUnitScope /*scope*/,
+    AudioUnitElement /*element*/
+)
+{
+    ++*static_cast<int*>(context);
+}
+
+/// Requires the bypass property of the host and the Bypass parameter to follow each other, whichever was set last,
+/// and a notification of the property for every change of the parameter.
+void checkBypass(AudioComponent component)
+{
+    const Unit unit(component);
+    int notifications = 0;
+    check(
+        AudioUnitAddPropertyListener(
+            unit.instance, kAudioUnitProperty_BypassEffect, countNotification, &notifications
+        ),
+        "bypass listener"
+    );
+    const auto requireBypass = [&](bool bypassed, std::string_view change) {
+        require(
+            (property<UInt32>(unit.instance, kAudioUnitProperty_BypassEffect) != 0) == bypassed,
+            fmt::format("{} left another bypass property", change)
+        );
+        require(
+            (parameter(unit.instance, BYPASS_PARAMETER) >= 0.5F) == bypassed,
+            fmt::format("{} left another Bypass parameter", change)
+        );
+    };
+    const auto requireNotification = [&](std::string_view change) {
+        require(std::exchange(notifications, 0) > 0, fmt::format("{} did not report the bypass property", change));
+    };
+    requireBypass(false, "Creation");
+    setProperty(unit.instance, kAudioUnitProperty_BypassEffect, UInt32 {1});
+    requireBypass(true, "The property");
+    requireNotification("The property");
+    setParameter(unit.instance, BYPASS_PARAMETER, 0.0F);
+    requireBypass(false, "The parameter");
+    requireNotification("The parameter");
+    // The property was last set to the same value, but the parameter has changed since.
+    setProperty(unit.instance, kAudioUnitProperty_BypassEffect, UInt32 {1});
+    requireBypass(true, "The repeated property");
+    requireNotification("The repeated property");
+    std::thread([&] { setParameter(unit.instance, BYPASS_PARAMETER, 0.0F); }).join();
+    const auto started = std::chrono::steady_clock::now();
+    while (notifications == 0 && std::chrono::steady_clock::now() - started < REPORT_DEADLINE) {
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, 0u);
+    }
+    requireBypass(false, "A change of another thread");
+    requireNotification("A change of another thread");
+    check(
+        AudioUnitRemovePropertyListenerWithUserData(
+            unit.instance, kAudioUnitProperty_BypassEffect, countNotification, &notifications
+        ),
+        "remove bypass listener"
+    );
+    fmt::print("PASS bypass property and parameter follow each other\n");
+}
+
+/// Runs independent layout instances,
+/// then the offline, contention, slice-limit, latency, bypass, and editor lifetime cases.
 void qualify(AudioComponent component, bool editor)
 {
     PropertyList saved;
@@ -1021,6 +1089,7 @@ void qualify(AudioComponent component, bool editor)
     checkContention(component, static_cast<CFPropertyListRef>(changed.get()));
     checkSliceLimitsAndScheduledBurst(component);
     checkLatencyReports(component);
+    checkBypass(component);
     if (editor) {
         checkEditorOutlivesComponent(component);
     }

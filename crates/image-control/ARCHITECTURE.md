@@ -500,7 +500,8 @@ and the bundle exports only its factory.
 - **Parameters:** the parameters of the Rust table, 36 in ImageControl RS, keep their ids and plain-unit ranges.
   `ScheduleParameter` keeps the newest event per parameter in fixed slots instead of the SDK's growing vector,
   and `Render` processes each slice in one Rust call instead of the SDK's per-event slices.
-  The host's bypass property sets the latency-preserving Bypass parameter.
+  The host's bypass property reads and writes the latency-preserving Bypass parameter,
+  and hosts are notified of the property when the parameter changes.
 - **Buffers:** processing is out of place, because pulled input buffers may belong to the host.
   The SDK refuses a slice above the maximum frame count before the component renders.
 - **Editor:** the Cocoa view factory and its container view have build-unique class names,
@@ -515,7 +516,7 @@ checks the pinned SDK paths that these overrides rely on.
 [`au/tests/AUHost.mm`](../plugin-framework/au/tests/AUHost.mm) loads the exact build-tree component of ImageControl RS
 and checks metadata, neutral output,
 state before initialization, rejected states, offline determinism, contention, slice limits, scheduled bursts,
-and editor lifetime.
+latency reports, the bypass property, and editor lifetime.
 `cargo xtask plugins-rust-rtsan-au` requires clean cold automation, reset, state interaction,
 and scheduled-burst callbacks.
 None of these establishes audio deadline guarantees or complete AU host qualification.

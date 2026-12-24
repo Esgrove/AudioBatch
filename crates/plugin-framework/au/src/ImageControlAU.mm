@@ -3,7 +3,7 @@
 /// Parameters, state, processing, and the editor stay in Rust behind the versioned callback table.
 /// The component never installs an SDK mutex, so no host entry point waits on another.
 /// The build selects the plugin, `ImageControl RS` or `MS Control RS`, through the `IMAGE_CONTROL_AU_*` definitions.
-/// Hosts learn of a changed latency on the main thread, at once or through a timer on the main run loop.
+/// Hosts learn of a changed latency and bypass on the main thread, at once or through a timer on the main run loop.
 
 #include "ImageControlAUBridge.h"
 #include "ImageControlAUTable.h"
@@ -23,6 +23,7 @@
 #include <pthread.h>
 #include <span>
 #include <stdexcept>
+#include <utility>
 
 namespace esgrove::image_control::au
 {
@@ -30,14 +31,14 @@ namespace
 {
 /// Number of stable parameters, which is also the capacity of the per-render event slots.
 constexpr UInt32 PARAMETER_COUNT {36};
-/// Bypass parameter, which also follows the host's bypass property so latency never changes.
+/// Bypass parameter, which the host's bypass property reads and writes, so the latency never changes.
 constexpr UInt32 BYPASS_PARAMETER {IMAGE_CONTROL_AU_BYPASS_PARAMETER};
 /// Room for every pairing of a mono or stereo input with a mono or stereo output.
 constexpr UInt32 MAXIMUM_LAYOUTS {4};
 /// Highest channel count of either bus.
 constexpr UInt32 MAXIMUM_CHANNELS {2};
 
-/// Longest usual delay in seconds until a latency change on another thread reaches the host.
+/// Longest usual delay in seconds until a latency or bypass change on another thread reaches the host.
 constexpr CFTimeInterval TIMING_INTERVAL {0.05};
 
 /// Newest pending value of one parameter for the next render, written only on the render thread.
@@ -194,11 +195,18 @@ public:
     Float64 GetTailTime() noexcept AUSDK_RTSAFE override;
     bool SupportsTail() noexcept AUSDK_RTSAFE override;
     UInt32 SupportedNumChannels(const AUChannelInfo** layouts) override;
-    void SetBypassEffect(bool bypass) override;
 
 private:
     /// Records the newest value of a parameter for the current render.
     void schedule(AudioUnitParameterID parameterId, AudioUnitParameterValue value, UInt32 offset) noexcept AUSDK_RTSAFE;
+    /// Whether the Bypass parameter is on, which is also the value of the host's bypass property.
+    [[nodiscard]] bool isBypassed() const;
+    /// Applies the host's bypass property to the Bypass parameter.
+    OSStatus setBypassed(bool bypassed);
+    /// Notifies the host of a bypass and a latency that differ from the last reports. Main thread only.
+    void publishChanges();
+    /// Notifies the host of a bypass that differs from the last report. Main thread only.
+    void publishBypass();
     /// Notifies the host of a latency that differs from the last report. Main thread only.
     void publishTiming();
     /// Reports a change that another thread made.
@@ -216,6 +224,8 @@ private:
     UInt32 layoutCount {0};
     /// Whether the host selected offline rendering.
     bool offline {false};
+    /// Bypass of the last report. Main thread only.
+    bool reportedBypass {false};
     /// Latency in samples of the last report. Main thread only.
     std::uint32_t reportedLatency {0};
     /// Sample rate of the last report. Main thread only.
@@ -293,7 +303,58 @@ void Component::onTimingTimer(CFRunLoopTimerRef /*timer*/, void* info)
     const auto watch = *static_cast<const std::shared_ptr<TimingWatch>*>(info);
     const std::scoped_lock lock(watch->mutex);
     if (watch->component != nullptr) {
+        watch->component->publishBypass();
+    }
+    // The host may have disposed the component inside the first report.
+    if (watch->component != nullptr) {
         watch->component->publishTiming();
+    }
+}
+
+/// Reads the parameter instead of the SDK's own flag, which only a change of the property would update.
+bool Component::isBypassed() const
+{
+    double value {0.0};
+    return table.getParameter(instance, BYPASS_PARAMETER, &value) == Status::ok && value >= 0.5;
+}
+
+/// Sets the latency-preserving parameter instead of skipping processing, and tells the listeners of the parameter.
+/// Processing continues while bypassed, so nothing needs a reset when the bypass ends.
+OSStatus Component::setBypassed(bool bypassed)
+{
+    if (bypassed == isBypassed()) {
+        return noErr;
+    }
+    const auto status = table.setParameter(instance, BYPASS_PARAMETER, bypassed ? 1.0 : 0.0);
+    if (status != Status::ok) {
+        return toOSStatus(status);
+    }
+    const AudioUnitParameter parameter {
+        .mAudioUnit = GetComponentInstance(),
+        .mParameterID = BYPASS_PARAMETER,
+        .mScope = kAudioUnitScope_Global,
+        .mElement = 0,
+    };
+    (void)AUParameterListenerNotify(nullptr, nullptr, &parameter);
+    if (onMainThread()) {
+        publishChanges();
+    }
+    return noErr;
+}
+
+/// Reports from inside a call of the host, which keeps the component alive until the call returns.
+void Component::publishChanges()
+{
+    publishBypass();
+    publishTiming();
+}
+
+/// Compares the parameter with the last report, so a change that was taken back is not reported.
+void Component::publishBypass()
+{
+    const bool bypassed = isBypassed();
+    if (std::exchange(reportedBypass, bypassed) != bypassed) {
+        PropertyChanged(kAudioUnitProperty_BypassEffect, kAudioUnitScope_Global, 0);
     }
 }
 
@@ -389,7 +450,7 @@ OSStatus Component::GetPropertyInfo(
     return AUEffectBase::GetPropertyInfo(propertyId, scope, element, dataSize, writable);
 }
 
-/// Returns the offline selection, the uniquely named Cocoa view factory, or the private editor bridge.
+/// Returns the bypass, the offline selection, the uniquely named Cocoa view factory, or the private editor bridge.
 OSStatus Component::GetProperty(
     AudioUnitPropertyID propertyId,
     AudioUnitScope scope,
@@ -399,6 +460,11 @@ OSStatus Component::GetProperty(
 {
     if (scope == kAudioUnitScope_Global) {
         switch (propertyId) {
+            case kAudioUnitProperty_BypassEffect: {
+                const UInt32 value {isBypassed() ? 1U : 0U};
+                std::memcpy(data, &value, sizeof(value));
+                return noErr;
+            }
             case kAudioUnitProperty_OfflineRender: {
                 const UInt32 value {offline ? 1U : 0U};
                 std::memcpy(data, &value, sizeof(value));
@@ -429,7 +495,8 @@ OSStatus Component::GetProperty(
     return AUEffectBase::GetProperty(propertyId, scope, element, data);
 }
 
-/// Applies the offline selection, which switches Rust kernel design between synchronous and background.
+/// Applies the bypass, and the offline selection,
+/// which switches Rust kernel design between synchronous and background.
 OSStatus Component::SetProperty(
     AudioUnitPropertyID propertyId,
     AudioUnitScope scope,
@@ -438,6 +505,14 @@ OSStatus Component::SetProperty(
     UInt32 dataSize
 )
 {
+    if (scope == kAudioUnitScope_Global && propertyId == kAudioUnitProperty_BypassEffect) {
+        if (dataSize < sizeof(UInt32)) {
+            return kAudioUnitErr_InvalidPropertyValue;
+        }
+        UInt32 value {0};
+        std::memcpy(&value, data, sizeof(value));
+        return setBypassed(value != 0);
+    }
     if (scope == kAudioUnitScope_Global && propertyId == kAudioUnitProperty_OfflineRender) {
         if (dataSize != sizeof(UInt32)) {
             return kAudioUnitErr_InvalidPropertyValue;
@@ -548,7 +623,7 @@ OSStatus Component::GetParameter(
 
 /// Stores one plain-unit value in the Rust atomics from any thread.
 /// On the render thread it also records the value and offset for the current slice.
-/// On the main thread, where the editor writes too, a changed latency is reported at once.
+/// On the main thread, where the editor writes too, a changed latency or bypass is reported at once.
 OSStatus Component::SetParameter(
     AudioUnitParameterID parameterId,
     AudioUnitScope scope,
@@ -569,7 +644,7 @@ OSStatus Component::SetParameter(
     }
     AUSDK_RT_UNSAFE_BEGIN("the main thread may call host listeners outside rendering")
     if (onMainThread()) {
-        publishTiming();
+        publishChanges();
     }
     AUSDK_RT_UNSAFE_END
     return noErr;
@@ -659,7 +734,7 @@ OSStatus Component::RestoreState(CFPropertyListRef state)
     };
     (void)AUParameterListenerNotify(nullptr, nullptr, &any);
     if (onMainThread()) {
-        publishTiming();
+        publishChanges();
     }
     return noErr;
 }
@@ -761,13 +836,6 @@ UInt32 Component::SupportedNumChannels(const AUChannelInfo** layouts)
         *layouts = this->layouts.data();
     }
     return layoutCount;
-}
-
-/// Maps the host's bypass property to the latency-preserving Bypass parameter instead of skipping processing.
-void Component::SetBypassEffect(bool bypass)
-{
-    AUEffectBase::SetBypassEffect(bypass);
-    (void)table.setParameter(instance, BYPASS_PARAMETER, bypass ? 1.0 : 0.0);
 }
 }  // namespace esgrove::image_control::au
 
