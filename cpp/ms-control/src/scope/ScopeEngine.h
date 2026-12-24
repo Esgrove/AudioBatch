@@ -4,6 +4,7 @@
 #pragma once
 
 #include "plugin-shared/analysis/StereoSampleFifo.h"
+#include "plugin-shared/ui/particles/ParticleLook.h"
 #include "plugin-shared/ui/particles/ParticleRenderer.h"
 #include "scope/ScopeAnalysis.h"
 
@@ -14,6 +15,18 @@
 
 namespace esgrove::ms_control
 {
+/// Look of the scope, which draws far more particles into each place than the spectrogram that the defaults suit.
+/// The width of a trace shows how much Side a signal has, so nothing may spread it:
+/// there is no glow or halo, and the solid layers end where the particles do.
+/// It also keeps the colours of its densest content.
+constexpr plugin_shared::ParticleRendererStyle SCOPE_RENDERER_STYLE {
+    .solidReachGain = 4.0F,
+    .exposure = 5.0F,
+    .glowStrength = 0.0F,
+    .haloWeight = 0.0F,
+    .highlightMix = 0.1F,
+};
+
 /// What one display refresh asks the engine to draw.
 struct ScopeFrame final {
     /// The plot in the coordinates of the component the renderer is attached to.

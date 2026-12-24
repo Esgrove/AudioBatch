@@ -341,8 +341,11 @@ Opening the scope never resizes the window, because some hosts handle such a req
 or below them with the full width and all the height they do not need.
 Where both fit, the card goes where its shorter side is longer.
 Where neither fits, it takes the place of every card but Meters.
-The look of the particles is the scope's own, with little glow and no halo,
+The look of the particles is the scope's own,
 because it draws far more particles into each place than a spectrogram.
+The width of a trace shows how much Side a signal has, so nothing spreads it:
+there is no glow or halo, and the solid layers end where the particles do.
+Mono draws as a line that reaches at most 6 logical pixels to each side at any level.
 Their weight follows the size of the pane and the persistence, so the grid is as bright as a single display.
 The plot shows one display, Lissajous, Polar sample, Polar level, Mid/Side history, or Position histogram,
 or four of them in a grid of two rows, or of one row in a plot more than twice as wide as high.

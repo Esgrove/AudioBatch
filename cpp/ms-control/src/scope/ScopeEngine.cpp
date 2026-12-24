@@ -3,7 +3,6 @@
 #include "scope/ScopeEngine.h"
 
 #include "plugin-shared/analysis/StereoSampleFifo.h"
-#include "plugin-shared/ui/particles/ParticleLook.h"
 #include "plugin-shared/ui/particles/ParticleRenderer.h"
 #include "scope/ScopeAnalysis.h"
 
@@ -14,14 +13,6 @@ namespace esgrove::ms_control
 {
 namespace
 {
-/// Look of the scope, which draws far more particles into each place than the spectrogram that the defaults suit.
-/// It has little glow and keeps the colours of its densest content.
-constexpr plugin_shared::ParticleRendererStyle SCOPE_RENDERER_STYLE {
-    .exposure = 5.0F,
-    .glowStrength = 0.12F,
-    .haloWeight = 0.0F,
-    .highlightMix = 0.1F,
-};
 /// Time over which the frame rate is measured, in seconds.
 constexpr double FRAME_RATE_WINDOW_SECONDS {0.5};
 }  // namespace
