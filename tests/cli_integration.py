@@ -1041,13 +1041,13 @@ class CliIntegration(unittest.TestCase):
         sizes = tone.index(b"data") + 4
         samples = sizes + 4
         streamed = with_number(with_number(tone, 4, "<I", 0xFFFFFFFF), sizes, "<I", 0xFFFFFFFF)
-        self.check_damaged_source("streamed.wav", streamed, 44100, None)
-        overstated = with_number(with_number(tone, 4, "<I", len(tone) - 4), sizes, "<I", 44100 * 4 + 4)
-        self.check_damaged_source("overstated.wav", overstated, 44100, None)
+        self.check_damaged_source("streamed.wav", streamed, 44_100, None)
+        overstated = with_number(with_number(tone, 4, "<I", len(tone) - 4), sizes, "<I", 44_100 * 4 + 4)
+        self.check_damaged_source("overstated.wav", overstated, 44_100, None)
         self.check_damaged_source(
             "cut.wav",
-            tone[: samples + 20000 * 4 + 1],
-            20000,
+            tone[: samples + 20_000 * 4 + 1],
+            20_000,
             "The audio ended at sample 20000 of the 44100 the file states",
         )
 
@@ -1058,18 +1058,18 @@ class CliIntegration(unittest.TestCase):
         start = flac_frame_offset(tone, 5) + 100
         damaged[start : start + 100] = bytes(100)
         self.check_damaged_source(
-            "damaged.flac", bytes(damaged), 44100, "1 audio section(s) failed to decode, first at sample 5120"
+            "damaged.flac", bytes(damaged), 44_100, "1 audio section(s) failed to decode, first at sample 5120"
         )
         self.check_damaged_source(
             "cut.flac",
             tone[: flac_frame_offset(tone, 20) + 50],
-            20480,
+            20_480,
             "The audio ended at sample 20480 of the 44100 the file states",
         )
         self.check_damaged_source(
             "copied.flac",
             tone[: flac_frame_offset(tone, 0)] + tone[flac_frame_offset(tone, 10) :],
-            33860,
+            33_860,
             "The audio ended at sample 33860 of the 44100 the file states",
         )
 
@@ -1079,7 +1079,7 @@ class CliIntegration(unittest.TestCase):
         id3v1 = b"TAG" + b"Title".ljust(125, b"\0")
         ape = b"APETAGEX" + struct.pack("<IIII", 2000, 32, 0, 0) + bytes(8)
         for name, trailing in [("id3v1.flac", id3v1), ("ape.flac", ape + id3v1), ("other.flac", b"\xff" * 5000)]:
-            self.check_damaged_source(name, tone + trailing, 44100, None)
+            self.check_damaged_source(name, tone + trailing, 44_100, None)
 
     def test_mp3_length_counts_the_frames_that_are_present(self) -> None:
         """MPEG-2 frames hold half as many samples, and a cut file ends at its last complete frame."""
@@ -1127,8 +1127,8 @@ class CliIntegration(unittest.TestCase):
     def test_extensible_wav_reports_its_valid_bits(self) -> None:
         """Samples can use fewer bits than their container, and the output then needs only those bits."""
         subformat = bytes.fromhex("0100000000001000800000aa00389b71")
-        header = struct.pack("<HHIIHHHHI", 0xFFFE, 1, 44100, 44100 * 4, 4, 32, 22, 24, 4) + subformat
-        samples = b"".join(struct.pack("<i", int(0x400000 * math.sin(index * 0.1)) << 8) for index in range(44100))
+        header = struct.pack("<HHIIHHHHI", 0xFFFE, 1, 44_100, 44_100 * 4, 4, 32, 22, 24, 4) + subformat
+        samples = b"".join(struct.pack("<i", int(0x400000 * math.sin(index * 0.1)) << 8) for index in range(44_100))
         chunks = b"fmt " + struct.pack("<I", len(header)) + header + b"data" + struct.pack("<I", len(samples)) + samples
         source = self.audio / "valid_bits.wav"
         source.write_bytes(b"RIFF" + struct.pack("<I", len(chunks) + 4) + b"WAVE" + chunks)
