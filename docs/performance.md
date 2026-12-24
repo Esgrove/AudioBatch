@@ -403,6 +403,12 @@ Its validation-contract identity prevents comparisons against incompatible legac
 Report extraction scans retained diagnostic streams incrementally and rejects JSON markers larger than 64 MiB.
 Native Windows execution and performance remain unverified by the macOS metadata-only cross-checks.
 
+The fades at the start, pause, and stop of playback without a chain cost one gain step per frame in the Rust callback.
+Twelve pairs on Windows x86-64 at 48 kHz with 64-frame blocks raised its median from about 0.68 to 0.90 microseconds,
+and its p99 from 1.66 to 1.92 microseconds, while the deadline is 1333 microseconds.
+Through a fake chain, the median difference was inconclusive, and p99 rose from 2.83 to 2.94 microseconds.
+The steady output was identical in both.
+
 ### Criterion And Profiling
 
 Generate file inputs first as above, otherwise the file cases skip missing audio.
