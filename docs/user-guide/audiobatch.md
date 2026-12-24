@@ -14,6 +14,7 @@ This guide covers both, and says where they differ.
 ### Measure a folder
 
 1. Press Cmd+O (Ctrl+O on Windows) and choose a folder, or drop files and folders on the window.
+   A dropped folder replaces the list, unless you hold Shift. Dropped files are added to it.
 2. Wait until every row shows its levels. A file is measured once and remembered until it changes.
 3. Click a column to sort by it, such as **LUFS** to find the loudest and the quietest files.
 
@@ -54,6 +55,7 @@ Right-click a file for everything that you can do with it.
 The last six are hidden at first.
 Removing a file from the list never deletes it.
 **Move Selected to Trash** does.
+A removed file also stays out of the list when you rescan. Add it again to bring it back.
 
 ### Preview
 
@@ -114,6 +116,7 @@ You can reorder them, turn each one on and off, and open its window.
 - **Presets** save the chain with all plugin settings. The two versions cannot read each other's presets.
 - **Preview Plugin Chain** plays the file through the chain while you change it.
 - **Compensate Preview Plugin Latency** keeps the sound in step with the waveform.
+  Without it, playback starts at once with the delay of the plugins, and the playhead waits until the file is heard.
 - **Normalize** beside Process applies the normalization gain before the first plugin.
   The gain of a file, when it has one, is used instead.
 
@@ -152,7 +155,8 @@ Rendering files is not live, and AudioBatch removes all latency, so latency is n
 - Normalizing keeps the sample rate, and the bit depth where AIFF supports it.
   32-bit float becomes 24-bit, and MP3 becomes 16-bit.
 - Another file with the name of the output is kept, unless **Overwrite** is on.
-- If the tags cannot be copied, the original stays as it was.
+- The output keeps the tags of every format, and the names, notes, and markers of an AIFF file.
+  If the tags cannot be copied, the original stays as it was.
 - **Cancel Run** keeps the finished files and leaves the others untouched.
 
 On Windows, drives without a recycle bin, such as network shares, cannot take the original.

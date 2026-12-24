@@ -275,7 +275,8 @@ The originals go to the system trash, but back up important files first.</p>
 <h2 id="quick-start">Quick start</h2>
 <h3 id="measure-a-folder">Measure a folder</h3>
 <ol>
-<li>Press Cmd+O (Ctrl+O on Windows) and choose a folder, or drop files and folders on the window.</li>
+<li>Press Cmd+O (Ctrl+O on Windows) and choose a folder, or drop files and folders on the window.
+A dropped folder replaces the list, unless you hold Shift. Dropped files are added to it.</li>
 <li>Wait until every row shows its levels. A file is measured once and remembered until it changes.</li>
 <li>Click a column to sort by it, such as <strong>LUFS</strong> to find the loudest and the quietest files.</li>
 </ol>
@@ -311,7 +312,8 @@ Right-click a file for everything that you can do with it.</p>
 </div>
 <p>The last six are hidden at first.
 Removing a file from the list never deletes it.
-<strong>Move Selected to Trash</strong> does.</p>
+<strong>Move Selected to Trash</strong> does.
+A removed file also stays out of the list when you rescan. Add it again to bring it back.</p>
 <h3 id="preview">Preview</h3>
 <p>Click the waveform or press Space to play the file.
 <strong>Preview view</strong> shows the waveform, the spectrogram, or both.</p>
@@ -361,7 +363,8 @@ You can reorder them, turn each one on and off, and open its window.</p>
 <ul>
 <li><strong>Presets</strong> save the chain with all plugin settings. The two versions cannot read each other's presets.</li>
 <li><strong>Preview Plugin Chain</strong> plays the file through the chain while you change it.</li>
-<li><strong>Compensate Preview Plugin Latency</strong> keeps the sound in step with the waveform.</li>
+<li><strong>Compensate Preview Plugin Latency</strong> keeps the sound in step with the waveform.
+Without it, playback starts at once with the delay of the plugins, and the playhead waits until the file is heard.</li>
 <li><strong>Normalize</strong> beside Process applies the normalization gain before the first plugin.
 The gain of a file, when it has one, is used instead.</li>
 </ul>
@@ -427,7 +430,8 @@ Rendering files is not live, and AudioBatch removes all latency, so latency is n
 <li>Normalizing keeps the sample rate, and the bit depth where AIFF supports it.
 32-bit float becomes 24-bit, and MP3 becomes 16-bit.</li>
 <li>Another file with the name of the output is kept, unless <strong>Overwrite</strong> is on.</li>
-<li>If the tags cannot be copied, the original stays as it was.</li>
+<li>The output keeps the tags of every format, and the names, notes, and markers of an AIFF file.
+If the tags cannot be copied, the original stays as it was.</li>
 <li><strong>Cancel Run</strong> keeps the finished files and leaves the others untouched.</li>
 </ul>
 <p>On Windows, drives without a recycle bin, such as network shares, cannot take the original.
