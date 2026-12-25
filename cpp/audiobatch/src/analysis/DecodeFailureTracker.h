@@ -29,6 +29,13 @@ public:
         totalSamples(audioReader.lengthInSamples)
     {}
 
+    ~DecodeFailureTracker() = default;
+
+    DecodeFailureTracker(const DecodeFailureTracker&) = delete;
+    DecodeFailureTracker(DecodeFailureTracker&&) = delete;
+    DecodeFailureTracker& operator=(const DecodeFailureTracker&) = delete;
+    DecodeFailureTracker& operator=(DecodeFailureTracker&&) = delete;
+
     /// Returns the user-facing error after recordBlock returned false.
     [[nodiscard]] juce::String getErrorMessage() const
     {
@@ -100,14 +107,14 @@ public:
     static constexpr int MAXIMUM_CONSECUTIVE_FAILURES {3};
 
 private:
-    /// Missing audio up to a tenth of a second is not reported, since encoders and tags round the stated length.
-    static constexpr juce::int64 TRUNCATION_TOLERANCE_DIVISOR {10};
-
     /// Returns the number of samples that may be missing from the end of the audio without a notice.
     [[nodiscard]] juce::int64 truncationTolerance() const noexcept
     {
         return static_cast<juce::int64>(reader.sampleRate) / TRUNCATION_TOLERANCE_DIVISOR;
     }
+
+    /// Missing audio up to a tenth of a second is not reported, since encoders and tags round the stated length.
+    static constexpr juce::int64 TRUNCATION_TOLERANCE_DIVISOR {10};
 
     /// Reader of this pass, which records the damage that it worked around.
     const juce::AudioFormatReader& reader;

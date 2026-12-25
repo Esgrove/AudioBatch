@@ -125,9 +125,6 @@ bool samplesMatch(
 class HugeAiffStream final : public juce::InputStream
 {
 public:
-    /// Frames of the file, whose two 16-bit channels take 3 GiB.
-    static constexpr std::uint32_t FRAMES {805'306'368};
-
     /// Builds the header of the file.
     HugeAiffStream()
     {
@@ -181,6 +178,9 @@ public:
         }
         return count;
     }
+
+    /// Frames of the file, whose two 16-bit channels take 3 GiB.
+    static constexpr std::uint32_t FRAMES {805'306'368};
 
 private:
     /// Bytes before the samples, with the sizes of the full file.

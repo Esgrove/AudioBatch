@@ -208,6 +208,7 @@ public:
     ) override;
 
 private:
+    /// Colours of the standard JUCE widgets, in the order of the ColourScheme constructor.
     const ColourScheme customColourScheme {
         // windowBackground
         palette_argb::GREY_DARK,
