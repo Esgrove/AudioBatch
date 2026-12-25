@@ -556,6 +556,8 @@ flowchart LR
   `updatePlaybackStatus` closes the device once nothing plays and no stop fade is left,
   unless the Audio Settings window holds it while the app is active.
   On Windows, losing the foreground suspends playback and closes the device.
+  The player polls the foreground state, and asks again when playback starts,
+  so a play command that arrives with the activation of the window is not ignored.
   Windows playback uses ASIO only.
   An unconfigured ASIO host tries other registered outputs when its default driver has no connected device.
   A saved or current selection is retained instead of switching interfaces when it fails to open.

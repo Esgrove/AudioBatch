@@ -284,7 +284,7 @@ void AudioPreviewPlayer::setDeviceSettingsActive(const bool active)
 void AudioPreviewPlayer::timerCallback()
 {
 #if JUCE_WINDOWS
-    setApplicationActive(juce::Process::isForegroundProcess());
+    setApplicationActive(isForegroundProcess());
 #endif
     updatePlaybackStatus();
 }
@@ -508,8 +508,16 @@ bool AudioPreviewPlayer::reposition(const double seconds, const bool resume)
 }
 
 /// Starts or restarts playback without allowing the waveform to bypass latency compensation.
+/// On Windows the timer follows the foreground state only at intervals,
+/// so the click or key that activates the window can arrive while the player still holds the background state.
+/// The state is asked for again here, so that play command is not ignored.
 void AudioPreviewPlayer::start()
 {
+#if JUCE_WINDOWS
+    if (!applicationActive && isForegroundProcess()) {
+        setApplicationActive(true);
+    }
+#endif
     instantiatePreviewChain(pluginPreviewEnabled);
     const utils::CallbackControlGuard control(renderingAccess);
     if (readerSource == nullptr || !applicationActive) {
@@ -583,6 +591,15 @@ void AudioPreviewPlayer::togglePlayback()
         start();
     }
 }
+
+#if defined(AUDIOBATCH_TESTING) && JUCE_WINDOWS
+/// Test-only: replaces the question whether this process owns the foreground window,
+/// which a test process never does.
+void AudioPreviewPlayer::setTestForegroundCheck(std::function<bool()> check)
+{
+    isForegroundProcess = std::move(check);
+}
+#endif
 
 #ifdef AUDIOBATCH_TESTING
 /// Test-only: blocks until the read-ahead thread has decoded the source samples after the buffered read position,

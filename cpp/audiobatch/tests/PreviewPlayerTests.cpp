@@ -674,6 +674,21 @@ void PreviewPlayerTests::testDeviceOwnership()
         expectEquals(device.opens, opensWhilePlaying);
         expectEquals(device.closes, closesWhilePlaying);
 
+#if JUCE_WINDOWS
+        beginTest("A play command that arrives with the activation of the window starts playback");
+        // The timer follows the foreground state at intervals, so a click or key
+        // that activates the window can reach the player while it still holds the state of the background.
+        player.stop();
+        player.setApplicationActive(false);
+        player.setTestForegroundCheck([] { return false; });
+        player.start();
+        expect(!player.isPlaying(), "a background process does not start playback");
+        player.setTestForegroundCheck([] { return true; });
+        player.start();
+        expect(player.isPlaying());
+        expect(player.getDeviceManager().getCurrentAudioDevice() != nullptr);
+#endif
+
         beginTest("Shutdown balances all device opens even if playback is still active");
         player.start();
         expect(player.isPlaying());

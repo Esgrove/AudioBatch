@@ -102,6 +102,9 @@ public:
     void renderTestCallback(float* const* outputChannels, int outputChannelCount, int sampleCount);
     void setTestCallbackChain(std::vector<juce::AudioPluginInstance*> processors);
     void setTestCallbackInput(juce::AudioSource& input, double durationSeconds, int channels, double rate, int block);
+#if JUCE_WINDOWS
+    void setTestForegroundCheck(std::function<bool()> check);
+#endif
 #endif
 
     [[nodiscard]] double getCurrentPosition() const;
@@ -215,6 +218,11 @@ private:
 
     /// Device state saved by an earlier session, used and cleared by the first open.
     std::unique_ptr<juce::XmlElement> savedDeviceState;
+#if JUCE_WINDOWS
+    /// Tells whether this process owns the foreground window, which decides whether the app holds the device.
+    /// Windows reports no activation to the player, so the player asks. Tests replace the question.
+    std::function<bool()> isForegroundProcess {juce::Process::isForegroundProcess};
+#endif
 
     /// False in the background, where the app gives up the device.
     bool applicationActive {true};
