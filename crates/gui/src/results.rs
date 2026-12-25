@@ -292,9 +292,9 @@ pub struct RowMenuState {
     pub action_context: Option<FocusHandle>,
     /// True when no analysis, normalization, or plugin processing is running.
     pub idle: bool,
-    /// True when a normalization could start now.
+    /// True when a normalization could start now, whatever is selected.
     pub can_normalize: bool,
-    /// True when plugin processing could start now, with an enabled plugin in the chain.
+    /// True when plugin processing could start now, with an enabled plugin in the chain, whatever is selected.
     pub can_process: bool,
     /// Normalization target shown in the normalize item, for example "-14.0 LUFS".
     pub normalize_target: String,
@@ -1221,14 +1221,14 @@ impl ResultsDelegate {
     /// The items, labels, and order match the C++ file menu, since both applications offer the same file actions.
     /// The one difference is Normalization Format Support, because this application has no such dialog.
     /// Every item acts on the whole selection, which right-clicking an unselected row first replaces with that row.
+    /// Normalize and Process are enabled by the rule of their menu bar commands:
+    /// the main view tells whether a run could start, and the selection is judged here, when the menu is built,
+    /// because the right-click can replace the selection after the main view last passed its state.
     fn fill_row_menu(&self, menu: PopupMenu) -> PopupMenu {
         let state = &self.row_menu;
         let selected = self.selected_paths();
         let any_exists = selected.iter().any(|path| path.exists());
         let any_parent_folder = selected.iter().any(|path| path.parent().is_some_and(Path::is_dir));
-        let any_normalizable = selected
-            .iter()
-            .any(|path| self.row_for(path).and_then(ResultRow::ready_record).is_some());
         let any_custom_gain = selected.iter().any(|path| {
             self.row_for(path)
                 .and_then(|row| row.record.as_ref())
@@ -1245,13 +1245,13 @@ impl ResultsDelegate {
             .menu_with_disabled(
                 format!("Normalize to {}", state.normalize_target),
                 Box::new(NormalizeSelected),
-                !(state.can_normalize && any_normalizable),
+                !(state.can_normalize && self.selection_is_normalizable()),
             )
             .separator()
             .menu_with_disabled(
                 "Process With Plugin Chain",
                 Box::new(ProcessSelected),
-                !(state.can_process && any_normalizable),
+                !(state.can_process && self.selection_is_processable()),
             )
             .menu_with_disabled("Clear Per-file Gain", Box::new(ClearCustomGain), !any_custom_gain)
             .separator()
