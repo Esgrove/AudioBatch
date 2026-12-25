@@ -366,6 +366,8 @@ fn try_process_file(
     if !(1..=MAXIMUM_CHANNELS).contains(&channels) {
         return Err(ProcessingError::Channels { channels });
     }
+    // Created before the chain renders, so a folder that cannot publish the output fails at once.
+    let temporary = create_rendering_output(source, &output).map_err(ProcessingError::CreateOutput)?;
 
     let mut rendered = render_chain_to_file(
         &mut decoder,
@@ -381,7 +383,6 @@ fn try_process_file(
     // Closes the source before it may be replaced in place, since Windows cannot replace an open file.
     drop(decoder);
     let final_frames = rendered.final_frames();
-    let temporary = create_rendering_output(source, &output).map_err(ProcessingError::CreateOutput)?;
     let clipped = write_final_output(
         &mut rendered,
         temporary.as_file(),
