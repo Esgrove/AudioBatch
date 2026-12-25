@@ -61,7 +61,7 @@ enum MeasurementError {
 
 impl MeasurementError {
     /// Returns the classification that determines whether a failed analysis can be cached.
-    const fn kind(&self) -> AnalysisError {
+    fn kind(&self) -> AnalysisError {
         match self {
             Self::Decode(error) => error.analysis_kind(),
             Self::Analysis(failure) => failure.kind,

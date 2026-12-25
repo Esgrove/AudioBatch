@@ -745,10 +745,17 @@ impl AudioFileDecoder {
 
 impl DecodeError {
     /// Returns the analysis classification used by the cache.
+    ///
+    /// A read that fails while the container is identified says nothing about the format,
+    /// so it is unreadable like a file that cannot be opened, and is tried again on the next run.
+    /// A file that ends before it can be identified fails the same way every time, and stays unsupported.
     #[must_use]
-    pub const fn analysis_kind(&self) -> AnalysisError {
+    pub fn analysis_kind(&self) -> AnalysisError {
         match self {
             Self::Open(_) => AnalysisError::Unreadable,
+            Self::Probe(SymphoniaError::IoError(error)) if error.kind() != ErrorKind::UnexpectedEof => {
+                AnalysisError::Unreadable
+            }
             Self::NonFinitePcm | Self::Probe(_) | Self::MissingTrack | Self::Parameters | Self::Codec(_) => {
                 AnalysisError::Unsupported
             }
@@ -1061,6 +1068,8 @@ mod test_audio_file_decoder {
         assert_eq!(error.to_string(), "File could not be opened for reading");
         assert_eq!(error.source().expect("I/O cause").to_string(), "permission denied");
         assert_eq!(DecodeError::MissingTrack.analysis_kind(), AnalysisError::Unsupported);
+        let unsupported = DecodeError::Probe(SymphoniaError::Unsupported("no format"));
+        assert_eq!(unsupported.analysis_kind(), AnalysisError::Unsupported);
         let error = DecodeError::PacketLimit {
             position: 30,
             total: Some(1000),
@@ -1069,6 +1078,26 @@ mod test_audio_file_decoder {
         assert_eq!(error.analysis_kind(), AnalysisError::DecodeFailed);
         assert_eq!(error.to_string(), "Audio decoding failed at sample 30 of 1000");
         assert!(error.source().is_some());
+    }
+
+    #[test]
+    fn a_read_failure_while_probing_is_unreadable_and_a_short_file_is_unsupported() {
+        for kind in [ErrorKind::Other, ErrorKind::PermissionDenied, ErrorKind::TimedOut] {
+            let error = DecodeError::Probe(SymphoniaError::IoError(std::io::Error::new(kind, "read failed")));
+            assert_eq!(error.analysis_kind(), AnalysisError::Unreadable, "{kind:?}");
+            assert!(!error.analysis_kind().is_repeatable());
+            assert_eq!(error.to_string(), "Unsupported or unreadable audio file");
+        }
+        let short = DecodeError::Probe(SymphoniaError::IoError(ErrorKind::UnexpectedEof.into()));
+        assert_eq!(short.analysis_kind(), AnalysisError::Unsupported);
+        assert!(short.analysis_kind().is_repeatable());
+
+        // A file that really ends before its format is known takes the same path.
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = directory.path().join("short.wav");
+        std::fs::write(&path, b"RIFF").expect("writes");
+        let error = AudioFileDecoder::open(&path).err().expect("short file fails");
+        assert_eq!(error.analysis_kind(), AnalysisError::Unsupported, "{error:?}");
     }
 
     #[test]
