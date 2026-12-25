@@ -35,11 +35,7 @@ fn main() -> ExitCode {
         return ExitCode::from(u8::try_from(run_scan_worker()).unwrap_or(EXIT_USAGE_ERROR));
     }
 
-    if let Err(error) = audiobatch_core::storage::StoragePaths::from_environment() {
-        let _ = write_error!(&mut io::stderr(), "{error:#}");
-        return ExitCode::from(EXIT_USAGE_ERROR);
-    }
-
+    // Help and version only print, so they need no application storage and are not stopped by an invalid root.
     let args = match CliArgs::try_parse() {
         Ok(args) => args,
         Err(error) if matches!(error.kind(), ErrorKind::DisplayHelp | ErrorKind::DisplayVersion) => {
@@ -47,6 +43,9 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         Err(error) => {
+            if let Err(code) = require_valid_storage_root() {
+                return code;
+            }
             open_log_file();
             let message = error.render().to_string();
             let first_line = message.lines().next().unwrap_or_default();
@@ -56,8 +55,11 @@ fn main() -> ExitCode {
         }
     };
 
-    // Like help and version, the completion script leaves no log file.
+    // Like help and version, the completion script leaves no log file and uses no application storage.
     if !matches!(args.command, Some(CliCommand::Completion { .. })) {
+        if let Err(code) = require_valid_storage_root() {
+            return code;
+        }
         open_log_file();
     }
 
@@ -106,6 +108,19 @@ fn main() -> ExitCode {
 
     drop(output);
     run_audio_command(&args, &mut io::stdout(), &mut log)
+}
+
+/// Reports an invalid `AUDIOBATCH_DATA_ROOT` and returns the exit code of the failed command.
+///
+/// Every command that logs or stores data calls this before its first write,
+/// so an invalid explicit root never falls back to the normal application storage.
+fn require_valid_storage_root() -> Result<(), ExitCode> {
+    audiobatch_core::storage::StoragePaths::from_environment()
+        .map(drop)
+        .map_err(|error| {
+            let _ = write_error!(&mut io::stderr(), "{error:#}");
+            ExitCode::from(EXIT_USAGE_ERROR)
+        })
 }
 
 /// Installs cancellation and runs either shared analysis or plugin processing with isolated storage when configured.
