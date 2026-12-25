@@ -55,6 +55,8 @@ INTERRUPTED_EXIT_CODE = 130
 # A folder of this length holds files whose path is longer than the 260 characters of the classic Windows limit.
 LONG_PATH_FOLDER_LENGTH = 235
 PLUGIN_SCAN_COPIES = 6
+# Invocations that only print, so they need no application storage.
+STORAGE_FREE_COMMANDS = (("--help",), ("--version",), ("list", "--help"), ("completion", "bash"))
 # serde_json writes a number without an exponent when its decimal point falls in this range.
 SERDE_PLAIN_MAXIMUM_EXPONENT = 16
 SERDE_PLAIN_MINIMUM_EXPONENT = -5
@@ -625,6 +627,18 @@ class CliIntegration(unittest.TestCase):
                 assert "AUDIOBATCH_DATA_ROOT" in result.stderr
                 assert not (self.audio / "relative-storage").exists()
                 assert not self.storage.exists()
+
+    def test_commands_without_storage_ignore_an_invalid_storage_root(self) -> None:
+        """Help, version, and completion scripts touch no application storage, so an invalid root does not stop them."""
+        valid = {arguments: self.invoke(*arguments).stdout for arguments in STORAGE_FREE_COMMANDS}
+        for root in ("relative-storage", ""):
+            for arguments, expected in valid.items():
+                with self.subTest(root=root, arguments=arguments):
+                    result = self.invoke(*arguments, data_root=root)
+                    assert result.stdout == expected
+                    assert result.stderr == ""
+                    assert not (self.audio / "relative-storage").exists()
+        assert not self.storage.exists()
 
     def test_source_metric_fields_and_cache_roundtrip(self) -> None:
         """Both executable front ends expose independent source statistics without gain projections."""
