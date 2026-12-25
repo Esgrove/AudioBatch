@@ -91,7 +91,7 @@ pub fn compare_natural(first: &str, second: &str) -> Ordering {
                 } else {
                     let ordering = character_rank(first_char)
                         .cmp(&character_rank(second_char))
-                        .then_with(|| first_char.to_lowercase().cmp(second_char.to_lowercase()));
+                        .then_with(|| lowercase(first_char).cmp(&lowercase(second_char)));
                     if ordering != Ordering::Equal {
                         return ordering;
                     }
@@ -112,6 +112,15 @@ const fn character_rank(character: char) -> u8 {
         _ if character.is_ascii() && !character.is_ascii_alphanumeric() => 1,
         _ => 2,
     }
+}
+
+/// Returns the lowercase form of a letter as one character, or the character itself when it has none.
+///
+/// Unicode writes the lowercase form of the dotted capital I as an i and a combining dot.
+/// Only the i is kept, so every letter compares as one character, and that letter is an i in another case,
+/// as in the C++ application.
+fn lowercase(character: char) -> char {
+    character.to_lowercase().next().unwrap_or(character)
 }
 
 /// Borrows the leading ASCII digit run and advances the remaining string on a UTF-8 boundary.
@@ -197,7 +206,8 @@ mod test_natural_order {
     fn unicode_case_and_equal_folded_names_keep_original_string_order() {
         for (first, second, expected) in [
             ("Ä2", "ä10", Ordering::Less),
-            ("İ2", "i10", Ordering::Greater),
+            ("İ2", "i10", Ordering::Less),
+            ("İ", "i", "İ".cmp("i")),
             ("Ä2", "ä2", "Ä2".cmp("ä2")),
             ("Track 2", "track 2", "Track 2".cmp("track 2")),
         ] {
@@ -304,7 +314,7 @@ mod test_order_properties {
     fn records() -> impl Strategy<Value = Vec<AnalysisRecord>> {
         prop::collection::vec(
             (
-                "[aAbBäÄ]{0,2}[0-9]{0,3}[ _.~:-]?[aB0-9]{0,2}",
+                "[aAbBäÄiIİ]{0,2}[0-9]{0,3}[ _.~:-]?[aB0-9]{0,2}",
                 "[a-c/\\\\ !2]{0,4}",
                 prop_oneof![Just(0.5_f32), Just(-0.5), -1.0_f32..1.0],
                 prop_oneof![Just(-14.0), Just(-70.0), -60.0..0.0_f64],
