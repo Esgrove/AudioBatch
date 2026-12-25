@@ -19,7 +19,7 @@ use lofty::config::{ParseOptions, ParsingMode};
 use lofty::file::{AudioFile, FileType, TaggedFile};
 use lofty::flac::FlacFile;
 use lofty::id3::v2::util::synchsafe::UnsynchronizedStream;
-use lofty::id3::v2::{Frame, GeneralEncapsulatedObject, Id3v2Tag};
+use lofty::id3::v2::{Frame, GeneralEncapsulatedObject, Id3v2Tag, Id3v2Version};
 use lofty::iff::aiff::AiffFile;
 use lofty::iff::wav::WavFile;
 use lofty::mp4::{AtomData, AtomIdent, Mp4File};
@@ -49,6 +49,9 @@ const ID3_SYNC_SAFE_VALUE_MASK: usize = 0x7f;
 const TRACK_TEXT_MAXIMUM_BYTES: usize = 32_768;
 /// Most values one track information property may hold before the whole property is ignored.
 const TRACK_PROPERTY_MAXIMUM_VALUES: usize = 4096;
+/// Frames of `ID3v2.2` and `ID3v2.3` that `ID3v2.4` has no place for.
+/// lofty has already folded a valid `TDAT` and `TIME` into `TDRC`, and keeps the others under their old ids.
+const OBSOLETE_ID3_FRAMES: [&str; 6] = ["EQUA", "RVAD", "TDAT", "TIME", "TRDA", "TSIZ"];
 /// Number of leading digits of a date that make up its year.
 const YEAR_DIGITS: usize = 4;
 /// Fourcc of the MP4 tempo atom.
@@ -347,6 +350,7 @@ pub(crate) fn read_ape_tag(path: &Path) -> Option<ApeTag> {
 ///
 /// Other formats, and files without a tag, return none.
 /// When lofty rejects the tag, the frames it accepts on their own are kept, as `read_salvaged_id3v2` describes.
+/// A tag older than `ID3v2.4` comes without the frames that version dropped, as `without_obsolete_frames` describes.
 ///
 /// # Errors
 ///
@@ -364,7 +368,7 @@ pub(crate) fn salvage_frames(raw: &RawId3Tag, pictures: bool) -> Id3v2Tag {
     for frame in raw.frames() {
         match decode_isolated_frame(raw.header, frame, options) {
             Ok(Some(tag)) => {
-                for decoded in tag {
+                for decoded in without_obsolete_frames(tag) {
                     salvaged.insert(decoded);
                 }
             }
@@ -732,10 +736,23 @@ fn read_id3v2_with_pictures(path: &Path, pictures: bool) -> Result<Option<Id3v2T
         Some("wav" | "wave" | "bwf") => WavFile::read_from(&mut file, options).map(|wav| wav.id3v2().cloned()),
         _ => return Ok(None),
     };
-    parsed.or_else(|error| {
+    parsed.map(|tag| tag.map(without_obsolete_frames)).or_else(|error| {
         tracing::warn!("Lofty rejected the file, so its ID3 frames are read one at a time: {error}");
         read_salvaged_id3v2(path, pictures)
     })
+}
+
+/// Removes the frames that `ID3v2.4` dropped from a tag read from an older version.
+///
+/// lofty presents every tag as `ID3v2.4` and writes those frames back under ids that version does not define,
+/// so a tag copied onto an `ID3v2.4` output would carry them.
+/// The output of both applications leaves them out, which `scripts/compare_outputs.py` compares frame by frame.
+/// A tag written as `ID3v2.4` keeps a frame with one of those ids, as any other frame the version does not define.
+fn without_obsolete_frames(mut tag: Id3v2Tag) -> Id3v2Tag {
+    if tag.original_version() != Id3v2Version::V4 {
+        tag.retain(|frame| !OBSOLETE_ID3_FRAMES.contains(&frame.id_str()));
+    }
+    tag
 }
 
 /// Reads the `ID3v2` frames of an MP3, AIFF, or WAV file one at a time, skipping the frames lofty rejects.

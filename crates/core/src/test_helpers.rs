@@ -148,6 +148,30 @@ pub fn raw_id3v24_tag(frames: &[RawId3Frame<'_>]) -> Vec<u8> {
     tag
 }
 
+/// Encodes an `ID3v2.3` tag from raw frames, whose frame sizes are plain big-endian numbers,
+/// so a test can include the frames that `ID3v2.4` dropped.
+pub fn raw_id3v23_tag(frames: &[RawId3Frame<'_>]) -> Vec<u8> {
+    let mut encoded = Vec::new();
+    for frame in frames {
+        let length = u32::try_from(frame.body.len()).expect("small test frame");
+        encoded.extend_from_slice(frame.id);
+        encoded.extend_from_slice(&length.to_be_bytes());
+        encoded.extend_from_slice(&[0, frame.format_flags]);
+        encoded.extend_from_slice(frame.body);
+    }
+    let mut tag = b"ID3\x03\0\0".to_vec();
+    tag.extend_from_slice(&syncsafe(encoded.len()));
+    tag.extend_from_slice(&encoded);
+    tag
+}
+
+/// Returns the body of a Latin-1 text frame, the encoding every `ID3v2` version reads.
+pub fn id3_latin1_text_body(text: &str) -> Vec<u8> {
+    let mut body = vec![0];
+    body.extend_from_slice(text.as_bytes());
+    body
+}
+
 /// Returns the body of a UTF-8 `ID3v2.4` text frame.
 pub fn id3_text_body(text: &str) -> Vec<u8> {
     let mut body = vec![3];

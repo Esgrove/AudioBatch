@@ -2,6 +2,7 @@
 //!
 //! A source with its own `ID3v2` tag, such as an MP3, AIFF, or WAV file, has that tag copied frame by frame,
 //! so custom frames and Serato `GEOB` frames survive unchanged.
+//! A tag older than `ID3v2.4` is copied without the frames that version dropped, such as `RVAD` and `TSIZ`.
 //! Other sources go through lofty's format-independent tag.
 //! The Vorbis comments of FLAC and Ogg files are read directly, so the vendor string is not copied as a tag.
 //! Vorbis comment fields and iTunes fields of MP4 files without an `ID3v2` mapping become `TXXX` frames,
@@ -475,7 +476,20 @@ mod test_copy_metadata {
 
     use super::*;
     use crate::aiff::AiffWriter;
-    use crate::test_helpers::{RawId3Frame, id3_text_body, mp3_with_raw_id3, proptest_config, raw_id3v24_tag};
+    use crate::test_helpers::{
+        RawId3Frame, id3_latin1_text_body, id3_text_body, mp3_with_raw_id3, proptest_config, raw_id3v23_tag,
+        raw_id3v24_tag,
+    };
+
+    /// Frames of `ID3v2.3` that `ID3v2.4` has no place for, with a body each.
+    const OBSOLETE_FRAMES: [(&[u8; 4], &[u8]); 6] = [
+        (b"EQUA", &[16, 0x80, 0x64, 0, 3]),
+        (b"RVAD", &[3, 16, 0, 1, 0, 1, 0, 2, 0, 2]),
+        (b"TDAT", b"\x001503"),
+        (b"TIME", b"\x001245"),
+        (b"TRDA", b"\x0015th March"),
+        (b"TSIZ", b"\x001234"),
+    ];
 
     /// Writes a short silent AIFF file to receive metadata.
     fn write_destination(path: &Path) {
@@ -571,6 +585,117 @@ mod test_copy_metadata {
         let tag = read_aiff_tag(&destination).expect("has a tag");
         assert_eq!(tag.title().as_deref(), Some("Original"));
         assert_eq!(geob_descriptions(&tag), vec!["Serato Markers2".to_string()]);
+    }
+
+    /// Returns the frame ids of a tag in sorted order.
+    fn frame_ids(tag: &Id3v2Tag) -> Vec<String> {
+        let mut ids: Vec<String> = tag.into_iter().map(|frame| frame.id_str().to_owned()).collect();
+        ids.sort();
+        ids
+    }
+
+    #[test]
+    fn frames_that_id3v24_dropped_are_not_copied_from_an_older_tag() {
+        let directory = tempfile::tempdir().expect("creates directory");
+        let title = id3_latin1_text_body("Dated");
+        let year = id3_latin1_text_body("2001");
+        let mut frames = vec![
+            RawId3Frame {
+                id: b"TIT2",
+                format_flags: 0,
+                body: &title,
+            },
+            RawId3Frame {
+                id: b"TYER",
+                format_flags: 0,
+                body: &year,
+            },
+        ];
+        frames.extend(OBSOLETE_FRAMES.iter().map(|(id, body)| RawId3Frame {
+            id,
+            format_flags: 0,
+            body,
+        }));
+        let source = mp3_with_raw_id3(
+            &directory,
+            "sine_mono_11025_32k.mp3",
+            "legacy.mp3",
+            &raw_id3v23_tag(&frames),
+        );
+        let destination = directory.path().join("copy.aif");
+        write_destination(&destination);
+
+        copy_metadata(&source, &destination).expect("copies");
+
+        let tag = read_aiff_tag(&destination).expect("has a tag");
+        assert_eq!(frame_ids(&tag), ["TDRC", "TIT2"]);
+        assert_eq!(recording_date(&tag).as_deref(), Some("2001-03-15T12:45"));
+    }
+
+    #[test]
+    fn a_date_that_cannot_join_the_year_is_dropped_with_its_frame() {
+        let directory = tempfile::tempdir().expect("creates directory");
+        let title = id3_latin1_text_body("Undated");
+        let source = mp3_with_raw_id3(
+            &directory,
+            "sine_mono_11025_32k.mp3",
+            "legacy.mp3",
+            &raw_id3v23_tag(&[
+                RawId3Frame {
+                    id: b"TIT2",
+                    format_flags: 0,
+                    body: &title,
+                },
+                RawId3Frame {
+                    id: b"TDAT",
+                    format_flags: 0,
+                    body: b"\x001503",
+                },
+                RawId3Frame {
+                    id: b"TIME",
+                    format_flags: 0,
+                    body: b"\x001245",
+                },
+            ]),
+        );
+        let destination = directory.path().join("copy.aif");
+        write_destination(&destination);
+
+        copy_metadata(&source, &destination).expect("copies");
+
+        let tag = read_aiff_tag(&destination).expect("has a tag");
+        assert_eq!(frame_ids(&tag), ["TIT2"]);
+    }
+
+    #[test]
+    fn an_id3v24_source_keeps_frames_with_the_dropped_ids() {
+        let directory = tempfile::tempdir().expect("creates directory");
+        let title = id3_text_body("Current");
+        let size = id3_text_body("1234");
+        let source = mp3_with_raw_id3(
+            &directory,
+            "sine_mono_11025_32k.mp3",
+            "current.mp3",
+            &raw_id3v24_tag(&[
+                RawId3Frame {
+                    id: b"TIT2",
+                    format_flags: 0,
+                    body: &title,
+                },
+                RawId3Frame {
+                    id: b"TSIZ",
+                    format_flags: 0,
+                    body: &size,
+                },
+            ]),
+        );
+        let destination = directory.path().join("copy.aif");
+        write_destination(&destination);
+
+        copy_metadata(&source, &destination).expect("copies");
+
+        let tag = read_aiff_tag(&destination).expect("has a tag");
+        assert_eq!(frame_ids(&tag), ["TIT2", "TSIZ"]);
     }
 
     #[test]
@@ -757,6 +882,41 @@ mod test_copy_metadata {
 
             let copied = read_aiff_tag(&destination).and_then(|tag| recording_date(&tag));
             prop_assert_eq!(copied, Some(date));
+        }
+
+        #[test]
+        fn no_dropped_frame_survives_any_older_tag(
+            selected in proptest::collection::vec(any::<bool>(), OBSOLETE_FRAMES.len()),
+            with_year in any::<bool>(),
+        ) {
+            let directory = tempfile::tempdir().expect("creates directory");
+            let title = id3_latin1_text_body("Kept");
+            let year = id3_latin1_text_body("1999");
+            let mut frames = vec![RawId3Frame { id: b"TIT2", format_flags: 0, body: &title }];
+            if with_year {
+                frames.push(RawId3Frame { id: b"TYER", format_flags: 0, body: &year });
+            }
+            frames.extend(
+                OBSOLETE_FRAMES
+                    .iter()
+                    .zip(&selected)
+                    .filter(|(_, selected)| **selected)
+                    .map(|((id, body), _)| RawId3Frame { id, format_flags: 0, body }),
+            );
+            let source = mp3_with_raw_id3(
+                &directory,
+                "sine_mono_11025_32k.mp3",
+                "legacy.mp3",
+                &raw_id3v23_tag(&frames),
+            );
+            let destination = directory.path().join("copy.aif");
+            write_destination(&destination);
+
+            copy_metadata(&source, &destination).expect("copies");
+
+            let tag = read_aiff_tag(&destination).expect("has a tag");
+            let expected: &[&str] = if with_year { &["TDRC", "TIT2"] } else { &["TIT2"] };
+            prop_assert_eq!(frame_ids(&tag), expected);
         }
     }
 }
