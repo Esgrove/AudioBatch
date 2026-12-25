@@ -20,7 +20,7 @@ use gpui_kit::{
 use vst3_host::UiThread;
 
 use super::AppView;
-use crate::settings::{GuiSettings, PreviewViewMode};
+use crate::settings::{GuiSettings, PreviewViewMode, ThemePreference};
 use crate::settings_window::{
     SETTINGS_HEIGHT, SETTINGS_TITLE, SETTINGS_WIDTH, SettingsEvent, SettingsSnapshot, SettingsView,
 };
@@ -213,6 +213,13 @@ impl AppView {
         self.apply_settings(settings, cx);
     }
 
+    /// Saves the theme choice of the Options menu and applies it to every window.
+    pub(super) fn set_theme(&mut self, preference: ThemePreference, cx: &mut Context<Self>) {
+        let mut settings = self.settings.clone();
+        settings.theme = preference;
+        self.apply_settings(settings, cx);
+    }
+
     /// Shows or hides source sample-peak overload indicators without changing true peaks or lines.
     pub(super) fn toggle_sample_overloads(&mut self, cx: &mut Context<Self>) {
         let mut settings = self.settings.clone();
@@ -378,6 +385,7 @@ impl AppView {
             );
         });
         self.menu_state.preview_view_mode = settings.preview_view_mode;
+        self.menu_state.theme = settings.theme;
         self.menu_state.show_sample_overloads = settings.show_sample_overloads;
         self.menu_state.show_true_peak_overloads = settings.show_true_peak_overloads;
         self.menu_state.show_overload_lines = settings.show_overload_lines;
@@ -390,6 +398,9 @@ impl AppView {
         self.menu_state.continue_playback = settings.continue_playback;
         self.menu_state.play_from_first_cue_point = settings.play_from_first_cue_point;
         self.refresh_menus(cx);
+        if settings.theme != self.settings.theme {
+            crate::theme::apply_preference(settings.theme, cx);
+        }
         let artwork_changed = settings.show_album_artwork != self.settings.show_album_artwork;
         self.settings = settings;
         self.update_gain_prediction(cx);
@@ -545,6 +556,7 @@ fn merge_settings_window(current: &GuiSettings, previous: &GuiSettings, changed:
         show_gain_adjusted_metrics,
         loudness_minimum,
         loudness_maximum,
+        theme,
     );
     if changed.output_device != previous.output_device {
         merged.sample_rate = changed.sample_rate;
@@ -729,7 +741,8 @@ mod test_settings_merge {
             serato_waveform_colours: false,
             ..previous.clone()
         };
-        let edits: [fn(&mut GuiSettings); 5] = [
+        let edits: [fn(&mut GuiSettings); 6] = [
+            |settings| settings.theme = ThemePreference::Light,
             |settings| settings.preview_view_mode = PreviewViewMode::Stacked,
             |settings| settings.show_sample_overloads = false,
             |settings| settings.show_true_peak_overloads = false,

@@ -16,7 +16,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::{IndexPath, Sizable as _};
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FocusHandle, Focusable,
+    AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, EventEmitter, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, SharedString, Size,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, relative,
     rems,
@@ -24,8 +24,8 @@ use gpui_kit::{
 
 use crate::info_panel::{CORNER_RADIUS, OUTLINE_ALPHA};
 use crate::menus::{CloseAudioSettings, SETTINGS_KEY_CONTEXT};
-use crate::settings::{GuiSettings, PreviewViewMode, is_valid_loudness_range, parse_loudness_limit};
-use crate::theme::{TEXT_FONT, color, palette, tooltip, white};
+use crate::settings::{GuiSettings, PreviewViewMode, ThemePreference, is_valid_loudness_range, parse_loudness_limit};
+use crate::theme::{TEXT_FONT, color, palette, tooltip};
 
 /// Title of the window.
 pub const SETTINGS_TITLE: &str = "Audio Settings";
@@ -34,7 +34,7 @@ pub const SETTINGS_TITLE: &str = "Audio Settings";
 pub const SETTINGS_WIDTH: f32 = 600.0;
 
 /// Initial height of the window.
-pub const SETTINGS_HEIGHT: f32 = 560.0;
+pub const SETTINGS_HEIGHT: f32 = 620.0;
 
 /// Padding inside the groups, in rem.
 const PADDING: f32 = 0.75;
@@ -74,6 +74,9 @@ const BUFFER_SIZE_TOOLTIP: &str = "Smaller buffers reduce preview latency. Large
 
 /// Tooltip of the preview visualization choice.
 const PREVIEW_VIEW_TOOLTIP: &str = "Choose the source visualization and its arrangement in the preview.";
+
+/// Tooltip of the theme choice.
+const THEME_TOOLTIP: &str = "Choose the colours of the application. System follows the appearance of the computer.";
 
 /// Tooltip of the Serato waveform colours option.
 const SERATO_COLOURS_TOOLTIP: &str =
@@ -149,6 +152,8 @@ pub struct SettingsView {
     buffer_select: Entity<SelectState<Vec<SharedString>>>,
     /// Choice of the preview view mode.
     preview_view_select: Entity<SelectState<Vec<SharedString>>>,
+    /// Choice of the interface theme.
+    theme_select: Entity<SelectState<Vec<SharedString>>>,
     /// Field for the bottom of the loudness graph axis in LUFS.
     minimum_input: Entity<InputState>,
     /// Field for the top of the loudness graph axis in LUFS.
@@ -197,6 +202,16 @@ impl SettingsView {
                 cx,
             )
         });
+        let theme_select = cx.new(|cx| {
+            SelectState::new(
+                ThemePreference::ALL
+                    .map(|preference| SharedString::from(preference.label()))
+                    .to_vec(),
+                None,
+                window,
+                cx,
+            )
+        });
         let minimum_input = cx.new(|cx| InputState::new(window, cx));
         let maximum_input = cx.new(|cx| InputState::new(window, cx));
         let subscriptions = vec![
@@ -208,6 +223,7 @@ impl SettingsView {
             cx.subscribe_in(&rate_select, window, Self::on_rate_selected),
             cx.subscribe_in(&buffer_select, window, Self::on_buffer_selected),
             cx.subscribe_in(&preview_view_select, window, Self::on_preview_view_selected),
+            cx.subscribe_in(&theme_select, window, Self::on_theme_selected),
             cx.subscribe_in(&minimum_input, window, Self::on_limit_input),
             cx.subscribe_in(&maximum_input, window, Self::on_limit_input),
         ];
@@ -219,6 +235,7 @@ impl SettingsView {
             rate_select,
             buffer_select,
             preview_view_select,
+            theme_select,
             minimum_input,
             maximum_input,
             sample_rates: Vec::new(),
@@ -303,6 +320,12 @@ impl SettingsView {
             .position(|&mode| mode == self.settings.preview_view_mode);
         self.preview_view_select.update(cx, |state, cx| {
             state.set_selected_index(mode_index.map(IndexPath::new), window, cx);
+        });
+        let theme_index = ThemePreference::ALL
+            .iter()
+            .position(|&preference| preference == self.settings.theme);
+        self.theme_select.update(cx, |state, cx| {
+            state.set_selected_index(theme_index.map(IndexPath::new), window, cx);
         });
 
         set_text(
@@ -415,6 +438,30 @@ impl SettingsView {
         }
     }
 
+    /// Requests a theme while leaving the other preferences unchanged.
+    fn on_theme_selected(
+        &mut self,
+        _select: &Entity<SelectState<Vec<SharedString>>>,
+        event: &SelectEvent<Vec<SharedString>>,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let SelectEvent::Confirm(Some(label)) = event else {
+            return;
+        };
+        let Some(preference) = ThemePreference::ALL
+            .into_iter()
+            .find(|preference| preference.label() == label.as_ref())
+        else {
+            return;
+        };
+        if preference != self.settings.theme {
+            let mut settings = self.settings.clone();
+            settings.theme = preference;
+            self.send(settings, cx);
+        }
+    }
+
     /// Applies the typed loudness range when Enter is pressed or a field loses focus.
     fn on_limit_input(
         &mut self,
@@ -462,8 +509,8 @@ impl SettingsView {
     }
 
     /// Renders the device group: the output device, the sample rate, and the buffer size.
-    fn render_device_group(&self) -> Div {
-        group("Audio interface and playback")
+    fn render_device_group(&self, cx: &App) -> Div {
+        group("Audio interface and playback", cx)
             .child(choice_row(
                 "Output",
                 DEVICE_TOOLTIP,
@@ -471,6 +518,7 @@ impl SettingsView {
                     .id("output-device")
                     .small()
                     .accessibility_label("Output"),
+                cx,
             ))
             .child(choice_row(
                 "Sample rate",
@@ -479,6 +527,7 @@ impl SettingsView {
                     .id("output-sample-rate")
                     .small()
                     .accessibility_label("Sample rate"),
+                cx,
             ))
             .child(choice_row(
                 "Buffer size",
@@ -487,13 +536,14 @@ impl SettingsView {
                     .id("output-buffer-size")
                     .small()
                     .accessibility_label("Buffer size"),
+                cx,
             ))
     }
 
     /// Renders the preview group: the playback options, source visualization, and source indicators.
     fn render_preview_group(&self, cx: &Context<Self>) -> Div {
         let settings = &self.settings;
-        group("Preview preferences")
+        group("Preview preferences", cx)
             .child(choice_row(
                 "Preview view",
                 PREVIEW_VIEW_TOOLTIP,
@@ -505,6 +555,7 @@ impl SettingsView {
                             .accessibility_label("Preview view"),
                     ),
                 ),
+                cx,
             ))
             .child(Self::option(
                 "preview-plugin-chain",
@@ -559,7 +610,7 @@ impl SettingsView {
                 group.child(
                     div()
                         .text_size(rems(HEADING_FONT_SIZE))
-                        .text_color(color(palette::ORANGE_RED))
+                        .text_color(color(palette(cx).vivid))
                         .child(error),
                 )
             })
@@ -567,7 +618,7 @@ impl SettingsView {
 
     /// Keeps the independent source warning types and their shared line option on one row.
     fn render_overload_group(&self, cx: &Context<Self>) -> Div {
-        group("Source overload indicators").child(
+        group("Source overload indicators", cx).child(
             div()
                 .flex()
                 .flex_row()
@@ -600,6 +651,23 @@ impl SettingsView {
         )
     }
 
+    /// Renders the appearance group with the theme choice.
+    fn render_appearance_group(&self, cx: &App) -> Div {
+        group("Appearance", cx).child(choice_row(
+            "Theme",
+            THEME_TOOLTIP,
+            div().flex().justify_end().w_full().child(
+                div().w(relative(PREVIEW_SELECTOR_WIDTH_PROPORTION)).child(
+                    Select::new(&self.theme_select)
+                        .id("theme")
+                        .small()
+                        .accessibility_label("Theme"),
+                ),
+            ),
+            cx,
+        ))
+    }
+
     /// Renders the loudness graph toggle and its two associated axis limits.
     fn render_loudness_range(&self, cx: &Context<Self>) -> Div {
         let enabled = self.settings.show_loudness_graph;
@@ -621,12 +689,14 @@ impl SettingsView {
                 "Min (LUFS)",
                 "Minimum loudness (LUFS)",
                 &self.minimum_input,
+                cx,
             ))
             .child(limit_field(
                 "loudness-maximum",
                 "Max (LUFS)",
                 "Maximum loudness (LUFS)",
                 &self.maximum_input,
+                cx,
             ))
     }
 
@@ -671,8 +741,8 @@ impl Render for SettingsView {
             .size_full()
             .min_h_0()
             .overflow_y_scroll()
-            .bg(color(palette::GREY_DARK))
-            .text_color(color(palette::GREY_LIGHT))
+            .bg(color(palette(cx).window))
+            .text_color(color(palette(cx).text))
             .font_family(TEXT_FONT)
             .text_size(rems(FONT_SIZE))
             .child(
@@ -681,9 +751,10 @@ impl Render for SettingsView {
                     .flex_col()
                     .gap(rems(SECTION_SPACING))
                     .p_4()
-                    .child(self.render_device_group())
+                    .child(self.render_device_group(cx))
                     .child(self.render_preview_group(cx))
-                    .child(self.render_overload_group(cx)),
+                    .child(self.render_overload_group(cx))
+                    .child(self.render_appearance_group(cx)),
             )
     }
 }
@@ -736,27 +807,33 @@ fn buffer_label(frames: Option<u32>, output_rate: Option<u32>) -> SharedString {
 }
 
 /// Renders a titled group of rows on a rounded panel.
-fn group(title: &'static str) -> Div {
+fn group(title: &'static str, cx: &App) -> Div {
+    let palette = palette(cx);
     div()
         .flex()
         .flex_col()
         .gap(rems(ROW_SPACING))
         .p(rems(PADDING))
         .rounded(rems(CORNER_RADIUS * 0.0625))
-        .bg(color(palette::GREY_SEMI_DARK))
+        .bg(color(palette.panel))
         .border_1()
-        .border_color(white(OUTLINE_ALPHA))
+        .border_color(palette.overlay(OUTLINE_ALPHA))
         .child(
             div()
                 .pb(rems(0.125))
                 .text_size(rems(HEADING_FONT_SIZE))
-                .text_color(color(palette::GREY_MIDDLE_LIGHT))
+                .text_color(color(palette.text_secondary))
                 .child(title),
         )
 }
 
 /// Renders a captioned row holding a choice, with a tooltip over the whole row.
-fn choice_row(caption: &'static str, tooltip_text: &'static str, control: impl IntoElement) -> impl IntoElement {
+fn choice_row(
+    caption: &'static str,
+    tooltip_text: &'static str,
+    control: impl IntoElement,
+    cx: &App,
+) -> impl IntoElement {
     div()
         .id(ElementId::Name(caption.into()))
         .tooltip(tooltip(tooltip_text))
@@ -768,14 +845,20 @@ fn choice_row(caption: &'static str, tooltip_text: &'static str, control: impl I
             div()
                 .w(rems(CAPTION_WIDTH))
                 .flex_none()
-                .text_color(color(palette::GREY_MIDDLE_LIGHT))
+                .text_color(color(palette(cx).text_secondary))
                 .child(caption),
         )
         .child(div().flex_1().min_w_0().child(control))
 }
 
 /// Renders a captioned loudness limit field.
-fn limit_field(id: &'static str, caption: &'static str, label: &'static str, input: &Entity<InputState>) -> AnyElement {
+fn limit_field(
+    id: &'static str,
+    caption: &'static str,
+    label: &'static str,
+    input: &Entity<InputState>,
+    cx: &App,
+) -> AnyElement {
     div()
         .id(id)
         .tooltip(tooltip(LOUDNESS_LIMIT_TOOLTIP))
@@ -783,7 +866,7 @@ fn limit_field(id: &'static str, caption: &'static str, label: &'static str, inp
         .flex_row()
         .items_center()
         .gap(rems(0.375))
-        .child(div().text_color(color(palette::GREY_MIDDLE_LIGHT)).child(caption))
+        .child(div().text_color(color(palette(cx).text_secondary)).child(caption))
         .child(
             div()
                 .w(rems(LIMIT_INPUT_WIDTH))
@@ -840,7 +923,7 @@ mod integration_tests {
             cx.update_window(handle, |_, window, cx| {
                 view.update(cx, |view, cx| view.sync(&snapshot, window, cx));
                 window.render_frame(cx);
-                for label in ["Output", "Sample rate", "Buffer size", "Preview view"] {
+                for label in ["Output", "Sample rate", "Buffer size", "Preview view", "Theme"] {
                     let control = window.find_by_label(label);
                     assert_eq!(control.role(), Some(gpui_kit::Role::ComboBox), "{label}");
                 }
@@ -1031,6 +1114,28 @@ mod integration_tests {
             assert_eq!(view.read(cx).preview_view_select.entity_id(), selector);
         })
         .expect("syncs the canonical preview mode");
+    }
+
+    #[gpui_kit::test]
+    fn theme_selector_requests_every_choice_and_shows_the_synced_one(cx: &mut TestAppContext) {
+        let OpenedSettings { handle, view } = open_settings(cx);
+        for preference in [ThemePreference::Dark, ThemePreference::Light] {
+            cx.update_window(handle, |_, window, cx| {
+                window.render_frame(cx);
+                window.within("theme").click("input", cx);
+                window.press("down", cx);
+                window.press("enter", cx);
+            })
+            .expect("selects the next theme");
+            cx.run_until_parked();
+            cx.read(|cx| assert_eq!(view.read(cx).settings.theme, preference));
+        }
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |view, cx| view.sync(&SettingsSnapshot::default(), window, cx));
+            window.render_frame(cx);
+            assert_eq!(window.find("theme").value(), Some("System"));
+        })
+        .expect("syncs the saved theme");
     }
 }
 

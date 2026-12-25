@@ -145,7 +145,7 @@ impl ManagerView {
             (None, Some(summary)) => summary.clone(),
             (None, None) => String::from("Scan to find plugins that were installed or updated."),
         };
-        panel("Scan").child(
+        panel("Scan", cx).child(
             div()
                 .flex()
                 .flex_row()
@@ -163,7 +163,7 @@ impl ManagerView {
         } else {
             "Scan folders (defaults)"
         };
-        let mut group = panel(title);
+        let mut group = panel(title, cx);
         for folder in &self.snapshot.folders {
             let removed = folder.clone();
             let key = folder.to_string_lossy();
@@ -196,16 +196,16 @@ impl ManagerView {
     /// Renders the known effects by vendor.
     fn render_plugins(&self, cx: &Context<Self>) -> Div {
         let count: usize = self.snapshot.groups.iter().map(|group| group.plugins.len()).sum();
-        let mut list = panel(format!("Effects ({count})"));
+        let mut list = panel(format!("Effects ({count})"), cx);
         if count == 0 {
-            list = list.child(hint("No effects are known yet. Scan for VST3 and CLAP plugins."));
+            list = list.child(hint("No effects are known yet. Scan for VST3 and CLAP plugins.", cx));
         }
         for group in &self.snapshot.groups {
             list = list.child(
                 div()
                     .pt(px(4.0))
                     .text_size(px(SMALL_FONT_SIZE))
-                    .text_color(color(palette::GREY_MIDDLE_LIGHT))
+                    .text_color(color(palette(cx).text_secondary))
                     .child(group.vendor.clone()),
             );
             for plugin in &group.plugins {
@@ -232,7 +232,7 @@ impl ManagerView {
                                 .flex_none()
                                 .font_family(MONO_FONT)
                                 .text_size(px(SMALL_FONT_SIZE))
-                                .text_color(color(palette::GREY_MIDDLE_LIGHT))
+                                .text_color(color(palette(cx).text_secondary))
                                 .child(detail),
                         )
                         .child(Button::new(identity).label("Add to Chain").small().on_click(
@@ -242,19 +242,22 @@ impl ManagerView {
             }
         }
         if self.snapshot.instrument_count > 0 {
-            list = list.child(hint(format!(
-                "{} instruments are not listed, because the chain only processes audio.",
-                self.snapshot.instrument_count
-            )));
+            list = list.child(hint(
+                format!(
+                    "{} instruments are not listed, because the chain only processes audio.",
+                    self.snapshot.instrument_count
+                ),
+                cx,
+            ));
         }
         list
     }
 
     /// Renders the blacklisted bundles and the bundles the last scan skipped.
     fn render_problems(&self, cx: &Context<Self>) -> Div {
-        let mut group = panel("Skipped files");
+        let mut group = panel("Skipped files", cx);
         if self.snapshot.blacklist.is_empty() && self.snapshot.skipped.is_empty() {
-            return group.child(hint("No plugin files were skipped."));
+            return group.child(hint("No plugin files were skipped.", cx));
         }
         for bundle in &self.snapshot.blacklist {
             let removed = bundle.clone();
@@ -272,7 +275,7 @@ impl ManagerView {
             ));
         }
         if !self.snapshot.blacklist.is_empty() {
-            group = group.child(hint("Blacklisted after crashing a scan. Later scans skip them."));
+            group = group.child(hint("Blacklisted after crashing a scan. Later scans skip them.", cx));
         }
         for SkippedBundle { bundle, reason } in &self.snapshot.skipped {
             let key = bundle.to_string_lossy();
@@ -291,7 +294,7 @@ impl ManagerView {
                             .min_w_0()
                             .truncate()
                             .text_size(px(SMALL_FONT_SIZE))
-                            .text_color(color(palette::GREY_MIDDLE_LIGHT))
+                            .text_color(color(palette(cx).text_secondary))
                             .child(reason.clone()),
                     ),
             );
@@ -321,8 +324,8 @@ impl Render for ManagerView {
             .flex_col()
             .gap(px(WINDOW_PADDING))
             .p(px(WINDOW_PADDING + 4.0))
-            .bg(color(palette::GREY_DARK))
-            .text_color(color(palette::GREY_LIGHT))
+            .bg(color(palette(cx).window))
+            .text_color(color(palette(cx).text))
             .font_family(TEXT_FONT)
             .text_size(px(WINDOW_FONT_SIZE))
             .child(self.render_scan(cx))

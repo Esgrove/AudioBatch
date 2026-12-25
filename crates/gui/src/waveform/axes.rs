@@ -5,7 +5,7 @@ use gpui_kit::{
 };
 
 use super::geometry::{PreviewGeometry, amplitude_labels, relative};
-use crate::theme::{TEXT_FONT, white};
+use crate::theme::{Palette, TEXT_FONT};
 
 /// Paints a shaped source-axis caption inside its reserved label lane.
 pub(super) fn paint_label(
@@ -49,6 +49,7 @@ pub(super) fn paint_amplitude_axis(
     geometry: PreviewGeometry,
     channels: u32,
     loudness: bool,
+    palette: &Palette,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -57,7 +58,7 @@ pub(super) fn paint_amplitude_axis(
             SharedString::new_static(label.text),
             label.bounds,
             geometry.amplitude_axis.origin.x >= geometry.waveform.right(),
-            white(0.8),
+            palette.overlay(0.8),
             window,
             cx,
         );
@@ -72,7 +73,7 @@ pub(super) fn paint_amplitude_axis(
                             point(geometry.waveform.origin.x, px(label.y.round())),
                             size(geometry.waveform.size.width, px(1.0)),
                         ),
-                        white(0.12),
+                        palette.overlay(0.12),
                     ));
                 },
             );

@@ -327,6 +327,7 @@ impl AppView {
         let (content_width, workspace_height) = content_size(window.viewport_size());
         let settings_path = services.paths.data().join(crate::settings::SETTINGS_FILE_NAME);
         let settings = GuiSettings::load_from(&settings_path);
+        crate::theme::apply_preference(settings.theme, cx);
         let table = new_results_table(content_width, &settings, window, cx);
         let waveform = cx.new(|_| WaveformView::new());
         let startup::SubscribedSliders {
@@ -335,6 +336,9 @@ impl AppView {
         } = new_sliders(&settings, window, cx);
         let mut subscriptions = vec![
             crate::theme::observe_system_reduce_motion(window, cx),
+            cx.observe_window_appearance(window, |view, _, cx| {
+                crate::theme::apply_preference(view.settings.theme, cx);
+            }),
             cx.subscribe_in(&table, window, Self::on_table_event),
             // Batch selection changes can notify without moving the table cursor or preview anchor.
             // Menu synchronization compares eligibility before publishing any update.
@@ -670,6 +674,7 @@ fn initial_menu_state(
         output_devices,
         show_loudness_graph: settings.show_loudness_graph,
         preview_view_mode: settings.preview_view_mode,
+        theme: settings.theme,
         show_sample_overloads: settings.show_sample_overloads,
         show_true_peak_overloads: settings.show_true_peak_overloads,
         show_overload_lines: settings.show_overload_lines,

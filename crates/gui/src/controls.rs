@@ -45,7 +45,7 @@ use slider::FocusSlider;
 use crate::control_ids;
 use crate::info_panel::{CORNER_RADIUS, OUTLINE_ALPHA};
 use crate::settings::NormalizeMode;
-use crate::theme::{MONO_FONT, color, palette, tooltip, white};
+use crate::theme::{MONO_FONT, Palette, color, palette, tooltip};
 
 /// Height of the Play/Stop and Process buttons.
 pub const PLAYBACK_BUTTON_HEIGHT: f32 = 38.0;
@@ -313,6 +313,7 @@ pub fn render_controls(state: &ControlsState<'_>, wide: bool, on_event: &EventCa
             .child(audio_settings_button(on_event))
     };
 
+    let palette = palette(cx);
     div()
         .size_full()
         .flex()
@@ -321,9 +322,9 @@ pub fn render_controls(state: &ControlsState<'_>, wide: bool, on_event: &EventCa
         .px(px(HORIZONTAL_PADDING))
         .py(px(VERTICAL_PADDING))
         .rounded(px(CORNER_RADIUS))
-        .bg(color(palette::GREY_SEMI_DARK))
+        .bg(color(palette.panel))
         .border_1()
-        .border_color(white(OUTLINE_ALPHA))
+        .border_color(palette.overlay(OUTLINE_ALPHA))
         .child(settings)
         .child(render_playback_row(state.playback, on_event).h(px(PLAYBACK_BUTTON_HEIGHT)))
 }
@@ -426,6 +427,7 @@ fn zoom_group(state: &ControlsState<'_>, on_event: &EventCallback, cx: &App) -> 
         ZOOM_TOOLTIP,
         true,
         Some(render_section_toggle(false, on_event).into_any_element()),
+        palette(cx),
     )
     .child(zoom_track(state, on_event))
 }
@@ -438,6 +440,7 @@ fn gain_group(state: &ControlsState<'_>, on_event: &EventCallback, cx: &App) -> 
         GAIN_TOOLTIP,
         state.can_adjust_gain,
         None,
+        palette(cx),
     )
     .child(gain_track(state, on_event))
 }
@@ -684,6 +687,7 @@ fn target_group(state: &NormalizeControls<'_>, wide: bool, on_event: &EventCallb
 /// Clicking or dragging along the bar sets the target, and double-clicking resets it.
 /// A disabled bar dims its fill and text and ignores the mouse.
 fn target_slider(state: &NormalizeControls<'_>, on_event: &EventCallback, cx: &App) -> Stateful<Div> {
+    let palette = palette(cx);
     let enabled = state.normalize_first;
     let filled = state.target.read(cx).percentage().end;
     let reset = send_on_double_click(on_event, ControlsEvent::ResetSlider(SliderControl::NormalizeTarget));
@@ -692,9 +696,9 @@ fn target_slider(state: &NormalizeControls<'_>, on_event: &EventCallback, cx: &A
         .size_full()
         .overflow_hidden()
         .rounded(px(CORNER_RADIUS))
-        .bg(color(palette::GREY_MEDIUM_DARK))
+        .bg(color(palette.field))
         .border_1()
-        .border_color(color(palette::GREY_MEDIUM))
+        .border_color(color(palette.control))
         .child(
             div()
                 .absolute()
@@ -703,9 +707,9 @@ fn target_slider(state: &NormalizeControls<'_>, on_event: &EventCallback, cx: &A
                 .left_0()
                 .w(relative(filled))
                 .bg(if enabled {
-                    color(palette::GREY_MIDDLE).opacity(TARGET_FILL_ALPHA)
+                    color(palette.muted).opacity(TARGET_FILL_ALPHA)
                 } else {
-                    color(palette::GREY_MEDIUM)
+                    color(palette.control)
                 }),
         )
         .child(
@@ -717,11 +721,7 @@ fn target_slider(state: &NormalizeControls<'_>, on_event: &EventCallback, cx: &A
                 .justify_center()
                 .font_family(MONO_FONT)
                 .text_size(px(CAPTION_FONT_SIZE))
-                .text_color(color(if enabled {
-                    palette::GREY_SUPER_LIGHT
-                } else {
-                    palette::GREY_MIDDLE
-                }))
+                .text_color(color(if enabled { palette.text_strong } else { palette.muted }))
                 .child(state.target_text.clone()),
         );
     div()
@@ -784,6 +784,7 @@ fn slider_group(
     tooltip_text: &'static str,
     enabled: bool,
     accessory: Option<AnyElement>,
+    palette: &Palette,
 ) -> Stateful<Div> {
     div()
         .id(ElementId::Name(title.into()))
@@ -803,18 +804,14 @@ fn slider_group(
                     div()
                         .flex_1()
                         .text_size(px(CAPTION_FONT_SIZE))
-                        .text_color(color(palette::GREY_MIDDLE_LIGHT))
+                        .text_color(color(palette.text_secondary))
                         .child(title),
                 )
                 .child(
                     div()
                         .font_family(MONO_FONT)
                         .text_size(px(CAPTION_FONT_SIZE))
-                        .text_color(color(if enabled {
-                            palette::GREY_LIGHT
-                        } else {
-                            palette::GREY_MIDDLE
-                        }))
+                        .text_color(color(if enabled { palette.text } else { palette.muted }))
                         .child(value),
                 ),
         )

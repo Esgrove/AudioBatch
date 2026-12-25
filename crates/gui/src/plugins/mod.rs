@@ -20,12 +20,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use audiobatch_plugins::{KnownPlugins, PluginDataPaths, PresetStore, ScanReport};
-use gpui_kit::{Div, ParentElement as _, SharedString, Styled as _, Task, div, px};
+use gpui_kit::{App, Div, ParentElement as _, SharedString, Styled as _, Task, div, px};
 use raw_window_handle::RawWindowHandle;
 use vst3_host::UiDispatcher;
 
 use crate::info_panel::{CORNER_RADIUS, OUTLINE_ALPHA};
-use crate::theme::{color, palette, white};
+use crate::theme::{color, palette};
 use live_chain::LiveChain;
 use preview::PluginPreview;
 
@@ -212,30 +212,31 @@ impl ScanStatus {
 }
 
 /// Renders a titled panel of rows, the way the settings window groups its options.
-pub fn panel(title: impl Into<SharedString>) -> Div {
+pub fn panel(title: impl Into<SharedString>, cx: &App) -> Div {
+    let palette = palette(cx);
     div()
         .flex()
         .flex_col()
         .gap(px(ROW_SPACING))
         .p(px(WINDOW_PADDING))
         .rounded(px(CORNER_RADIUS))
-        .bg(color(palette::GREY_SEMI_DARK))
+        .bg(color(palette.panel))
         .border_1()
-        .border_color(white(OUTLINE_ALPHA))
+        .border_color(palette.overlay(OUTLINE_ALPHA))
         .child(
             div()
                 .pb(px(2.0))
                 .text_size(px(SMALL_FONT_SIZE))
-                .text_color(color(palette::GREY_MIDDLE_LIGHT))
+                .text_color(color(palette.text_secondary))
                 .child(title.into()),
         )
 }
 
 /// Renders a dimmed hint line.
-pub fn hint(text: impl Into<SharedString>) -> Div {
+pub fn hint(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
         .text_size(px(SMALL_FONT_SIZE))
-        .text_color(color(palette::GREY_MIDDLE))
+        .text_color(color(palette(cx).muted))
         .child(text.into())
 }
 

@@ -387,9 +387,9 @@ impl ChainView {
                     .disabled(!has_name || self.snapshot.rows.is_empty())
                     .on_click(cx.listener(|view, _, window, cx| view.save_preset(window, cx))),
             );
-        let mut presets = panel(title).child(choose_row).child(save_row);
+        let mut presets = panel(title, cx).child(choose_row).child(save_row);
         if self.snapshot.presets.is_empty() {
-            presets = presets.child(hint("No presets are saved yet. Name the chain above and save it."));
+            presets = presets.child(hint("No presets are saved yet. Name the chain above and save it.", cx));
         }
         presets
     }
@@ -462,9 +462,9 @@ impl ChainView {
             .id(("chain-label", key))
             .truncate()
             .text_color(color(if row.enabled {
-                palette::GREY_LIGHT
+                palette(cx).text
             } else {
-                palette::GREY_MIDDLE
+                palette(cx).muted
             }))
             .tooltip(tooltip(row.label.clone()))
             .child(row.label.clone());
@@ -474,9 +474,9 @@ impl ChainView {
             .font_family(MONO_FONT)
             .text_size(px(LATENCY_FONT_SIZE))
             .text_color(color(if row.failed {
-                palette::RED
+                palette(cx).danger
             } else {
-                palette::GREY_MIDDLE_LIGHT
+                palette(cx).text_secondary
             }))
             .tooltip(tooltip(row.detail.clone()))
             .child(row.detail.clone());
@@ -512,7 +512,7 @@ impl ChainView {
             .gap(px(ROW_SPACING))
             .p(px(ROW_PADDING))
             .rounded(px(CORNER_RADIUS))
-            .bg(color(palette::GREY_MEDIUM_DARK))
+            .bg(color(palette(cx).field))
             .child(enable)
             .child(
                 div()
@@ -555,10 +555,11 @@ impl Focusable for ChainView {
 impl Render for ChainView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let count = self.snapshot.rows.len();
-        let mut slots = panel(format!("Plugins in processing order ({count})"));
+        let mut slots = panel(format!("Plugins in processing order ({count})"), cx);
         if count == 0 {
             slots = slots.child(hint(
                 "The chain is empty. Add an effect below or from the Plugins menu.",
+                cx,
             ));
         }
         for (index, row) in self.snapshot.rows.iter().enumerate() {
@@ -589,21 +590,22 @@ impl Render for ChainView {
                     .disabled(count == 0)
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(ChainEvent::Clear))),
             );
-        let available_hint = self
-            .snapshot
-            .plugin_groups
-            .is_empty()
-            .then(|| hint("No effects are known yet. Rescan VST3 and CLAP plugins to find effects."));
+        let available_hint = self.snapshot.plugin_groups.is_empty().then(|| {
+            hint(
+                "No effects are known yet. Rescan VST3 and CLAP plugins to find effects.",
+                cx,
+            )
+        });
         let footer = div()
             .flex()
             .flex_col()
             .gap(px(2.0))
             .text_size(px(SMALL_FONT_SIZE))
-            .text_color(color(palette::GREY_MIDDLE_LIGHT))
+            .text_color(color(palette(cx).text_secondary))
             .child(
                 div()
                     .text_size(px(WINDOW_FONT_SIZE))
-                    .text_color(color(palette::GREY_SUPER_LIGHT))
+                    .text_color(color(palette(cx).text_strong))
                     .child(format!("Total latency: {}", self.snapshot.total_latency)),
             )
             .child(format!("Live instances run at {}", self.snapshot.sample_rate));
@@ -623,8 +625,8 @@ impl Render for ChainView {
             .flex_col()
             .gap(px(WINDOW_PADDING))
             .p(px(WINDOW_PADDING + 4.0))
-            .bg(color(palette::GREY_DARK))
-            .text_color(color(palette::GREY_LIGHT))
+            .bg(color(palette(cx).window))
+            .text_color(color(palette(cx).text))
             .font_family(TEXT_FONT)
             .text_size(px(WINDOW_FONT_SIZE))
             .child(self.render_presets(cx))

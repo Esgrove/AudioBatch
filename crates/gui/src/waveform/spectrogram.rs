@@ -9,7 +9,7 @@ use image::{Frame, RgbaImage};
 
 use super::axes::paint_label;
 use super::geometry::{Viewport, has_area, relative};
-use crate::theme::{color, white};
+use crate::theme::{Palette, color, plot_palette};
 
 /// Audited source-intensity raster colors, independent of mutable interface themes.
 const PALETTE_ANCHORS: [[u8; 3]; 9] = [
@@ -112,10 +112,12 @@ pub(super) fn paint_background(plot: Bounds<Pixels>, window: &mut Window) {
 }
 
 /// Draws fixed reference ticks across a Mel range extending to at least 20 kHz.
+/// The captions beside the plot take the given palette, and the lines over the dark plot its own.
 pub(super) fn paint_frequency_axis(
     plot: Bounds<Pixels>,
     gutter: Bounds<Pixels>,
     rate: u32,
+    palette: &Palette,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -143,13 +145,13 @@ pub(super) fn paint_frequency_axis(
             SharedString::new_static(caption),
             label,
             gutter.origin.x >= plot.right(),
-            white(0.8),
+            palette.overlay(0.8),
             window,
             cx,
         );
         window.paint_quad(fill(
             Bounds::new(point(plot.origin.x, px(y.round())), size(plot.size.width, px(1.0))),
-            white(0.1),
+            plot_palette().overlay(0.1),
         ));
     }
 }

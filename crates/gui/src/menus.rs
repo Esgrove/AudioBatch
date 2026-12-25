@@ -12,7 +12,7 @@ use gpui_kit::{App, KeyBinding, Menu, MenuItem, SharedString, SystemMenuType};
 
 use crate::files::{OPEN_PARENT_FOLDER_LABEL, REVEAL_LABEL};
 use crate::plugins::labels::VendorGroup;
-use crate::settings::PreviewViewMode;
+use crate::settings::{PreviewViewMode, ThemePreference};
 
 /// Key context of the main view, which scopes the shortcuts that act on the results table.
 pub const KEY_CONTEXT: &str = "AudioBatch";
@@ -117,6 +117,15 @@ pub struct ToggleGainAdjustedMetrics;
 pub struct SetPreviewViewMode {
     /// Source visualization and arrangement to show.
     pub mode: PreviewViewMode,
+}
+
+/// Selects the theme of the interface.
+#[non_exhaustive]
+#[derive(Clone, PartialEq, Eq, Debug, gpui_kit::Action)]
+#[action(namespace = audiobatch, no_json)]
+pub struct SetTheme {
+    /// Theme choice to save and apply.
+    pub preference: ThemePreference,
 }
 
 /// Shows or hides source sample-peak overload indicators.
@@ -311,6 +320,8 @@ pub struct MenuState {
     pub output_devices: Vec<String>,
     /// Source visualization and arrangement shown in the preview.
     pub preview_view_mode: PreviewViewMode,
+    /// Theme choice of the interface.
+    pub theme: ThemePreference,
     /// True when source sample-peak overload indicators are shown.
     pub show_sample_overloads: bool,
     /// True when source true-peak overload indicators are shown.
@@ -571,6 +582,9 @@ fn options_menu(state: &MenuState) -> Menu {
             .checked(state.play_from_first_cue_point),
         MenuItem::separator(),
         MenuItem::submenu(Menu::new("Output Device").items(devices)),
+        MenuItem::submenu(Menu::new("Theme").items(ThemePreference::ALL.map(|preference| {
+            MenuItem::action(preference.label(), SetTheme { preference }).checked(state.theme == preference)
+        }))),
         MenuItem::separator(),
         MenuItem::action("Audio Settings…", OpenAudioSettings),
     ])
@@ -939,6 +953,41 @@ mod test_preview_menus {
                     );
                     assert_eq!(*checked, candidate == mode);
                     assert!(!disabled);
+                }
+            }
+        });
+    }
+
+    #[expect(
+        clippy::needless_pass_by_ref_mut,
+        reason = "the GPUI test macro provides a mutable test context"
+    )]
+    #[gpui_kit::test]
+    fn theme_menu_checks_exactly_the_saved_choice(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            install(cx);
+            for theme in ThemePreference::ALL {
+                set_menus(
+                    cx,
+                    &MenuState {
+                        theme,
+                        ..MenuState::default()
+                    },
+                );
+                let menu = submenu(&options_menu(cx), "Theme");
+                assert_eq!(menu.items.len(), ThemePreference::ALL.len());
+                for (item, candidate) in menu.items.iter().zip(ThemePreference::ALL) {
+                    let OwnedMenuItem::Action {
+                        name, action, checked, ..
+                    } = item
+                    else {
+                        unreachable!("theme choices are actions")
+                    };
+                    assert_eq!(name, candidate.label());
+                    let action = action.as_any().downcast_ref::<SetTheme>().expect("theme action");
+                    assert_eq!(action.preference, candidate);
+                    assert_eq!(*checked, candidate == theme);
                 }
             }
         });

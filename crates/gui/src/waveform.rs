@@ -32,7 +32,7 @@ use gpui_kit::{
 };
 
 use crate::settings::{DEFAULT_LOUDNESS_MAXIMUM, DEFAULT_LOUDNESS_MINIMUM, PreviewViewMode};
-use crate::theme::{TEXT_FONT, black, color, palette, white};
+use crate::theme::{Palette, TEXT_FONT, black, color};
 
 use self::geometry::{PreviewGeometry, Viewport, has_area, relative};
 use self::loudness::LoudnessRange;
@@ -242,6 +242,7 @@ struct PaintData {
     visible_length: f64,
     display_gain: f32,
     playhead: Option<(f64, f32)>,
+    palette: &'static Palette,
 }
 
 /// Events the waveform sends to the app view.
@@ -836,11 +837,11 @@ fn paint_position(seconds: f64, color: Hsla, viewport: Viewport, window: &mut Wi
 }
 
 /// Centers a pending or unavailable-source message inside its own pane without allocating a retained entity.
-fn paint_placeholder(text: SharedString, plot: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+fn paint_placeholder(text: SharedString, plot: Bounds<Pixels>, palette: &Palette, window: &mut Window, cx: &mut App) {
     let run = TextRun {
         len: text.len(),
         font: font(TEXT_FONT),
-        color: white(0.7),
+        color: palette.overlay(0.7),
         background_color: None,
         underline: None,
         strikethrough: None,
@@ -858,8 +859,9 @@ fn paint_placeholder(text: SharedString, plot: Bounds<Pixels>, window: &mut Wind
 
 /// Paints one envelope per channel, stacked, scaled by the display gain.
 /// Every column keeps at least one pixel of height, so silence shows as a line.
-/// With Serato colours each column is painted in its own colour, otherwise each envelope is one blue shape.
+/// With Serato colours each column is painted in its own colour, otherwise each envelope is one accent coloured shape.
 fn paint_channels(data: &PaintData, viewport: &Viewport, window: &mut Window) {
+    let accent = color(data.palette.accent);
     CACHED_PROJECTION.with_borrow_mut(|cache| {
         let Some(overview) = data.overview.as_ref() else {
             return;
@@ -874,9 +876,15 @@ fn paint_channels(data: &PaintData, viewport: &Viewport, window: &mut Window) {
         );
         for extents in &cached.channels {
             if cached.colours.is_empty() {
-                paint_envelope(extents, f32::from(viewport.plot.origin.x), window);
+                paint_envelope(extents, f32::from(viewport.plot.origin.x), accent, window);
             } else {
-                paint_coloured_columns(extents, &cached.colours, f32::from(viewport.plot.origin.x), window);
+                paint_coloured_columns(
+                    extents,
+                    &cached.colours,
+                    f32::from(viewport.plot.origin.x),
+                    accent,
+                    window,
+                );
             }
         }
     });
@@ -971,8 +979,8 @@ fn serato_column_colours(
         .collect()
 }
 
-/// Paints one envelope as a single blue shape through the top and bottom of every column.
-fn paint_envelope(extents: &[(f32, f32)], left: f32, window: &mut Window) {
+/// Paints one envelope as a single accent coloured shape through the top and bottom of every column.
+fn paint_envelope(extents: &[(f32, f32)], left: f32, accent: Hsla, window: &mut Window) {
     let mut outline: Vec<Point<Pixels>> = Vec::with_capacity(extents.len() * 2);
     outline.extend(
         extents
@@ -993,14 +1001,20 @@ fn paint_envelope(extents: &[(f32, f32)], left: f32, window: &mut Window) {
     let mut builder = PathBuilder::fill();
     builder.add_polygon(&outline, true);
     if let Ok(path) = builder.build() {
-        window.paint_path(path, color(palette::BLUE));
+        window.paint_path(path, accent);
     }
 }
 
-/// Paints one envelope as a one pixel wide bar per column in its Serato colour, blue where a column has none.
-fn paint_coloured_columns(extents: &[(f32, f32)], colours: &[Option<OverviewColour>], left: f32, window: &mut Window) {
+/// Paints one envelope as a one pixel wide bar per column in its Serato colour, the accent where a column has none.
+fn paint_coloured_columns(
+    extents: &[(f32, f32)],
+    colours: &[Option<OverviewColour>],
+    left: f32,
+    accent: Hsla,
+    window: &mut Window,
+) {
     for (column, (&(top, bottom), colour)) in extents.iter().zip(colours).enumerate() {
-        let fill_color = colour.map_or_else(|| color(palette::BLUE), |colour| color(rgb(colour.to_rgb_u32())));
+        let fill_color = colour.map_or(accent, |colour| color(rgb(colour.to_rgb_u32())));
         window.paint_quad(fill(
             Bounds {
                 origin: point(px(left + column as f32), px(top)),

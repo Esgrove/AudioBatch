@@ -254,7 +254,7 @@ and the coordinated `vst3` and Clack pins described below.
   and `settings_window.rs` for the Audio Settings window.
   `controls/slider.rs` is the focusable slider with shared pointer, keyboard, and accessibility value changes.
   `control_ids.rs` holds the element ids of the controls shared with the C++ application.
-  `menus.rs` defines the actions, the shortcuts, and the menu bar, `theme.rs` the palette and the fonts,
+  `menus.rs` defines the actions, the shortcuts, and the menu bar, `theme.rs` the dark and light palettes and the fonts,
   `settings.rs` the saved preferences, `normalization.rs` the normalization target and options,
   `operation_run.rs` the progress of a normalization or processing run,
   `playback_status.rs` the status bar's playback clock,
@@ -564,7 +564,7 @@ The `snapshot` feature also reads `AUDIOBATCH_GUI_SNAPSHOT_DELAY` in seconds,
 `AUDIOBATCH_GUI_SNAPSHOT_SIZE` as a window size such as `1000x800`,
 and `AUDIOBATCH_GUI_SNAPSHOT_ACTIONS` with action names such as `audiobatch::ToggleLoudnessGraph`
 that are dispatched before the image is taken.
-The GUI shares its palette, fonts, and icons with the C++ application,
+The GUI shares its palettes, fonts, and icons with the C++ application,
 so both versions look alike, and `../cpp/audiobatch/src/gui/` is worth comparing when changing the layout.
 
 Dependencies are compiled with optimizations even in debug builds, because decoding is too slow otherwise.

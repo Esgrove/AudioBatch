@@ -30,12 +30,12 @@ use super::{AppOptions, AppView, LaunchOptions};
 use crate::control_ids;
 use crate::menus::{
     AddFiles, CancelRun, ClearList, OpenAudioSettings, ReanalyzeSelected, RemoveSelected, Rescan, SelectAll,
-    SetPreviewViewMode, ToggleColumn, ToggleContinuePlayback, ToggleGainAdjustedMetrics, ToggleLoudnessGraph,
+    SetPreviewViewMode, SetTheme, ToggleColumn, ToggleContinuePlayback, ToggleGainAdjustedMetrics, ToggleLoudnessGraph,
     ToggleOverloadLines, TogglePlayFromFirstCuePoint, TogglePreviewSection, ToggleSampleOverloads, ToggleSeratoColours,
     ToggleTruePeakOverloads,
 };
 use crate::results::{ResultRow, RowState};
-use crate::settings::{GuiSettings, NormalizeMode, PreviewViewMode};
+use crate::settings::{GuiSettings, NormalizeMode, PreviewViewMode, ThemePreference};
 use crate::test_helpers::{open_test_window, plugin_dispatcher};
 use crate::waveform::WaveformEvent;
 
@@ -3272,6 +3272,41 @@ async fn integration_fresh_analysis_has_cached_previews_at_completion_and_select
         assert!(view.waveform.read(cx).has_spectrogram_raster());
         assert!(view.player.is_none());
     });
+}
+
+/// Each theme choice of the Options menu recolours the application, is checked in the menu, and is saved,
+/// and the system choice follows the system.
+#[gpui_kit::test]
+fn integration_theme_choice_recolours_the_application_and_persists(cx: &mut TestAppContext) {
+    let workflow = Workflow::new(cx);
+    let system = cx.update(|cx| {
+        assert_eq!(workflow.view.read(cx).settings.theme, ThemePreference::System);
+        gpui_kit::component::ThemeMode::from(cx.window_appearance())
+    });
+    for (preference, dark) in [
+        (ThemePreference::Dark, true),
+        (ThemePreference::Light, false),
+        (ThemePreference::Dark, true),
+        (ThemePreference::System, system.is_dark()),
+    ] {
+        workflow.dispatch(SetTheme { preference }, cx);
+        cx.read(|cx| {
+            let expected = if dark {
+                &crate::theme::DARK_PALETTE
+            } else {
+                &crate::theme::LIGHT_PALETTE
+            };
+            assert!(std::ptr::eq(crate::theme::palette(cx), expected));
+            for candidate in ThemePreference::ALL {
+                assert_eq!(
+                    menu_checked(cx, &SetTheme { preference: candidate }),
+                    candidate == preference
+                );
+            }
+        });
+        let saved = GuiSettings::load_from(&workflow.paths.data().join("gui-settings.json"));
+        assert_eq!(saved.theme, preference);
+    }
 }
 
 /// Restores a real slider edit and preference action after replacing the view but retaining its isolated storage.

@@ -6,6 +6,7 @@
 //! continuing playback when changing files, starting from the first cue point,
 //! the source visualization and arrangement, independent overload indicators, and the loudness graph range.
 //! The Options menu choices for the Serato waveform colours and the album artwork are kept here too.
+//! The theme of the interface is kept here too, following the system by default.
 //! The normalization mode and its peak and loudness targets are kept here too.
 //! They are stored as JSON in the Rust-specific `AudioBatch-rs` data directory.
 //! A missing or unreadable file gives the defaults, so a broken file never stops the app from starting.
@@ -21,6 +22,7 @@ use audiobatch_core::normalize::{
     MINIMUM_TARGET_PEAK_DBFS, NormalizationMode,
 };
 use audiobatch_playback::OutputConfig;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::results::{ColumnKey, ResultsDelegate, SOURCE_STATISTICS_COLUMNS};
@@ -83,7 +85,7 @@ pub struct GuiSettings {
     /// Starts a loaded file at its first cue point when it is in the first half of the file.
     pub play_from_first_cue_point: bool,
     /// Source visualization and arrangement shown in the preview.
-    #[serde(deserialize_with = "deserialize_preview_view_mode")]
+    #[serde(deserialize_with = "deserialize_or_default")]
     pub preview_view_mode: PreviewViewMode,
     /// Shows source sample-peak overload indicators independently of true peaks.
     pub show_sample_overloads: bool,
@@ -121,6 +123,9 @@ pub struct GuiSettings {
     /// Information-panel width relative to the original responsive expanded-preview baseline.
     #[serde(deserialize_with = "deserialize_information_width_scale")]
     pub information_width_scale: f32,
+    /// Theme of the interface, which follows the system by default.
+    #[serde(deserialize_with = "deserialize_or_default")]
+    pub theme: ThemePreference,
 }
 
 /// The level normalization brings files to, as stored in the settings.
@@ -149,9 +154,23 @@ pub enum PreviewViewMode {
     Stacked,
 }
 
+/// Choice of the interface theme.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemePreference {
+    /// Follows the appearance of the system while the app runs.
+    #[default]
+    System,
+    /// Always uses the dark theme.
+    Dark,
+    /// Always uses the light theme.
+    Light,
+}
+
 impl GuiSettings {
     /// Reads the settings from a file, with the defaults when it is missing or invalid.
-    /// An unknown preview mode falls back to waveform without changing the other preferences.
+    /// An unknown preview mode falls back to waveform and an unknown theme to the system theme,
+    /// without changing the other preferences.
     /// An invalid loudness range falls back to the default range on its own,
     /// and a normalization target outside its range is clamped into it.
     /// A saved column choice from before the Folder column hides the Path column once,
@@ -252,6 +271,7 @@ impl Default for GuiSettings {
             show_gain_adjusted_metrics: true,
             controls_width_scale: DEFAULT_CONTROLS_WIDTH_SCALE,
             information_width_scale: DEFAULT_INFORMATION_WIDTH_SCALE,
+            theme: ThemePreference::System,
         }
     }
 }
@@ -279,6 +299,21 @@ impl PreviewViewMode {
             Self::Spectrogram => "Spectrogram",
             Self::SideBySide => "Both: side by side",
             Self::Stacked => "Both: stacked",
+        }
+    }
+}
+
+impl ThemePreference {
+    /// Choices in the canonical display order shared by the selector and menus.
+    pub const ALL: [Self; 3] = [Self::System, Self::Dark, Self::Light];
+
+    /// Returns the canonical display label, independent of its stable storage name.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::System => "System",
+            Self::Dark => "Dark",
+            Self::Light => "Light",
         }
     }
 }
@@ -317,8 +352,10 @@ fn preserve_invalid_file(path: &Path, reason: &str) {
     }
 }
 
-/// Falls back only the preview mode when a saved value is unknown or has an invalid JSON type.
-fn deserialize_preview_view_mode<'de, D: Deserializer<'de>>(deserializer: D) -> Result<PreviewViewMode, D::Error> {
+/// Falls back only one choice to its default when its saved value is unknown or has an invalid JSON type.
+fn deserialize_or_default<'de, D: Deserializer<'de>, T: DeserializeOwned + Default>(
+    deserializer: D,
+) -> Result<T, D::Error> {
     let value = serde_json::Value::deserialize(deserializer)?;
     Ok(serde_json::from_value(value).unwrap_or_default())
 }
@@ -392,6 +429,7 @@ mod test_settings_file {
             show_gain_adjusted_metrics: false,
             controls_width_scale: 1.02,
             information_width_scale: 0.84,
+            theme: ThemePreference::Light,
         };
         settings.save_to(&path).expect("saves the settings");
         assert_eq!(GuiSettings::load_from(&path), settings);
@@ -565,6 +603,30 @@ mod test_preview_preferences {
                 .insert(String::from("preview_view_mode"), unknown);
             fs::write(&path, serde_json::to_vec(&value).expect("serializes settings")).expect("writes settings");
             assert_eq!(GuiSettings::load_from(&path), expected);
+        }
+    }
+
+    #[test]
+    fn themes_have_stable_names_and_unknown_ones_follow_the_system() {
+        assert_eq!(GuiSettings::default().theme, ThemePreference::System);
+        for (theme, name, label) in [
+            (ThemePreference::System, "system", "System"),
+            (ThemePreference::Dark, "dark", "Dark"),
+            (ThemePreference::Light, "light", "Light"),
+        ] {
+            assert_eq!(serde_json::to_value(theme).expect("serializes a theme"), name);
+            assert_eq!(theme.label(), label);
+        }
+        for unknown in [
+            serde_json::json!("sepia"),
+            serde_json::Value::Null,
+            serde_json::json!(1),
+        ] {
+            let settings: GuiSettings =
+                serde_json::from_value(serde_json::json!({"theme": unknown, "continue_playback": true}))
+                    .expect("loads valid fields independently");
+            assert_eq!(settings.theme, ThemePreference::System);
+            assert!(settings.continue_playback);
         }
     }
 

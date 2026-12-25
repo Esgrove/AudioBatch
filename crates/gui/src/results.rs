@@ -4,7 +4,7 @@
 //! Columns can be reordered and resized by dragging their headers.
 //! Name, Folder, Path, and Status share extra window width with ten times the weight of the other columns.
 //! Folder shows the parent folder of each file, and the full Path column is hidden until the user shows it.
-//! Failed files have white text with reduced opacity, cells have a faint divider between them,
+//! Failed files have text with reduced opacity, cells have a faint divider between them,
 //! and the Status column shows a progress ring while a file is analyzed, normalized, or processed with plugins.
 //! A failure or notice of a normalization or plugin processing replaces the status text of its row,
 //! with the full text as the tooltip.
@@ -33,7 +33,7 @@ use gpui_kit::test::TestSupportExt as _;
 use gpui_kit::{
     App, AppContext as _, Bounds, ClickEvent, Context, Div, FocusHandle, InteractiveElement as _, IntoElement,
     MouseButton, MouseDownEvent, ParentElement as _, PathBuilder, Pixels, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, point, px, rgba,
+    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, point, px,
 };
 
 use crate::app::gain_writer::{GainWrite, GainWriteCompletion};
@@ -43,7 +43,7 @@ use crate::menus::{
     ClearCustomGain, NormalizeSelected, OpenParentFolder, ProcessSelected, ReanalyzeSelected, RemoveSelected,
     RevealSelected, TrashSelected,
 };
-use crate::theme::{MONO_FONT, color, palette, tooltip, white};
+use crate::theme::{MONO_FONT, Palette, color, palette, tooltip};
 
 /// Height of a table row.
 pub const ROW_HEIGHT: f32 = 24.0;
@@ -53,9 +53,6 @@ pub const HEADER_HEIGHT: f32 = 28.0;
 
 /// Font size of the cells.
 const CELL_FONT_SIZE: f32 = 14.0;
-
-/// Background of the rows selected besides the app's selected file, the colour the table gives its selected row.
-const SELECTION_BACKGROUND: u32 = 0x76A8_DA38;
 
 /// Columns hidden until the user shows them.
 /// The Folder column shows where a file is more compactly than Path, which stays available from the Columns menu.
@@ -1557,7 +1554,7 @@ impl TableDelegate for ResultsDelegate {
             |path| div().id(Arc::<Path>::from(path.as_path())),
         );
         let row = if selected {
-            row.bg(rgba(SELECTION_BACKGROUND))
+            row.bg(color(palette(cx).accent_row))
         } else {
             row
         };
@@ -1614,8 +1611,9 @@ impl TableDelegate for ResultsDelegate {
         row_index: usize,
         column_index: usize,
         _window: &mut Window,
-        _cx: &mut Context<TableState<Self>>,
+        cx: &mut Context<TableState<Self>>,
     ) -> impl IntoElement {
+        let palette = palette(cx);
         let text = self.cell_string(row_index, column_index);
         let row = self.rows.get(row_index);
         let (key, right_aligned) = self
@@ -1625,10 +1623,10 @@ impl TableDelegate for ResultsDelegate {
         let failed = row.is_some_and(ResultRow::has_error);
         let status_error = row.is_some_and(ResultRow::shows_error);
         let text_color = match (key, state) {
-            (ColumnKey::Status, RowState::Pending) => white(WAITING_TEXT_ALPHA),
-            (ColumnKey::Status, RowState::Done) if status_error => color(palette::RED),
-            _ if failed => white(ERROR_TEXT_ALPHA),
-            _ => white(NORMAL_TEXT_ALPHA),
+            (ColumnKey::Status, RowState::Pending) => palette.overlay(WAITING_TEXT_ALPHA),
+            (ColumnKey::Status, RowState::Done) if status_error => color(palette.danger),
+            _ if failed => palette.overlay(ERROR_TEXT_ALPHA),
+            _ => palette.overlay(NORMAL_TEXT_ALPHA),
         };
 
         let cell = div()
@@ -1639,7 +1637,7 @@ impl TableDelegate for ResultsDelegate {
             .gap(px(8.0))
             .px(px(CELL_INSET))
             .border_r_1()
-            .border_color(white(DIVIDER_ALPHA))
+            .border_color(palette.overlay(DIVIDER_ALPHA))
             .text_size(px(CELL_FONT_SIZE))
             .text_color(text_color);
         let cell = if right_aligned { cell.justify_end() } else { cell };
@@ -1671,14 +1669,14 @@ impl TableDelegate for ResultsDelegate {
         cell.child(div().min_w_0().truncate().child(text))
     }
 
-    fn render_empty(&mut self, _window: &mut Window, _cx: &mut Context<TableState<Self>>) -> impl IntoElement {
+    fn render_empty(&mut self, _window: &mut Window, cx: &mut Context<TableState<Self>>) -> impl IntoElement {
         div()
             .size_full()
             .flex()
             .items_center()
             .justify_center()
             .text_size(px(14.0))
-            .text_color(color(palette::GREY_MIDDLE_LIGHT))
+            .text_color(color(palette(cx).text_secondary))
             .child("Drop audio files or folders here, or use File > Choose Folder")
     }
 
@@ -1789,18 +1787,19 @@ const fn column_spec(
 }
 
 /// Draws the small activity ring of the Status column:
-/// a dim disc with a blue ring that fills clockwise from the top as the file is decoded, empty while the file waits.
+/// a dim disc with an accent coloured ring that fills clockwise from the top as the file is decoded,
+/// empty while the file waits.
 fn activity_ring(progress: f32) -> impl IntoElement {
     canvas(
         |_, _, _| (),
-        move |bounds, (), window, _| paint_activity_ring(bounds, progress, window),
+        move |bounds, (), window, cx| paint_activity_ring(bounds, progress, palette(cx), window),
     )
     .size(px(RING_SIZE))
     .flex_none()
 }
 
 /// Paints the activity ring into its bounds.
-fn paint_activity_ring(bounds: Bounds<Pixels>, progress: f32, window: &mut Window) {
+fn paint_activity_ring(bounds: Bounds<Pixels>, progress: f32, palette: &Palette, window: &mut Window) {
     let half_diameter = f32::from(bounds.size.width.min(bounds.size.height)) * 0.5;
     let radius = half_diameter - 1.0;
     if radius <= 0.0 {
@@ -1811,7 +1810,7 @@ fn paint_activity_ring(bounds: Bounds<Pixels>, progress: f32, window: &mut Windo
     let center_x = f32::from(bounds.origin.x) + half_width;
     let center_y = f32::from(bounds.origin.y) + half_height;
     if let Some(disc) = circle_path(center_x, center_y, radius, PathBuilder::fill()) {
-        window.paint_path(disc, color(palette::GREY_MIDDLE).opacity(0.3));
+        window.paint_path(disc, color(palette.muted).opacity(0.3));
     }
     let progress = progress.clamp(0.0, 0.999);
     if progress >= 0.005 {
@@ -1832,11 +1831,11 @@ fn paint_activity_ring(bounds: Bounds<Pixels>, progress: f32, window: &mut Windo
         builder.arc_to(point(px(inner), px(inner)), px(0.0), large_arc, false, at(start, inner));
         builder.close();
         if let Ok(path) = builder.build() {
-            window.paint_path(path, color(palette::BLUE).opacity(0.9));
+            window.paint_path(path, color(palette.accent).opacity(0.9));
         }
     }
     if let Some(outline) = circle_path(center_x, center_y, radius, PathBuilder::stroke(px(1.0))) {
-        window.paint_path(outline, white(0.12));
+        window.paint_path(outline, palette.overlay(0.12));
     }
 }
 

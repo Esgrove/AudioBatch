@@ -13,7 +13,7 @@ use gpui_kit::{Bounds, Hsla, Window, fill, point, px, size};
 
 use super::PaintData;
 use super::geometry::Viewport;
-use crate::theme::{color, palette};
+use crate::theme::{Palette, color};
 
 /// Shared solid cap height at each channel edge.
 const CAP_HEIGHT: f32 = 2.5;
@@ -134,7 +134,7 @@ pub(super) fn paint(data: &PaintData, viewport: &Viewport, window: &mut Window) 
         for run in runs {
             let (left, width) = mark_span(run);
             let left = f32::from(plot.origin.x) + left;
-            let warning_color = warning_color(run.kind);
+            let warning_color = warning_color(run.kind, data.palette);
             let tint = Hsla {
                 a: TINT_ALPHA,
                 ..warning_color
@@ -174,7 +174,7 @@ pub(super) fn paint_warning_strip(data: &PaintData, viewport: &Viewport, window:
         let left = f32::from(viewport.plot.origin.x) + left;
         let top = f32::from(viewport.plot.origin.y);
         let height = f32::from(viewport.plot.size.height);
-        let color = warning_color(run.kind);
+        let color = warning_color(run.kind, data.palette);
         window.paint_quad(fill(
             Bounds::new(point(px(left), px(top)), size(px(width), px(height))),
             color,
@@ -205,10 +205,10 @@ fn mixed_columns(
 }
 
 /// Resolves a semantic source-warning color from the product palette, not the calibrated raster palette.
-fn warning_color(kind: WarningKind) -> Hsla {
+fn warning_color(kind: WarningKind, palette: &Palette) -> Hsla {
     match kind {
-        WarningKind::Sample => color(palette::YELLOW_WARNING),
-        WarningKind::TruePeak => color(palette::ORANGE),
+        WarningKind::Sample => color(palette.caution),
+        WarningKind::TruePeak => color(palette.alert),
     }
 }
 

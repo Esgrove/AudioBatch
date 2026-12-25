@@ -17,11 +17,11 @@ use super::{
 };
 use crate::info_panel::{CORNER_RADIUS, OUTLINE_ALPHA};
 use crate::settings::PreviewViewMode;
-use crate::theme::{color, palette, tooltip, white};
+use crate::theme::{Palette, color, palette, plot_palette, tooltip};
 
 impl WaveformView {
     /// Captures source presentation and the independently advancing playback cursor for one frame.
-    fn paint_data(&mut self, window: &Window) -> PaintData {
+    fn paint_data(&mut self, window: &Window, cx: &App) -> PaintData {
         if let Some(counter) = &mut self.frame_counter {
             counter.tick();
         }
@@ -63,6 +63,7 @@ impl WaveformView {
             visible_length: self.visible_length(),
             display_gain: self.display_gain,
             playhead,
+            palette: palette(cx),
         }
     }
 
@@ -131,18 +132,19 @@ impl Render for WaveformView {
             .focus_handle
             .get_or_insert_with(|| cx.focus_handle().tab_stop(true))
             .clone();
-        let data = self.paint_data(window);
+        let data = self.paint_data(window, cx);
+        let palette = data.palette;
         let content = self.render_content(data, cx);
         div()
             .id("waveform")
             .track_focus(&focus_handle)
-            .focus_visible(|style| style.border_color(color(palette::BLUE)))
+            .focus_visible(|style| style.border_color(color(palette.accent)))
             .size_full()
             .p(rems(PLOT_INSET / 15.0))
             .rounded(rems(CORNER_RADIUS / 15.0))
-            .bg(color(palette::GREY_MEDIUM_DARK))
+            .bg(color(palette.field))
             .border_1()
-            .border_color(white(OUTLINE_ALPHA))
+            .border_color(palette.overlay(OUTLINE_ALPHA))
             .overflow_hidden()
             .child(content)
             .on_mouse_down(
@@ -159,7 +161,7 @@ impl Render for WaveformView {
 /// Paints each source representation with the shared time range and its own axes and overlays.
 fn paint_preview(data: &PaintData, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
     if data.source_duration <= 0.0 {
-        paint_placeholder(data.placeholder.clone(), bounds, window, cx);
+        paint_placeholder(data.placeholder.clone(), bounds, data.palette, window, cx);
         return;
     }
     let geometry = PreviewGeometry::new(bounds, data.view_mode, data.show_loudness, window.rem_size());
@@ -167,11 +169,14 @@ fn paint_preview(data: &PaintData, bounds: Bounds<Pixels>, window: &mut Window, 
     paint_spectrogram_pane(data, geometry, window, cx);
     paint_warning_strip(data, geometry, window);
     paint_loudness_overlay(data, geometry, window, cx);
-    for plot in [geometry.waveform, geometry.spectrogram]
-        .into_iter()
-        .filter(|plot| has_area(*plot))
+    for (plot, palette) in [
+        (geometry.waveform, data.palette),
+        (geometry.spectrogram, plot_palette()),
+    ]
+    .into_iter()
+    .filter(|(plot, _)| has_area(*plot))
     {
-        paint_pane_markers(data, plot, window);
+        paint_pane_markers(data, plot, palette, window);
     }
 }
 
@@ -189,7 +194,7 @@ fn paint_waveform_pane(data: &PaintData, geometry: PreviewGeometry, window: &mut
             if data.overview.is_some() {
                 paint_channels(data, &viewport, window);
             } else {
-                paint_placeholder(data.placeholder.clone(), geometry.waveform, window, cx);
+                paint_placeholder(data.placeholder.clone(), geometry.waveform, data.palette, window, cx);
             }
             overloads::paint(data, &viewport, window);
         },
@@ -198,6 +203,7 @@ fn paint_waveform_pane(data: &PaintData, geometry: PreviewGeometry, window: &mut
         geometry,
         data.source_channels.clamp(1, 2),
         data.show_loudness,
+        data.palette,
         window,
         cx,
     );
@@ -223,7 +229,7 @@ fn paint_spectrogram_pane(data: &PaintData, geometry: PreviewGeometry, window: &
                 } else {
                     "Computing spectrogram…"
                 };
-                paint_placeholder(text.into(), geometry.spectrogram, window, cx);
+                paint_placeholder(text.into(), geometry.spectrogram, plot_palette(), window, cx);
             }
         },
     );
@@ -231,6 +237,7 @@ fn paint_spectrogram_pane(data: &PaintData, geometry: PreviewGeometry, window: &
         geometry.spectrogram,
         geometry.frequency_axis,
         data.source_rate,
+        data.palette,
         window,
         cx,
     );
@@ -256,10 +263,19 @@ fn paint_loudness_overlay(data: &PaintData, geometry: PreviewGeometry, window: &
     if !has_area(geometry.loudness) {
         return;
     }
+    let plot = if data.view_mode == PreviewViewMode::Spectrogram {
+        plot_palette()
+    } else {
+        data.palette
+    };
     loudness::paint_axis(
         geometry.loudness_axis,
         geometry.loudness,
         data.loudness_range,
+        loudness::LoudnessPalettes {
+            axis: data.palette,
+            plot,
+        },
         window,
         cx,
     );
@@ -270,26 +286,27 @@ fn paint_loudness_overlay(data: &PaintData, geometry: PreviewGeometry, window: &
                 bounds: geometry.loudness,
             }),
             |window| {
-                loudness::paint_curve(history, &viewport, data.loudness_range, window);
+                loudness::paint_curve(history, &viewport, data.loudness_range, plot, window);
             },
         );
     }
 }
 
-/// Mirrors cues and the grey pending target behind the independently advancing white cursor in each pane.
-fn paint_pane_markers(data: &PaintData, plot: Bounds<Pixels>, window: &mut Window) {
+/// Mirrors cues and the grey pending target behind the independently advancing cursor in each pane,
+/// in the colors that contrast with that pane.
+fn paint_pane_markers(data: &PaintData, plot: Bounds<Pixels>, palette: &Palette, window: &mut Window) {
     let viewport = viewport(data, plot);
     window.with_content_mask(Some(ContentMask { bounds: plot }), |window| {
         paint_cues(&data.cues, data.source_duration, &viewport, window);
         if let Some(seconds) = data.pending_seek {
             let pending_color = Hsla {
                 a: PENDING_PLAYHEAD_ALPHA,
-                ..color(palette::GREY_MIDDLE_LIGHT)
+                ..color(palette.text_secondary)
             };
             paint_position(seconds, pending_color, viewport, window);
         }
         if let Some((seconds, alpha)) = data.playhead {
-            paint_position(seconds, white(alpha), viewport, window);
+            paint_position(seconds, palette.overlay(alpha), viewport, window);
         }
     });
 }

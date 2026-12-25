@@ -1,9 +1,11 @@
 //! The look of the app: its color palette and its bundled Roboto fonts.
 //!
-//! The palette and the fonts match those of the C++ application, so both applications look alike on screen.
-//! The palette is applied as a gpui-kit theme configuration,
+//! The dark and light palettes and the fonts match those of the C++ application,
+//! so both applications look alike on screen.
+//! Each palette is applied as a gpui-kit theme configuration,
 //! so the components and the results table pick it up through their theme colors,
-//! while the custom views read the palette constants directly.
+//! while the custom views read the palette of the active theme through [`palette`].
+//! The theme follows the system appearance unless the settings select one.
 //! The fonts are embedded from the repository's shared `assets` directory.
 //! It also builds the plain text tooltips the views share, which take their colors from the theme.
 
@@ -12,81 +14,94 @@ use std::rc::Rc;
 
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Theme, ThemeConfig, ThemeConfigColors, ThemeMode};
-use gpui_kit::{AnyView, App, Context, Hsla, Rgba, SharedString, Subscription, Window, hsla, rgba};
+use gpui_kit::{AnyView, App, Context, Hsla, Rgba, SharedString, Subscription, Window, WindowAppearance, hsla, rgba};
 
-/// Palette colors shared by the GPUI theme and custom views.
-pub mod palette {
-    use super::PaletteColor;
+use crate::settings::ThemePreference;
 
-    /// The accent for the waveform, selection, and progress.
-    pub const BLUE: PaletteColor = PaletteColor::new("#76A8DA");
-    /// The hovered accent color.
-    pub const BLUE_HOVER: PaletteColor = PaletteColor::new("#8DB7E1");
-    /// The active accent color.
-    pub const BLUE_ACTIVE: PaletteColor = PaletteColor::new("#5F94C9");
-    /// The translucent input selection background.
-    pub const BLUE_SELECTION: PaletteColor = PaletteColor::new("#76A8DA3D");
-    /// The translucent drag target background.
-    pub const BLUE_DROP_TARGET: PaletteColor = PaletteColor::new("#76A8DA26");
-    /// The translucent active row background.
-    pub const BLUE_ROW_ACTIVE: PaletteColor = PaletteColor::new("#76A8DA38");
-    /// The slider track.
-    pub const BLUE_SLIDER: PaletteColor = PaletteColor::new("#76A8DAB3");
-    /// Link text.
-    pub const BLUE_LINK: PaletteColor = PaletteColor::new("#76A8DAE6");
-    /// The window background.
-    pub const GREY_DARK: PaletteColor = PaletteColor::new("#121315");
-    /// The default text.
-    pub const GREY_LIGHT: PaletteColor = PaletteColor::new("#DCE0E5");
-    /// Outlines and buttons.
-    pub const GREY_MEDIUM: PaletteColor = PaletteColor::new("#30343C");
-    /// Hovered buttons.
-    pub const GREY_BUTTON_HOVER: PaletteColor = PaletteColor::new("#3A3F48");
-    /// Active buttons.
-    pub const GREY_BUTTON_ACTIVE: PaletteColor = PaletteColor::new("#262A30");
-    /// Odd table rows, metric cards, and the waveform background.
-    pub const GREY_MEDIUM_DARK: PaletteColor = PaletteColor::new("#202329");
-    /// Inactive fills.
-    pub const GREY_MIDDLE: PaletteColor = PaletteColor::new("#686F79");
-    /// The translucent scrollbar thumb.
-    pub const GREY_SCROLLBAR: PaletteColor = PaletteColor::new("#686F7999");
-    /// The hovered scrollbar thumb.
-    pub const GREY_SCROLLBAR_HOVER: PaletteColor = PaletteColor::new("#808791");
-    /// Captions and secondary text.
-    pub const GREY_MIDDLE_LIGHT: PaletteColor = PaletteColor::new("#AAB0B9");
-    /// Even table rows, the table header, and panels.
-    pub const GREY_SEMI_DARK: PaletteColor = PaletteColor::new("#1A1C20");
-    /// Emphasized text and values.
-    pub const GREY_SUPER_LIGHT: PaletteColor = PaletteColor::new("#F3F5F7");
-    /// Errors.
-    pub const RED: PaletteColor = PaletteColor::new("#D66565");
-    /// Hovered danger buttons.
-    pub const RED_HOVER: PaletteColor = PaletteColor::new("#DD7A7A");
-    /// Active danger buttons.
-    pub const RED_ACTIVE: PaletteColor = PaletteColor::new("#C25353");
-    /// Success indicators.
-    pub const GREEN_SUCCESS: PaletteColor = PaletteColor::new("#69B786");
-    /// Hovered success buttons.
-    pub const GREEN_SUCCESS_HOVER: PaletteColor = PaletteColor::new("#7BC495");
-    /// Active success buttons.
-    pub const GREEN_SUCCESS_ACTIVE: PaletteColor = PaletteColor::new("#58A475");
-    /// Source true-peak overloads, distinct from decoded sample-peak warnings.
-    pub const ORANGE: PaletteColor = PaletteColor::new("#DD8B65");
-    /// Warning indicators.
-    pub const YELLOW_WARNING: PaletteColor = PaletteColor::new("#CEAF6C");
-    /// The subtle hover background.
-    pub const WHITE_HOVER: PaletteColor = PaletteColor::new("#FFFFFF08");
-    /// A fully transparent color.
-    pub const TRANSPARENT: PaletteColor = PaletteColor::new("#00000000");
-    /// Orange red, used for the loudness curve.
-    pub const ORANGE_RED: PaletteColor = PaletteColor::new("#FF4500");
-}
+/// Colors of the dark theme.
+pub static DARK_PALETTE: Palette = Palette {
+    window: PaletteColor::new("#121315"),
+    panel: PaletteColor::new("#1A1C20"),
+    field: PaletteColor::new("#202329"),
+    control: PaletteColor::new("#30343C"),
+    control_hover: PaletteColor::new("#3A3F48"),
+    control_active: PaletteColor::new("#262A30"),
+    muted: PaletteColor::new("#686F79"),
+    text_secondary: PaletteColor::new("#AAB0B9"),
+    text: PaletteColor::new("#DCE0E5"),
+    text_strong: PaletteColor::new("#F3F5F7"),
+    on_accent: PaletteColor::new("#F3F5F7"),
+    on_primary: PaletteColor::new("#121315"),
+    accent: PaletteColor::new("#76A8DA"),
+    accent_hover: PaletteColor::new("#8DB7E1"),
+    accent_active: PaletteColor::new("#5F94C9"),
+    accent_selection: PaletteColor::new("#76A8DA3D"),
+    accent_drop_target: PaletteColor::new("#76A8DA26"),
+    accent_row: PaletteColor::new("#76A8DA38"),
+    accent_slider: PaletteColor::new("#76A8DAB3"),
+    accent_link: PaletteColor::new("#76A8DAE6"),
+    success: PaletteColor::new("#69B786"),
+    success_hover: PaletteColor::new("#7BC495"),
+    success_active: PaletteColor::new("#58A475"),
+    alert: PaletteColor::new("#DD8B65"),
+    caution: PaletteColor::new("#CEAF6C"),
+    danger: PaletteColor::new("#D66565"),
+    danger_hover: PaletteColor::new("#DD7A7A"),
+    danger_active: PaletteColor::new("#C25353"),
+    vivid: PaletteColor::new("#FF4500"),
+    overlay: PaletteColor::new("#FFFFFF"),
+    curve_outline: PaletteColor::new("#000000"),
+    row_hover: PaletteColor::new("#FFFFFF08"),
+    scrollbar: PaletteColor::new("#686F7999"),
+    scrollbar_hover: PaletteColor::new("#808791"),
+};
+
+/// Colors of the light theme, whose roles shared with `ImageControl` and MS Control have the values of their themes.
+pub static LIGHT_PALETTE: Palette = Palette {
+    window: PaletteColor::new("#E4E7EC"),
+    panel: PaletteColor::new("#F4F5F7"),
+    field: PaletteColor::new("#FFFFFF"),
+    control: PaletteColor::new("#CDD2DA"),
+    control_hover: PaletteColor::new("#BFC5CF"),
+    control_active: PaletteColor::new("#B3BAC5"),
+    muted: PaletteColor::new("#7A828D"),
+    text_secondary: PaletteColor::new("#59616C"),
+    text: PaletteColor::new("#2B2F36"),
+    text_strong: PaletteColor::new("#15171A"),
+    on_accent: PaletteColor::new("#FFFFFF"),
+    on_primary: PaletteColor::new("#FFFFFF"),
+    accent: PaletteColor::new("#2F6FB5"),
+    accent_hover: PaletteColor::new("#3F80C7"),
+    accent_active: PaletteColor::new("#265C98"),
+    accent_selection: PaletteColor::new("#2F6FB53D"),
+    accent_drop_target: PaletteColor::new("#2F6FB526"),
+    accent_row: PaletteColor::new("#2F6FB538"),
+    accent_slider: PaletteColor::new("#2F6FB5B3"),
+    accent_link: PaletteColor::new("#2F6FB5E6"),
+    success: PaletteColor::new("#2E8053"),
+    success_hover: PaletteColor::new("#379260"),
+    success_active: PaletteColor::new("#256B45"),
+    alert: PaletteColor::new("#C25A30"),
+    caution: PaletteColor::new("#97700F"),
+    danger: PaletteColor::new("#B83A3A"),
+    danger_hover: PaletteColor::new("#C84A4A"),
+    danger_active: PaletteColor::new("#9E3030"),
+    vivid: PaletteColor::new("#D03800"),
+    overlay: PaletteColor::new("#15171A"),
+    curve_outline: PaletteColor::new("#FFFFFF"),
+    row_hover: PaletteColor::new("#15171A0A"),
+    scrollbar: PaletteColor::new("#7A828D99"),
+    scrollbar_hover: PaletteColor::new("#626A75"),
+};
 
 /// Proportional text font.
 pub const TEXT_FONT: &str = "Roboto";
 
 /// Monospaced font for tabular values.
 pub const MONO_FONT: &str = "Roboto Mono";
+
+/// A fully transparent color.
+const TRANSPARENT: PaletteColor = PaletteColor::new("#00000000");
 
 /// Base font size used by the GPUI theme.
 const THEME_FONT_SIZE: f32 = 15.0;
@@ -106,6 +121,81 @@ const ROBOTO: &[u8] = include_bytes!("../../../assets/Roboto-Regular.ttf");
 /// Roboto Mono Regular, from the repository's shared assets.
 const ROBOTO_MONO: &[u8] = include_bytes!("../../../assets/RobotoMono-Regular.ttf");
 
+/// The colors of one theme, named by their role, so the same role reads well in either theme.
+///
+/// The C++ application uses the same values.
+#[derive(Debug)]
+pub struct Palette {
+    /// Window and title bar background.
+    pub window: PaletteColor,
+    /// Even table rows, the table header, panels, and menus.
+    pub panel: PaletteColor,
+    /// Odd table rows, metric cards, and the waveform background.
+    pub field: PaletteColor,
+    /// Outlines and buttons.
+    pub control: PaletteColor,
+    /// Hovered buttons.
+    pub control_hover: PaletteColor,
+    /// Pressed buttons.
+    pub control_active: PaletteColor,
+    /// Inactive text and neutral fills.
+    pub muted: PaletteColor,
+    /// Captions and secondary text.
+    pub text_secondary: PaletteColor,
+    /// Ordinary text.
+    pub text: PaletteColor,
+    /// Emphasized text, values, and slider thumbs.
+    pub text_strong: PaletteColor,
+    /// Text on the success and danger buttons.
+    pub on_accent: PaletteColor,
+    /// Text on the primary button, which the accent fills.
+    pub on_primary: PaletteColor,
+    /// The waveform, selection, and progress.
+    pub accent: PaletteColor,
+    /// The hovered primary button.
+    pub accent_hover: PaletteColor,
+    /// The pressed primary button.
+    pub accent_active: PaletteColor,
+    /// The translucent selection of a text input.
+    pub accent_selection: PaletteColor,
+    /// The translucent drag target background.
+    pub accent_drop_target: PaletteColor,
+    /// The translucent background of selected rows.
+    pub accent_row: PaletteColor,
+    /// The filled part of a slider track.
+    pub accent_slider: PaletteColor,
+    /// Link text.
+    pub accent_link: PaletteColor,
+    /// Success indicators and the button that starts playback.
+    pub success: PaletteColor,
+    /// The hovered success button.
+    pub success_hover: PaletteColor,
+    /// The pressed success button.
+    pub success_active: PaletteColor,
+    /// Source true-peak overloads, distinct from decoded sample-peak warnings.
+    pub alert: PaletteColor,
+    /// Warnings and source sample-peak overloads.
+    pub caution: PaletteColor,
+    /// Errors and the button that stops playback.
+    pub danger: PaletteColor,
+    /// The hovered danger button.
+    pub danger_hover: PaletteColor,
+    /// The pressed danger button.
+    pub danger_active: PaletteColor,
+    /// The loudness curve, which stands out from the accent of the waveform.
+    pub vivid: PaletteColor,
+    /// Base of the translucent lines, labels, and table text that contrast with the backgrounds.
+    pub overlay: PaletteColor,
+    /// Outline that separates the loudness curve from the waveform under it.
+    pub curve_outline: PaletteColor,
+    /// The subtle background of a hovered row.
+    pub row_hover: PaletteColor,
+    /// The translucent scrollbar thumb.
+    pub scrollbar: PaletteColor,
+    /// The hovered scrollbar thumb.
+    pub scrollbar_hover: PaletteColor,
+}
+
 /// A palette color, written once as a `#RRGGBB` or `#RRGGBBAA` literal.
 ///
 /// The literal is parsed at compile time for custom views and given to the gpui-kit theme unchanged,
@@ -116,6 +206,14 @@ pub struct PaletteColor {
     rgba: u32,
     /// The literal the color was defined with.
     hex: &'static str,
+}
+
+impl Palette {
+    /// Returns the overlay color with the given opacity, for lines, labels, and table text over the backgrounds.
+    #[must_use]
+    pub fn overlay(&self, alpha: f32) -> Hsla {
+        color(self.overlay).opacity(alpha)
+    }
 }
 
 impl PaletteColor {
@@ -164,10 +262,20 @@ pub fn color(value: impl Into<Rgba>) -> Hsla {
     value.into().into()
 }
 
-/// Returns white with the given opacity, which the results table uses for its text and dividers.
+/// Returns the palette of the active theme.
 #[must_use]
-pub const fn white(alpha: f32) -> Hsla {
-    hsla(0.0, 0.0, 1.0, alpha)
+pub fn palette(cx: &App) -> &'static Palette {
+    if Theme::global(cx).is_dark() {
+        &DARK_PALETTE
+    } else {
+        &LIGHT_PALETTE
+    }
+}
+
+/// Returns the palette of everything drawn over the spectrogram, which stays dark in every theme.
+#[must_use]
+pub fn plot_palette() -> &'static Palette {
+    &DARK_PALETTE
 }
 
 /// Returns black with the given opacity.
@@ -192,8 +300,8 @@ pub fn observe_system_reduce_motion<T: 'static>(window: &mut Window, cx: &Contex
     })
 }
 
-/// Embeds the fonts and applies the palette, for both light and dark system appearance,
-/// so the app keeps its dark look when the system appearance changes.
+/// Embeds the fonts and registers the dark and light palettes, starting with the dark theme.
+/// [`apply_preference`] selects the theme once the settings are loaded.
 pub fn install(cx: &mut App) {
     if let Err(error) = cx
         .text_system()
@@ -201,92 +309,116 @@ pub fn install(cx: &mut App) {
     {
         tracing::error!("Failed to load the bundled fonts: {error:#}");
     }
-    let dark = theme_config();
-    let mut light = dark.clone();
-    light.mode = ThemeMode::Light;
     let theme = Theme::global_mut(cx);
-    theme.apply_config(&Rc::new(light));
-    theme.apply_config(&Rc::new(dark));
+    theme.apply_config(&Rc::new(theme_config(ThemeMode::Light)));
+    theme.apply_config(&Rc::new(theme_config(ThemeMode::Dark)));
     Theme::change(ThemeMode::Dark, None, cx);
 }
 
-/// Builds the app palette as a typed gpui-kit theme configuration.
-fn theme_config() -> ThemeConfig {
+/// Applies the theme that a preference selects to every window.
+///
+/// On macOS the native title bars and menus follow the preference too,
+/// and the system preference removes that override before reading the system appearance.
+/// gpui has no such override on Windows, so the native title bars follow the system there.
+pub fn apply_preference(preference: ThemePreference, cx: &mut App) {
+    cx.set_window_appearance(match preference {
+        ThemePreference::System => None,
+        ThemePreference::Dark => Some(WindowAppearance::Dark),
+        ThemePreference::Light => Some(WindowAppearance::Light),
+    });
+    let mode = resolve_mode(preference, cx.window_appearance());
+    if Theme::global(cx).mode != mode {
+        Theme::change(mode, None, cx);
+    }
+}
+
+/// Returns the theme mode a preference selects under the given system appearance.
+fn resolve_mode(preference: ThemePreference, system: WindowAppearance) -> ThemeMode {
+    match preference {
+        ThemePreference::System => system.into(),
+        ThemePreference::Dark => ThemeMode::Dark,
+        ThemePreference::Light => ThemeMode::Light,
+    }
+}
+
+/// Builds the palette of a theme mode as a typed gpui-kit theme configuration.
+fn theme_config(mode: ThemeMode) -> ThemeConfig {
+    let palette = if mode.is_dark() { &DARK_PALETTE } else { &LIGHT_PALETTE };
     let mut colors = ThemeConfigColors::default();
-    colors.background = Some(palette::GREY_DARK.theme_value());
-    colors.foreground = Some(palette::GREY_LIGHT.theme_value());
-    colors.border = Some(palette::GREY_MEDIUM.theme_value());
-    colors.input = Some(palette::GREY_MEDIUM.theme_value());
-    colors.ring = Some(palette::BLUE.theme_value());
-    colors.caret = Some(palette::BLUE.theme_value());
-    colors.selection = Some(palette::BLUE_SELECTION.theme_value());
-    colors.muted = Some(palette::GREY_MEDIUM_DARK.theme_value());
-    colors.muted_foreground = Some(palette::GREY_MIDDLE_LIGHT.theme_value());
-    colors.accent = Some(palette::GREY_MEDIUM.theme_value());
-    colors.accent_foreground = Some(palette::GREY_SUPER_LIGHT.theme_value());
-    colors.primary = Some(palette::BLUE.theme_value());
-    colors.primary_foreground = Some(palette::GREY_DARK.theme_value());
-    colors.primary_hover = Some(palette::BLUE_HOVER.theme_value());
-    colors.primary_active = Some(palette::BLUE_ACTIVE.theme_value());
-    colors.secondary = Some(palette::GREY_MEDIUM.theme_value());
-    colors.secondary_foreground = Some(palette::GREY_SUPER_LIGHT.theme_value());
-    colors.secondary_hover = Some(palette::GREY_BUTTON_HOVER.theme_value());
-    colors.secondary_active = Some(palette::GREY_BUTTON_ACTIVE.theme_value());
-    colors.button = Some(palette::GREY_MEDIUM.theme_value());
-    colors.button_foreground = Some(palette::GREY_SUPER_LIGHT.theme_value());
-    colors.button_hover = Some(palette::GREY_BUTTON_HOVER.theme_value());
-    colors.button_active = Some(palette::GREY_BUTTON_ACTIVE.theme_value());
-    colors.button_primary = Some(palette::BLUE.theme_value());
-    colors.button_primary_foreground = Some(palette::GREY_DARK.theme_value());
-    colors.button_primary_hover = Some(palette::BLUE_HOVER.theme_value());
-    colors.button_primary_active = Some(palette::BLUE_ACTIVE.theme_value());
-    colors.button_success = Some(palette::GREEN_SUCCESS.theme_value());
-    colors.button_success_foreground = Some(palette::GREY_SUPER_LIGHT.theme_value());
-    colors.button_success_hover = Some(palette::GREEN_SUCCESS_HOVER.theme_value());
-    colors.button_success_active = Some(palette::GREEN_SUCCESS_ACTIVE.theme_value());
-    colors.button_danger = Some(palette::RED.theme_value());
-    colors.button_danger_foreground = Some(palette::GREY_SUPER_LIGHT.theme_value());
-    colors.button_danger_hover = Some(palette::RED_HOVER.theme_value());
-    colors.button_danger_active = Some(palette::RED_ACTIVE.theme_value());
-    colors.success = Some(palette::GREEN_SUCCESS.theme_value());
-    colors.success_foreground = Some(palette::GREY_DARK.theme_value());
-    colors.danger = Some(palette::RED.theme_value());
-    colors.danger_foreground = Some(palette::GREY_SUPER_LIGHT.theme_value());
-    colors.warning = Some(palette::YELLOW_WARNING.theme_value());
-    colors.warning_foreground = Some(palette::GREY_DARK.theme_value());
-    colors.info = Some(palette::BLUE.theme_value());
-    colors.info_foreground = Some(palette::GREY_DARK.theme_value());
-    colors.popover = Some(palette::GREY_SEMI_DARK.theme_value());
-    colors.popover_foreground = Some(palette::GREY_LIGHT.theme_value());
-    colors.drop_target = Some(palette::BLUE_DROP_TARGET.theme_value());
-    colors.list = Some(palette::GREY_SEMI_DARK.theme_value());
-    colors.list_even = Some(palette::GREY_MEDIUM_DARK.theme_value());
-    colors.list_active = Some(palette::BLUE_ROW_ACTIVE.theme_value());
-    colors.list_active_border = Some(palette::BLUE.theme_value());
-    colors.list_hover = Some(palette::WHITE_HOVER.theme_value());
-    colors.list_head = Some(palette::GREY_SEMI_DARK.theme_value());
-    colors.table = Some(palette::GREY_SEMI_DARK.theme_value());
-    colors.table_even = Some(palette::GREY_MEDIUM_DARK.theme_value());
-    colors.table_active = Some(palette::BLUE_ROW_ACTIVE.theme_value());
-    colors.table_active_border = Some(palette::BLUE.theme_value());
-    colors.table_head = Some(palette::GREY_SEMI_DARK.theme_value());
-    colors.table_head_foreground = Some(palette::GREY_LIGHT.theme_value());
-    colors.table_hover = Some(palette::WHITE_HOVER.theme_value());
-    colors.table_row_border = Some(palette::TRANSPARENT.theme_value());
-    colors.scrollbar = Some(palette::TRANSPARENT.theme_value());
-    colors.scrollbar_thumb = Some(palette::GREY_SCROLLBAR.theme_value());
-    colors.scrollbar_thumb_hover = Some(palette::GREY_SCROLLBAR_HOVER.theme_value());
-    colors.slider_bar = Some(palette::BLUE_SLIDER.theme_value());
-    colors.slider_thumb = Some(palette::GREY_SUPER_LIGHT.theme_value());
-    colors.progress_bar = Some(palette::BLUE.theme_value());
-    colors.link = Some(palette::BLUE_LINK.theme_value());
-    colors.title_bar = Some(palette::GREY_DARK.theme_value());
-    colors.title_bar_border = Some(palette::GREY_MEDIUM.theme_value());
-    colors.window_border = Some(palette::GREY_MEDIUM.theme_value());
+    colors.background = Some(palette.window.theme_value());
+    colors.foreground = Some(palette.text.theme_value());
+    colors.border = Some(palette.control.theme_value());
+    colors.input = Some(palette.control.theme_value());
+    colors.ring = Some(palette.accent.theme_value());
+    colors.caret = Some(palette.accent.theme_value());
+    colors.selection = Some(palette.accent_selection.theme_value());
+    colors.muted = Some(palette.field.theme_value());
+    colors.muted_foreground = Some(palette.text_secondary.theme_value());
+    colors.accent = Some(palette.control.theme_value());
+    colors.accent_foreground = Some(palette.text_strong.theme_value());
+    colors.primary = Some(palette.accent.theme_value());
+    colors.primary_foreground = Some(palette.on_primary.theme_value());
+    colors.primary_hover = Some(palette.accent_hover.theme_value());
+    colors.primary_active = Some(palette.accent_active.theme_value());
+    colors.secondary = Some(palette.control.theme_value());
+    colors.secondary_foreground = Some(palette.text_strong.theme_value());
+    colors.secondary_hover = Some(palette.control_hover.theme_value());
+    colors.secondary_active = Some(palette.control_active.theme_value());
+    colors.button = Some(palette.control.theme_value());
+    colors.button_foreground = Some(palette.text_strong.theme_value());
+    colors.button_hover = Some(palette.control_hover.theme_value());
+    colors.button_active = Some(palette.control_active.theme_value());
+    colors.button_primary = Some(palette.accent.theme_value());
+    colors.button_primary_foreground = Some(palette.on_primary.theme_value());
+    colors.button_primary_hover = Some(palette.accent_hover.theme_value());
+    colors.button_primary_active = Some(palette.accent_active.theme_value());
+    colors.button_success = Some(palette.success.theme_value());
+    colors.button_success_foreground = Some(palette.on_accent.theme_value());
+    colors.button_success_hover = Some(palette.success_hover.theme_value());
+    colors.button_success_active = Some(palette.success_active.theme_value());
+    colors.button_danger = Some(palette.danger.theme_value());
+    colors.button_danger_foreground = Some(palette.on_accent.theme_value());
+    colors.button_danger_hover = Some(palette.danger_hover.theme_value());
+    colors.button_danger_active = Some(palette.danger_active.theme_value());
+    colors.success = Some(palette.success.theme_value());
+    colors.success_foreground = Some(palette.on_primary.theme_value());
+    colors.danger = Some(palette.danger.theme_value());
+    colors.danger_foreground = Some(palette.on_accent.theme_value());
+    colors.warning = Some(palette.caution.theme_value());
+    colors.warning_foreground = Some(palette.on_primary.theme_value());
+    colors.info = Some(palette.accent.theme_value());
+    colors.info_foreground = Some(palette.on_primary.theme_value());
+    colors.popover = Some(palette.panel.theme_value());
+    colors.popover_foreground = Some(palette.text.theme_value());
+    colors.drop_target = Some(palette.accent_drop_target.theme_value());
+    colors.list = Some(palette.panel.theme_value());
+    colors.list_even = Some(palette.field.theme_value());
+    colors.list_active = Some(palette.accent_row.theme_value());
+    colors.list_active_border = Some(palette.accent.theme_value());
+    colors.list_hover = Some(palette.row_hover.theme_value());
+    colors.list_head = Some(palette.panel.theme_value());
+    colors.table = Some(palette.panel.theme_value());
+    colors.table_even = Some(palette.field.theme_value());
+    colors.table_active = Some(palette.accent_row.theme_value());
+    colors.table_active_border = Some(palette.accent.theme_value());
+    colors.table_head = Some(palette.panel.theme_value());
+    colors.table_head_foreground = Some(palette.text.theme_value());
+    colors.table_hover = Some(palette.row_hover.theme_value());
+    colors.table_row_border = Some(TRANSPARENT.theme_value());
+    colors.scrollbar = Some(TRANSPARENT.theme_value());
+    colors.scrollbar_thumb = Some(palette.scrollbar.theme_value());
+    colors.scrollbar_thumb_hover = Some(palette.scrollbar_hover.theme_value());
+    colors.slider_bar = Some(palette.accent_slider.theme_value());
+    colors.slider_thumb = Some(palette.text_strong.theme_value());
+    colors.progress_bar = Some(palette.accent.theme_value());
+    colors.link = Some(palette.accent_link.theme_value());
+    colors.title_bar = Some(palette.window.theme_value());
+    colors.title_bar_border = Some(palette.control.theme_value());
+    colors.window_border = Some(palette.control.theme_value());
 
     let mut config = ThemeConfig::default();
     config.name = "AudioBatch".into();
-    config.mode = ThemeMode::Dark;
+    config.mode = mode;
     config.font_family = Some(TEXT_FONT.into());
     config.font_size = Some(THEME_FONT_SIZE);
     config.mono_font_family = Some(MONO_FONT.into());
@@ -305,7 +437,7 @@ mod test_theme {
     /// The typed configuration retains the application's typography and geometry.
     #[test]
     fn theme_settings() {
-        let config = theme_config();
+        let config = theme_config(ThemeMode::Dark);
         assert_eq!(config.name.as_ref(), "AudioBatch");
         assert_eq!(config.mode, ThemeMode::Dark);
         assert_eq!(config.font_family.as_deref(), Some(TEXT_FONT));
@@ -320,7 +452,7 @@ mod test_theme {
     /// Opaque palette colors are written to the theme as `#RRGGBB`.
     #[test]
     fn opaque_theme_colors() {
-        let colors = theme_config().colors;
+        let colors = theme_config(ThemeMode::Dark).colors;
         for (actual, expected) in [
             (colors.primary, "#76A8DA"),
             (colors.primary_hover, "#8DB7E1"),
@@ -337,7 +469,7 @@ mod test_theme {
     /// The typed configuration preserves alpha in translucent theme colors.
     #[test]
     fn translucent_theme_colors() {
-        let colors = theme_config().colors;
+        let colors = theme_config(ThemeMode::Dark).colors;
         for (actual, expected) in [
             (colors.selection, "#76A8DA3D"),
             (colors.drop_target, "#76A8DA26"),
@@ -356,10 +488,10 @@ mod test_theme {
     /// Custom views get the same color, including alpha, as the theme.
     #[test]
     fn custom_view_colors_keep_alpha() {
-        assert_eq!(color(palette::BLUE), Hsla::from(rgba(0x76A8_DAFF)));
-        assert_eq!(color(palette::BLUE_SELECTION), Hsla::from(rgba(0x76A8_DA3D)));
-        assert!((color(palette::TRANSPARENT).a).abs() < f32::EPSILON);
-        assert!((color(palette::GREY_SCROLLBAR).a - f32::from(0x99_u8) / 255.0).abs() < 1e-6);
+        assert_eq!(color(DARK_PALETTE.accent), Hsla::from(rgba(0x76A8_DAFF)));
+        assert_eq!(color(DARK_PALETTE.accent_selection), Hsla::from(rgba(0x76A8_DA3D)));
+        assert!((color(TRANSPARENT).a).abs() < f32::EPSILON);
+        assert!((color(DARK_PALETTE.scrollbar).a - f32::from(0x99_u8) / 255.0).abs() < 1e-6);
     }
 
     /// Opaque literals parse with full alpha, and translucent ones keep their alpha.
@@ -368,7 +500,7 @@ mod test_theme {
         assert_eq!(PaletteColor::new("#76A8DA").rgba, 0x76A8_DAFF);
         assert_eq!(PaletteColor::new("#76A8DA3D").rgba, 0x76A8_DA3D);
         assert_eq!(PaletteColor::new("#00000000").rgba, 0);
-        assert_eq!(color(gpui_kit::rgb(0x00FF_4500)), color(palette::ORANGE_RED));
+        assert_eq!(color(gpui_kit::rgb(0x00FF_4500)), color(DARK_PALETTE.vivid));
     }
 
     /// Malformed literals are rejected, which fails the build for palette constants.
@@ -382,5 +514,77 @@ mod test_theme {
             .collect();
         std::panic::set_hook(default_hook);
         assert!(accepted.is_empty(), "accepted malformed literals: {accepted:?}");
+    }
+}
+
+#[cfg(test)]
+mod test_theme_preference {
+    use gpui_kit::TestAppContext;
+
+    use super::*;
+
+    /// The light theme keeps the roles that it shares with the light theme of `ImageControl` and MS Control.
+    #[test]
+    fn light_palette_matches_the_plugins() {
+        let palette = &LIGHT_PALETTE;
+        for (color, expected) in [
+            (palette.window, "#E4E7EC"),
+            (palette.panel, "#F4F5F7"),
+            (palette.field, "#FFFFFF"),
+            (palette.control, "#CDD2DA"),
+            (palette.muted, "#7A828D"),
+            (palette.text_secondary, "#59616C"),
+            (palette.text, "#2B2F36"),
+            (palette.text_strong, "#15171A"),
+            (palette.on_accent, "#FFFFFF"),
+            (palette.accent, "#2F6FB5"),
+            (palette.success, "#2E8053"),
+            (palette.alert, "#C25A30"),
+            (palette.caution, "#97700F"),
+        ] {
+            assert_eq!(color.hex, expected);
+        }
+        let colors = theme_config(ThemeMode::Light).colors;
+        assert_eq!(colors.background.as_deref(), Some("#E4E7EC"));
+        assert_eq!(colors.button_primary_foreground.as_deref(), Some("#FFFFFF"));
+        assert_eq!(colors.selection.as_deref(), Some("#2F6FB53D"));
+    }
+
+    #[test]
+    fn only_the_system_preference_follows_the_system() {
+        for (system, mode) in [
+            (WindowAppearance::Dark, ThemeMode::Dark),
+            (WindowAppearance::VibrantDark, ThemeMode::Dark),
+            (WindowAppearance::Light, ThemeMode::Light),
+            (WindowAppearance::VibrantLight, ThemeMode::Light),
+        ] {
+            assert_eq!(resolve_mode(ThemePreference::System, system), mode);
+            assert_eq!(resolve_mode(ThemePreference::Dark, system), ThemeMode::Dark);
+            assert_eq!(resolve_mode(ThemePreference::Light, system), ThemeMode::Light);
+        }
+    }
+
+    /// The components and the custom views change theme together.
+    #[expect(
+        clippy::needless_pass_by_ref_mut,
+        reason = "the GPUI test macro provides a mutable test context"
+    )]
+    #[gpui_kit::test]
+    fn preferences_select_the_component_theme_and_the_view_palette(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            install(cx);
+            for (preference, expected) in [
+                (ThemePreference::Light, &LIGHT_PALETTE),
+                (ThemePreference::Dark, &DARK_PALETTE),
+                (ThemePreference::Light, &LIGHT_PALETTE),
+            ] {
+                apply_preference(preference, cx);
+                assert!(std::ptr::eq(palette(cx), expected));
+                let theme = Theme::global(cx);
+                assert_eq!(theme.colors.background, color(expected.window));
+                assert_eq!(theme.colors.foreground, color(expected.text));
+            }
+        });
     }
 }

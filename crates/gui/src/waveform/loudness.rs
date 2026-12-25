@@ -6,7 +6,7 @@ use gpui_kit::{App, Bounds, Hsla, PathBuilder, Pixels, Point, Window, fill, poin
 
 use super::axes::paint_label;
 use super::geometry::{Viewport, relative};
-use crate::theme::{black, color, palette, white};
+use crate::theme::{Palette, color};
 
 /// Target vertical separation between adjacent LUFS captions at the reference rem.
 const TICK_SPACING: f32 = 32.0;
@@ -20,6 +20,13 @@ const OUTLINE_WIDTH: f32 = 1.4;
 pub(super) struct LoudnessRange {
     pub(super) minimum: i32,
     pub(super) maximum: i32,
+}
+
+/// The palettes of the axis captions beside the plot, and of the graph over the waveform or the dark spectrogram.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct LoudnessPalettes {
+    pub(super) axis: &'static Palette,
+    pub(super) plot: &'static Palette,
 }
 
 /// Chronological extrema retained when many source readings share one display column.
@@ -46,6 +53,7 @@ pub(super) fn paint_axis(
     gutter: Bounds<Pixels>,
     plot: Bounds<Pixels>,
     range: LoudnessRange,
+    palettes: LoudnessPalettes,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -58,7 +66,7 @@ pub(super) fn paint_axis(
         let y = range.to_y(f64::from(value), plot);
         window.paint_quad(fill(
             Bounds::new(point(plot.origin.x, px(y.round())), size(plot.size.width, px(1.0))),
-            white(0.12),
+            palettes.plot.overlay(0.12),
         ));
         let top = label_height.mul_add(-0.5, y).clamp(
             f32::from(gutter.origin.y),
@@ -68,7 +76,14 @@ pub(super) fn paint_axis(
             point(gutter.origin.x, px(top)),
             size(gutter.size.width, px(label_height)),
         );
-        paint_label(format!("{value}").into(), bounds, true, white(0.8), window, cx);
+        paint_label(
+            format!("{value}").into(),
+            bounds,
+            true,
+            palettes.axis.overlay(0.8),
+            window,
+            cx,
+        );
     }
 }
 
@@ -77,6 +92,7 @@ pub(super) fn paint_curve(
     history: &ShortTermLoudnessHistory,
     viewport: &Viewport,
     range: LoudnessRange,
+    palette: &Palette,
     window: &mut Window,
 ) {
     if history.values.is_empty() || history.sample_rate <= 0.0 || history.samples_per_point == 0 {
@@ -169,8 +185,8 @@ pub(super) fn paint_curve(
     };
     let width = relative(LINE_WIDTH, window.rem_size());
     let outline = relative(OUTLINE_WIDTH, window.rem_size());
-    stroke(width + outline, black(0.65), window);
-    stroke(width, color(palette::ORANGE_RED), window);
+    stroke(width + outline, color(palette.curve_outline).opacity(0.65), window);
+    stroke(width, color(palette.vivid), window);
 }
 
 /// Chooses a whole-LU interval that remains readable as the host pane shrinks.

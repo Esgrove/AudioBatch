@@ -20,13 +20,13 @@ use audiobatch_core::record::is_silent_loudness;
 use audiobatch_core::signal_metrics::SignalMetrics;
 use audiobatch_core::{AnalysisRecord, FileTags};
 use gpui_kit::{
-    AnyElement, Div, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, RenderImage, Stateful,
+    AnyElement, App, Div, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, RenderImage, Stateful,
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, TextAlign, TextRun, canvas, div, font, img, point,
     px, rems,
 };
 
 use crate::results::{ResultRow, RowState};
-use crate::theme::{MONO_FONT, TEXT_FONT, color, palette, tooltip, white};
+use crate::theme::{MONO_FONT, Palette, TEXT_FONT, color, palette, tooltip};
 
 /// Corner radius of the panel and its metric cards.
 pub const CORNER_RADIUS: f32 = 6.0;
@@ -153,12 +153,14 @@ pub fn render_info_panel(
     wide: bool,
     show_gain_adjusted_metrics: bool,
     gained_loudness: Option<GainLoudness>,
+    cx: &App,
 ) -> AnyElement {
+    let palette = palette(cx);
     let metric_cards = |record| {
         if wide {
-            metric_row(record, show_gain_adjusted_metrics, gained_loudness)
+            metric_row(record, show_gain_adjusted_metrics, gained_loudness, palette)
         } else {
-            metric_grid(record, show_gain_adjusted_metrics, gained_loudness)
+            metric_grid(record, show_gain_adjusted_metrics, gained_loudness, palette)
         }
     };
     let panel = div()
@@ -169,13 +171,13 @@ pub fn render_info_panel(
         .px(px(HORIZONTAL_PADDING))
         .py(px(VERTICAL_PADDING))
         .rounded(px(CORNER_RADIUS))
-        .bg(color(palette::GREY_SEMI_DARK))
+        .bg(color(palette.panel))
         .border_1()
-        .border_color(white(OUTLINE_ALPHA));
+        .border_color(palette.overlay(OUTLINE_ALPHA));
 
     let Some(row) = row else {
         return panel
-            .child(heading_line("artist", String::from("No file selected"), None))
+            .child(heading_line("artist", String::from("No file selected"), None, palette))
             .child(div().h(px(SECTION_SPACING)))
             .child(metric_cards(None))
             .into_any_element();
@@ -187,7 +189,7 @@ pub fn render_info_panel(
         .map_or((file_name, None), |(artist, title)| (artist, Some(title)));
     let path = row.path.display().to_string();
     let ready = row.ready_record();
-    let panel = panel.child(heading(artist, title, &path, artwork));
+    let panel = panel.child(heading(artist, title, &path, artwork, palette));
 
     let mut details = div()
         .id("info-details")
@@ -203,15 +205,15 @@ pub fn render_info_panel(
             div()
                 .pb(px(VERTICAL_PADDING))
                 .text_size(px(VALUE_FONT_SIZE))
-                .text_color(color(palette::RED))
+                .text_color(color(palette.danger))
                 .child(record.error_message.clone()),
         );
     }
     let formatted = info_details(ready, tags);
-    details = details.child(details_grid(&formatted));
+    details = details.child(details_grid(&formatted, palette));
     if let Some(record) = ready {
         for (field, value) in source_lines(&record.signal_metrics) {
-            details = details.child(tag_block(field, value, true));
+            details = details.child(tag_block(field, value, true, palette));
         }
     }
     for (field, value, wrap) in [
@@ -220,7 +222,7 @@ pub fn render_info_panel(
         ("Comment", formatted.comment, true),
     ] {
         if let Some(value) = value {
-            details = details.child(tag_block(field, value, wrap));
+            details = details.child(tag_block(field, value, wrap, palette));
         }
     }
 
@@ -240,7 +242,9 @@ pub fn render_compact_info_panel(
     row: Option<&ResultRow>,
     show_gain_adjusted_metrics: bool,
     gained_loudness: Option<GainLoudness>,
+    cx: &App,
 ) -> Div {
+    let palette = palette(cx);
     let metrics = metrics(
         row.and_then(ResultRow::ready_record),
         show_gain_adjusted_metrics,
@@ -252,29 +256,30 @@ pub fn render_compact_info_panel(
         .flex_row()
         .gap(px(COMPACT_METRIC_SPACING))
         .children(metrics.into_iter().map(|metric| {
-            metric_card_frame(&metric)
+            metric_card_frame(&metric, palette)
                 .h_full()
                 .flex_row()
                 .items_center()
                 .gap(px(COMPACT_METRIC_SPACING))
                 .px(px(6.0))
                 .child(metric_labels(&metric, true))
-                .child(metric_value(metric.value, metric.adjusted_value).text_size(px(COMPACT_METRIC_FONT_SIZE)))
+                .child(
+                    metric_value(metric.value, metric.adjusted_value, palette).text_size(px(COMPACT_METRIC_FONT_SIZE)),
+                )
         }))
 }
 
 /// Renders the artist and title lines, beside the album artwork when there is one.
 /// The artwork is centred against the lines, and the heading grows to its height.
-fn heading(artist: &str, title: Option<&str>, path: &str, artwork: Option<Arc<RenderImage>>) -> Div {
-    let mut lines =
-        div()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .child(heading_line("artist", artist.to_string(), Some(path)));
+fn heading(artist: &str, title: Option<&str>, path: &str, artwork: Option<Arc<RenderImage>>, palette: &Palette) -> Div {
+    let mut lines = div().flex_1().min_w_0().flex().flex_col().child(heading_line(
+        "artist",
+        artist.to_string(),
+        Some(path),
+        palette,
+    ));
     if let Some(title) = title {
-        lines = lines.child(heading_line("title", title.to_string(), Some(path)));
+        lines = lines.child(heading_line("title", title.to_string(), Some(path), palette));
     }
     let Some(artwork) = artwork else {
         return lines.flex_none();
@@ -297,7 +302,7 @@ fn heading(artist: &str, title: Option<&str>, path: &str, artwork: Option<Arc<Re
 }
 
 /// Renders one line of the heading, with the full path of the file as its tooltip.
-fn heading_line(id: &'static str, text: String, path: Option<&str>) -> Stateful<Div> {
+fn heading_line(id: &'static str, text: String, path: Option<&str>, palette: &Palette) -> Stateful<Div> {
     let line = div()
         .id(id)
         .h(px(HEADING_HEIGHT))
@@ -305,7 +310,7 @@ fn heading_line(id: &'static str, text: String, path: Option<&str>) -> Stateful<
         .items_center()
         .flex_none()
         .text_size(px(HEADING_FONT_SIZE))
-        .text_color(color(palette::GREY_SUPER_LIGHT))
+        .text_color(color(palette.text_strong))
         .child(div().min_w_0().truncate().child(text));
     match path {
         Some(path) => line.tooltip(tooltip(path.to_string())),
@@ -403,6 +408,7 @@ fn metric_grid(
     record: Option<&AnalysisRecord>,
     show_gain_adjusted_metrics: bool,
     gained_loudness: Option<GainLoudness>,
+    palette: &Palette,
 ) -> Div {
     let [peak, true_peak, short_term, integrated] = metrics(record, show_gain_adjusted_metrics, gained_loudness);
     div()
@@ -415,16 +421,16 @@ fn metric_grid(
                 .flex()
                 .flex_row()
                 .gap(px(SECTION_SPACING))
-                .child(metric_card(peak))
-                .child(metric_card(true_peak)),
+                .child(metric_card(peak, palette))
+                .child(metric_card(true_peak, palette)),
         )
         .child(
             div()
                 .flex()
                 .flex_row()
                 .gap(px(SECTION_SPACING))
-                .child(metric_card(short_term))
-                .child(metric_card(integrated)),
+                .child(metric_card(short_term, palette))
+                .child(metric_card(integrated, palette)),
         )
 }
 
@@ -433,6 +439,7 @@ fn metric_row(
     record: Option<&AnalysisRecord>,
     show_gain_adjusted_metrics: bool,
     gained_loudness: Option<GainLoudness>,
+    palette: &Palette,
 ) -> Div {
     div()
         .flex()
@@ -442,19 +449,19 @@ fn metric_row(
         .children(
             metrics(record, show_gain_adjusted_metrics, gained_loudness)
                 .into_iter()
-                .map(metric_card),
+                .map(|metric| metric_card(metric, palette)),
         )
 }
 
 /// Renders a metric card, replacing labels with an unambiguous unit when they no longer fit.
-fn metric_card(metric: Metric) -> Stateful<Div> {
-    metric_card_frame(&metric)
+fn metric_card(metric: Metric, palette: &Palette) -> Stateful<Div> {
+    metric_card_frame(&metric, palette)
         .h(px(METRIC_HEIGHT))
         .flex_col()
         .justify_between()
         .p(px(6.0))
         .child(metric_labels(&metric, false))
-        .child(metric_value(metric.value, metric.adjusted_value))
+        .child(metric_value(metric.value, metric.adjusted_value, palette))
 }
 
 /// Measures captions against their resolved lane, so resizing never leaves a partially truncated metric name.
@@ -462,7 +469,8 @@ fn metric_card(metric: Metric) -> Stateful<Div> {
 fn metric_labels(metric: &Metric, stacked: bool) -> impl IntoElement + use<> {
     let labels = [metric.caption, metric.unit, metric.compact_unit];
     canvas(
-        move |_, window, _| {
+        move |_, window, cx| {
+            let label_color = color(palette(cx).text_secondary);
             labels.map(|text| {
                 window.text_system().shape_line(
                     text.into(),
@@ -470,7 +478,7 @@ fn metric_labels(metric: &Metric, stacked: bool) -> impl IntoElement + use<> {
                     &[TextRun {
                         len: text.len(),
                         font: font(TEXT_FONT),
-                        color: color(palette::GREY_MIDDLE_LIGHT),
+                        color: label_color,
                         background_color: None,
                         underline: None,
                         strikethrough: None,
@@ -525,7 +533,7 @@ fn metric_labels_fit(available: f32, required: f32) -> bool {
 }
 
 /// Renders the outlined frame of a metric card, with a tooltip spelling out the measurement with its value and unit.
-fn metric_card_frame(metric: &Metric) -> Stateful<Div> {
+fn metric_card_frame(metric: &Metric, palette: &Palette) -> Stateful<Div> {
     let description = metric.adjusted_value.as_ref().map_or_else(
         || format!("{}: {} {}", metric.name, metric.value, metric.unit),
         |adjusted| {
@@ -546,14 +554,14 @@ fn metric_card_frame(metric: &Metric) -> Stateful<Div> {
         .min_w_0()
         .flex()
         .rounded(px(CORNER_RADIUS))
-        .bg(color(palette::GREY_MEDIUM_DARK))
+        .bg(color(palette.field))
         .border_1()
-        .border_color(white(OUTLINE_ALPHA))
+        .border_color(palette.overlay(OUTLINE_ALPHA))
 }
 
 /// Renders the source value with a smaller, muted custom-gain prediction on the same baseline.
 /// The source value stays visible first when the card is too narrow for both.
-fn metric_value(value: String, adjusted_value: Option<String>) -> Div {
+fn metric_value(value: String, adjusted_value: Option<String>, palette: &Palette) -> Div {
     div()
         .min_w_0()
         .flex()
@@ -562,7 +570,7 @@ fn metric_value(value: String, adjusted_value: Option<String>) -> Div {
         .font_family(MONO_FONT)
         .text_size(px(METRIC_FONT_SIZE))
         .line_height(px(METRIC_LINE_HEIGHT))
-        .text_color(color(palette::GREY_SUPER_LIGHT))
+        .text_color(color(palette.text_strong))
         .overflow_hidden()
         .child(div().flex_none().child(value))
         .children(adjusted_value.map(|adjusted| {
@@ -570,7 +578,7 @@ fn metric_value(value: String, adjusted_value: Option<String>) -> Div {
                 .min_w_0()
                 .truncate()
                 .text_size(rems(0.75))
-                .text_color(color(palette::GREY_MIDDLE_LIGHT))
+                .text_color(color(palette.text_secondary))
                 .child(adjusted)
         }))
 }
@@ -603,7 +611,7 @@ fn info_grid(details: &InfoDetails) -> [(&'static str, &str); 10] {
 
 /// Renders two shared five-column rows, with the first column leading and the other four trailing.
 /// Each cell truncates independently and keeps its complete labelled value in a tooltip.
-fn details_grid(details: &InfoDetails) -> Div {
+fn details_grid(details: &InfoDetails, palette: &Palette) -> Div {
     let cells = info_grid(details);
     let mut grid = div().flex().flex_col().flex_none().min_w_0();
     for row in cells.as_chunks::<5>().0 {
@@ -619,7 +627,7 @@ fn details_grid(details: &InfoDetails) -> Div {
             .items_center()
             .gap(rems(4.0 / 15.0))
             .text_size(rems(DETAIL_VALUE_FONT_SIZE))
-            .text_color(color(palette::GREY_LIGHT));
+            .text_color(color(palette.text));
         for (column, (field, value)) in row.iter().enumerate() {
             let content = div().min_w_0().truncate().child(value.replace(['\r', '\n'], " "));
             let content = if column == 1 {
@@ -643,14 +651,14 @@ fn details_grid(details: &InfoDetails) -> Div {
 }
 
 /// Renders a caption and left-aligned value, wrapping Album and Comment without a line limit.
-fn tag_block(field: &'static str, value: String, wrap: bool) -> Stateful<Div> {
+fn tag_block(field: &'static str, value: String, wrap: bool, palette: &Palette) -> Stateful<Div> {
     let description = format!("{field}: {value}");
     let value = if wrap { value } else { value.replace(['\r', '\n'], " ") };
     let value = div()
         .flex_1()
         .min_w_0()
         .text_size(rems(DETAIL_VALUE_FONT_SIZE))
-        .text_color(color(palette::GREY_LIGHT))
+        .text_color(color(palette.text))
         .child(value);
     let value = if wrap {
         value.whitespace_normal()
@@ -671,7 +679,7 @@ fn tag_block(field: &'static str, value: String, wrap: bool) -> Stateful<Div> {
                 .w(rems(DETAIL_FIELD_WIDTH))
                 .flex_none()
                 .text_size(rems(DETAIL_CAPTION_FONT_SIZE))
-                .text_color(color(palette::GREY_MIDDLE_LIGHT))
+                .text_color(color(palette.text_secondary))
                 .child(field),
         )
         .child(value)

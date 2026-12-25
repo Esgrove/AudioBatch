@@ -49,8 +49,8 @@ use crate::menus::{
     ClearPluginChain, JumpToHotCue, KEY_CONTEXT, LoadChainPreset, NormalizeAll, NormalizeSelected, OpenAudioSettings,
     OpenParentFolder, OpenPluginChain, OpenPluginManager, OpenUserGuide, ProcessAll, ProcessSelected,
     ReanalyzeSelected, RemoveSelected, Rescan, RescanPlugins, RevealSelected, SaveChainPreset, SelectAll,
-    SelectOutputDevice, SetPreviewViewMode, ShowPresetsFolder, StopPlayback, ToggleAlbumArtwork, ToggleColumn,
-    ToggleContinuePlayback, ToggleGainAdjustedMetrics, ToggleLoudnessGraph, ToggleOverloadLines,
+    SelectOutputDevice, SetPreviewViewMode, SetTheme, ShowPresetsFolder, StopPlayback, ToggleAlbumArtwork,
+    ToggleColumn, ToggleContinuePlayback, ToggleGainAdjustedMetrics, ToggleLoudnessGraph, ToggleOverloadLines,
     TogglePlayFromFirstCuePoint, TogglePlayback, TogglePluginPreview, TogglePreviewLatencyCompensation,
     TogglePreviewSection, ToggleSampleOverloads, ToggleSeratoColours, ToggleTruePeakOverloads, TrashSelected,
     TrashSelectedNow,
@@ -58,7 +58,7 @@ use crate::menus::{
 use crate::normalization::target_value_text;
 use crate::playback_status::format_playback_time;
 use crate::results::{HEADER_HEIGHT, ROW_HEIGHT, ResultRow, RowMenuState, fit_results_columns};
-use crate::theme::{TEXT_FONT, color, palette, tooltip};
+use crate::theme::{Palette, TEXT_FONT, color, palette, tooltip};
 use crate::waveform::MINIMUM_ZOOM;
 
 /// Height of the overall progress line along the top edge of the status bar.
@@ -225,7 +225,8 @@ impl AppView {
 
     /// Renders the status bar along the bottom edge of the window:
     /// the listed folders, the run status, and the output device, with the run progress along its top edge.
-    fn render_status_bar(&self, progress: Option<f32>) -> Div {
+    fn render_status_bar(&self, progress: Option<f32>, cx: &App) -> Div {
+        let palette = palette(cx);
         let roots = self
             .roots
             .iter()
@@ -272,23 +273,23 @@ impl AppView {
             .items_center()
             .gap(px(STATUS_SECTION_SPACING * 0.5))
             .px(px(STATUS_PADDING))
-            .bg(color(palette::GREY_SEMI_DARK))
+            .bg(color(palette.panel))
             .border_t_1()
-            .border_color(color(palette::GREY_MEDIUM))
+            .border_color(color(palette.control))
             .text_size(px(STATUS_FONT_SIZE))
-            .text_color(color(palette::GREY_MIDDLE_LIGHT))
+            .text_color(color(palette.text_secondary))
             .child(path)
-            .child(status_separator())
+            .child(status_separator(palette))
             .child(status_text(status))
             .children(playback_time.map(|time| {
                 div()
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(status_separator())
+                    .child(status_separator(palette))
                     .child(div().id("playback-time").flex_none().child(time))
             }))
-            .child(status_separator())
+            .child(status_separator(palette))
             .child(
                 div()
                     .id("output-device")
@@ -298,11 +299,12 @@ impl AppView {
                     .tooltip(tooltip(format!("Preview audio output: {output}")))
                     .child(output),
             )
-            .children(progress.map(render_progress_line))
+            .children(progress.map(|fraction| render_progress_line(fraction, palette)))
     }
 
     /// Renders the results table in its outlined frame, highlighted while files are dragged over it.
-    fn render_table(&self) -> impl IntoElement {
+    fn render_table(&self, cx: &App) -> impl IntoElement + use<> {
+        let palette = palette(cx);
         let frame = div().id("results-frame");
         // TODO: delete this trigger and `file_drag::windows` once gpui implements `start_external_drag` on Windows,
         // since the rows' `external_drag_payload` then covers Windows as well.
@@ -318,12 +320,12 @@ impl AppView {
                     .size_full()
                     .rounded(px(4.0))
                     .border(px(TABLE_FRAME_BORDER))
-                    .border_color(color(palette::GREY_MEDIUM))
+                    .border_color(color(palette.control))
                     .overflow_hidden()
                     .drag_over::<ExternalPaths>(|style, _, _, _| {
                         style
-                            .border_color(color(palette::BLUE))
-                            .bg(color(palette::BLUE).opacity(0.08))
+                            .border_color(color(palette.accent))
+                            .bg(color(palette.accent).opacity(0.08))
                     })
                     .child(
                         DataTable::new(&self.table)
@@ -419,6 +421,7 @@ impl AppView {
                         wide,
                         self.settings.show_gain_adjusted_metrics,
                         self.gained_loudness(cx),
+                        cx,
                     )),
             )
             .child(self.render_panel_width_divider(PreviewPanel::Information, content_width, cx))
@@ -490,6 +493,7 @@ impl AppView {
                         self.selected_row(cx),
                         self.settings.show_gain_adjusted_metrics,
                         self.gained_loudness(cx),
+                        cx,
                     )),
             )
             .child(
@@ -510,7 +514,7 @@ impl AppView {
                 .size_full()
                 .flex()
                 .flex_col()
-                .child(div().flex_1().min_h_0().child(self.render_table()))
+                .child(div().flex_1().min_h_0().child(self.render_table(cx)))
                 .child(self.render_compact_preview(content_width, cx));
         }
         let preview_maximum = preview_maximum_height(workspace_height);
@@ -534,7 +538,7 @@ impl AppView {
                 .child(
                     resizable_panel()
                         .size_range(px(TABLE_MINIMUM_HEIGHT)..Pixels::MAX)
-                        .child(self.render_table()),
+                        .child(self.render_table(cx)),
                 )
                 .child(preview),
         )
@@ -588,6 +592,7 @@ impl AppView {
             .on_action(
                 cx.listener(|view, action: &SetPreviewViewMode, _, cx| view.set_preview_view_mode(action.mode, cx)),
             )
+            .on_action(cx.listener(|view, action: &SetTheme, _, cx| view.set_theme(action.preference, cx)))
             .on_action(cx.listener(|view, _: &ToggleSampleOverloads, _, cx| view.toggle_sample_overloads(cx)))
             .on_action(cx.listener(|view, _: &ToggleTruePeakOverloads, _, cx| view.toggle_true_peak_overloads(cx)))
             .on_action(cx.listener(|view, _: &ToggleOverloadLines, _, cx| view.toggle_overload_lines(cx)))
@@ -674,8 +679,8 @@ impl Render for AppView {
             .size_full()
             .flex()
             .flex_col()
-            .bg(color(palette::GREY_DARK))
-            .text_color(color(palette::GREY_LIGHT))
+            .bg(color(palette(cx).window))
+            .text_color(color(palette(cx).text))
             .font_family(TEXT_FONT)
             .text_size(px(15.0))
             .when(cfg!(target_os = "windows"), |element| {
@@ -686,7 +691,7 @@ impl Render for AppView {
                         .h(px(super::MENU_BAR_HEIGHT))
                         .flex_none()
                         .border_b_1()
-                        .border_color(color(palette::GREY_MEDIUM))
+                        .border_color(color(palette.control))
                         .child(self.menu_bar.clone()),
                 );
                 element
@@ -699,7 +704,7 @@ impl Render for AppView {
                         .child(self.render_workspace(content_width, workspace_height, cx)),
                 ),
             )
-            .child(self.render_status_bar(progress))
+            .child(self.render_status_bar(progress, cx))
     }
 }
 
@@ -718,11 +723,12 @@ pub(super) fn preview_fit_height(content_width: f32, workspace_height: f32) -> f
 /// grey while the pointer is over it, and blue while it is pressed or dragged.
 /// The resize cursor and the drag come from the panel group, whatever this draws.
 fn divider_appearance() -> ResizeHandleRenderer {
-    Rc::new(|handle: &ResizeHandleContext, _: &mut Window, _: &mut App| {
+    Rc::new(|handle: &ResizeHandleContext, _: &mut Window, cx: &mut App| {
+        let palette = palette(cx);
         let line_color = match handle.state() {
             ResizeHandleState::Idle => transparent_black(),
-            ResizeHandleState::Hovered => color(palette::GREY_MIDDLE),
-            ResizeHandleState::Pressed | ResizeHandleState::Dragging => color(palette::BLUE),
+            ResizeHandleState::Hovered => color(palette.muted),
+            ResizeHandleState::Pressed | ResizeHandleState::Dragging => color(palette.accent),
         };
         let line = div().flex_none().bg(line_color);
         let line = match handle.axis() {
@@ -771,15 +777,15 @@ fn start_windows_file_drag(event: &gpui_kit::DragMoveEvent<DraggedFiles>, window
 }
 
 /// Renders the overall progress of a run as a thin line along the top edge of the status bar.
-fn render_progress_line(fraction: f32) -> Div {
+fn render_progress_line(fraction: f32, palette: &Palette) -> Div {
     div()
         .absolute()
         .top_0()
         .left_0()
         .right_0()
         .h(px(PROGRESS_LINE_HEIGHT))
-        .bg(color(palette::GREY_MIDDLE).opacity(0.25))
-        .child(div().h_full().w(relative(fraction)).bg(color(palette::BLUE)))
+        .bg(color(palette.muted).opacity(0.25))
+        .child(div().h_full().w(relative(fraction)).bg(color(palette.accent)))
 }
 
 /// Renders the status text as a live status region, so assistive technology and UI tests can read it.
@@ -799,12 +805,12 @@ fn status_text(status: SharedString) -> impl IntoElement {
 }
 
 /// Renders the thin vertical line between two sections of the status bar.
-fn status_separator() -> Div {
+fn status_separator(palette: &Palette) -> Div {
     div()
         .flex_none()
         .w(px(1.0))
         .h(px(STATUS_SEPARATOR_INSET.mul_add(-2.0, STATUS_BAR_HEIGHT)))
-        .bg(color(palette::GREY_MEDIUM))
+        .bg(color(palette.control))
 }
 
 #[cfg(test)]
