@@ -60,6 +60,8 @@ endif()
 set_source_files_properties(
     ${MS_CONTROL_TEST_SOURCES} TARGET_DIRECTORY MSControlTests PROPERTIES COMPILE_OPTIONS "${IMAGE_CONTROL_WARNINGS}"
 )
+# ImageControlTests compiles the same picture source in this directory, so the options set above apply to both targets.
+plugin_particle_reference_counting(MSControlTests ${MS_CONTROL_TEST_SOURCES})
 gtest_discover_tests(
     MSControlTests
     DISCOVERY_MODE
