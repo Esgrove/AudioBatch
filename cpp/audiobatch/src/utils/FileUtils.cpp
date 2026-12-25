@@ -519,6 +519,28 @@ std::expected<OutputBackup, juce::String> claimOutputBackup(const juce::File& ou
     return outputNotMovedFailure();
 }
 
+/// Restores the previous output after the rendered audio could not be moved into place, and reports the failure.
+/// Keeps the rendered audio when it still exists, unless an unchanged source is still in place.
+std::unexpected<juce::String> unpublishedOutputFailure(
+    const OutputTemporaryFile& temporaryFile,
+    const juce::File& sourceFile,
+    const juce::File& outputFile,
+    const FileIdentity& expectedSource,
+    const OutputBackup& backup
+)
+{
+    // The original still holds its path, so the rendered audio is discarded with its temporary file
+    // and nothing is left beside the original.
+    if (outputFile == sourceFile && expectedSource.matches(sourceFile)) {
+        return sourceNotReplacedFailure();
+    }
+    restoreOutputBackup(backup.file, backup.identity, outputFile);
+    if (temporaryFile.getFile().existsAsFile()) {
+        return std::unexpected(keepNewAudioAfterLostOriginal(temporaryFile, outputFile));
+    }
+    return std::unexpected(juce::String("Could not move the new audio file into place"));
+}
+
 /// Reverts only the transaction's published entry and preserves audio when another owner blocks restoration.
 std::unexpected<juce::String> rollbackPublishedOutput(
     const OutputTemporaryFile& temporaryFile,
@@ -1081,16 +1103,7 @@ std::expected<void, juce::String> commitTemporaryOutput(
     const bool published = replacingSource ? temporaryFile.getFile().replaceFileIn(outputFile)
                                            : linkWithoutReplacing(temporaryFile.getFile(), outputFile);
     if (!published) {
-        // The original still holds its path, so the rendered audio is discarded with its temporary file
-        // and nothing is left beside the original.
-        if (replacingSource && expectedSource.matches(sourceFile)) {
-            return sourceNotReplacedFailure();
-        }
-        restoreOutputBackup(backup.file, backup.identity, outputFile);
-        if (temporaryFile.getFile().existsAsFile()) {
-            return std::unexpected(keepNewAudioAfterLostOriginal(temporaryFile, outputFile));
-        }
-        return std::unexpected(juce::String("Could not move the new audio file into place"));
+        return unpublishedOutputFailure(temporaryFile, sourceFile, outputFile, expectedSource, backup);
     }
     if (!replacingSource) {
         notify("before_dispose");
