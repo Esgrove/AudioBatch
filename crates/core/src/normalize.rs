@@ -842,6 +842,13 @@ mod test_output_files {
     }
 
     #[test]
+    fn a_source_with_the_output_extension_in_another_case_keeps_its_spelling() {
+        for name in ["/music/Upper.AIF", "/music/Mixed.Aif"] {
+            assert_eq!(normalization_output_path(Path::new(name)), PathBuf::from(name));
+        }
+    }
+
+    #[test]
     fn in_place_source_wins_a_conflict() {
         let records = [
             record("/music/song.wav"),
@@ -1100,6 +1107,20 @@ mod test_normalize_file {
         assert!(output.overall_peak.abs() > 0.99);
         assert_eq!(*disposed.lock().expect("lock"), vec!["song.aif".to_string()]);
         assert_eq!(file_names(&directory), vec!["song.aif".to_string()]);
+    }
+
+    #[test]
+    fn uppercase_aiff_source_is_rewritten_under_its_own_name() {
+        let directory = tempfile::tempdir().expect("creates directory");
+        let record = ready_fixture_copy(&directory, "sine_stereo_44100_16.aif", "Upper.AIF");
+        let DisposingOptions { options, .. } = options(NormalizationMode::Peak);
+
+        let result = normalize(&record, &options);
+
+        let output = result.output().expect("has output");
+        assert_eq!(output.path.as_os_str(), record.path.as_os_str());
+        assert_eq!(output.file_name, "Upper.AIF");
+        assert_eq!(file_names(&directory), vec!["Upper.AIF".to_string()]);
     }
 
     #[test]

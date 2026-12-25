@@ -1006,6 +1006,18 @@ class CliIntegration(unittest.TestCase):
         assert list(self.audio.iterdir()) == [source]
         assert self.analyze(source, refresh=True)[0]["peakDbfs"] == -1.0
 
+    def test_in_place_aif_keeps_the_spelling_of_its_extension(self) -> None:
+        """A source that already is its output keeps its name on disk and in the report, whatever its case."""
+        for name in ("Upper.AIF", "Mixed.Aif"):
+            with self.subTest(name=name):
+                source = self.copy_fixture("sine_stereo_44100_16.aif", f"{name}/{name}")
+                result = self.invoke("--normalize", "--delete", "--peak", "-1", "--output", "json", source)
+                record = json.loads(result.stdout)[0]
+                assert record["path"] == str(source)
+                assert record["name"] == name
+                assert [path.name for path in source.parent.iterdir()] == [name]
+                assert self.analyze(source)[0]["path"] == str(source)
+
     def test_eight_bit_source_is_normalized_to_sixteen_bit_output(self) -> None:
         """Sources below 16 bits are written as 16-bit AIFF at the peak target."""
         source = self.copy_fixture("sine_stereo_44100_8.wav")
