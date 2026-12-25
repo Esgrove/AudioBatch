@@ -101,6 +101,43 @@ PluginProcessingResult fail(const juce::File& file, const juce::String& message)
     return PluginProcessingResult::failure(file, message);
 }
 
+/// Checks, before any audio is rendered, that the output of a source can be written and published:
+/// its path is free or may be replaced, the source is a mono or stereo file,
+/// and the folder of a converted output supports the hard link that publishes it.
+/// Returns the user-facing error when one of them fails.
+std::expected<void, juce::String> checkProcessingOutput(
+    const juce::File& file,
+    const juce::File& outputFile,
+    const bool overwriteExisting,
+    const unsigned int channels
+)
+{
+    if (const auto outputCheck = utils::checkOutputPath(file, outputFile, overwriteExisting); !outputCheck) {
+        return outputCheck;
+    }
+    if (channels < 1 || channels > MAXIMUM_PROCESSING_CHANNELS) {
+        return std::unexpected(
+            utils::format("Only mono and stereo files can be processed, this file has {} channels", channels)
+        );
+    }
+    return utils::checkHardLinkSupport(file, outputFile);
+}
+
+/// Disposes of a copy of an original that is about to be rewritten in place, once it is known to be replaceable.
+/// Processing cannot be repeated to get back to the original,
+/// so it keeps a copy in the trash like a converted original does.
+/// Returns the user-facing error when the original cannot be replaced or its copy cannot be disposed of.
+std::expected<void, juce::String> disposeOfOriginalCopy(const juce::File& file, const utils::FileDisposer& disposeFile)
+{
+    if (const auto replaceable = utils::checkSourceReplaceable(file); !replaceable) {
+        return replaceable;
+    }
+    if (!utils::disposeOfCopy(file, disposeFile)) {
+        return std::unexpected(juce::String("Could not move a copy of the original file to the system trash"));
+    }
+    return {};
+}
+
 /// Returns an error message when the record or the plugin chain cannot be processed.
 std::expected<void, juce::String> validateProcessingInputs(
     const AudioAnalysisRecord& record,
@@ -710,15 +747,11 @@ PluginProcessingResult processFileWithPlugins(
 
     const auto outputFile = getProcessingOutputFile(file);
 
-    if (const auto outputCheck = utils::checkOutputPath(file, outputFile, options.overwriteExisting); !outputCheck) {
+    if (const auto outputCheck
+        = checkProcessingOutput(file, outputFile, options.overwriteExisting, reader->numChannels);
+        !outputCheck)
+    {
         return fail(file, outputCheck.error());
-    }
-
-    if (reader->numChannels < 1 || reader->numChannels > MAXIMUM_PROCESSING_CHANNELS) {
-        return fail(
-            file,
-            utils::format("Only mono and stereo files can be processed, this file has {} channels", reader->numChannels)
-        );
     }
 
     const auto numChannels = static_cast<int>(reader->numChannels);
@@ -738,10 +771,6 @@ PluginProcessingResult processFileWithPlugins(
 
     if (!summary) {
         return fail(file, summary.error());
-    }
-
-    if (const auto publishable = utils::checkHardLinkSupport(file, outputFile); !publishable) {
-        return fail(file, publishable.error());
     }
 
     // The hidden name keeps a half-written output out of folder scans,
@@ -791,20 +820,16 @@ PluginProcessingResult processFileWithPlugins(
 
     reader.reset();
     const utils::FileIdentity renderedIdentity(temporaryFile.getFile());
-    // Processing cannot be repeated to get back to the original,
-    // so an original rewritten in place keeps a copy in the trash like a converted original does.
     if (!expectedSource.matches(file)) {
         return fail(
             file, "The source file changed while audio was being rendered. The original file was left unchanged."
         );
     }
-    if (outputFile == file) {
-        if (const auto replaceable = utils::checkSourceReplaceable(file); !replaceable) {
-            return fail(file, replaceable.error());
-        }
-        if (!utils::disposeOfCopy(file, options.disposeFile)) {
-            return fail(file, "Could not move a copy of the original file to the system trash");
-        }
+    if (const auto disposed
+        = outputFile == file ? disposeOfOriginalCopy(file, options.disposeFile) : std::expected<void, juce::String> {};
+        !disposed)
+    {
+        return fail(file, disposed.error());
     }
 
     if (const auto commit = utils::commitTemporaryOutput(
