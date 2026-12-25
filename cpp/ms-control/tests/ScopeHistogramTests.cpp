@@ -75,8 +75,9 @@ ScopeHistogramBins settledBins(const std::span<const SpectralPoint> points)
 /// Returns the index of the highest place.
 std::size_t highestPlace(const ScopeHistogramBins& bins)
 {
-    const auto highest = std::ranges::max_element(bins, {}, &ScopeHistogramBin::level);
-    return static_cast<std::size_t>(std::ranges::distance(bins.begin(), highest));
+    return static_cast<std::size_t>(
+        std::ranges::distance(bins.begin(), std::ranges::max_element(bins, {}, &ScopeHistogramBin::level))
+    );
 }
 }  // namespace
 

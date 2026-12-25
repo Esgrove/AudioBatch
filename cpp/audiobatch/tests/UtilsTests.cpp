@@ -23,7 +23,6 @@
 #include <bit>
 #include <chrono>
 #include <cstddef>
-#include <fstream>
 #include <latch>
 #include <memory>
 #include <span>
@@ -34,6 +33,8 @@
 
 #if JUCE_MAC
 #include "analysis/BitDepthDetection.h"
+#elif JUCE_WINDOWS
+#include <fstream>
 #endif
 
 namespace audiobatch::tests

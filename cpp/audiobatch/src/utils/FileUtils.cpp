@@ -840,12 +840,14 @@ bool isHiddenBelow(const juce::File& root, const juce::File& file)
 /// which otherwise looks like a missing file.
 bool isConfirmedMissing(const juce::File& file)
 {
-    auto path = nativePath(file);
 #if JUCE_WINDOWS
     const auto& fullPath = file.getFullPathName();
     const juce::String prefix {R"(\\?\)"};
-    path = (fullPath.startsWith(R"(\\)") ? prefix + "UNC" + fullPath.substring(1) : prefix + fullPath)
-               .toWideCharPointer();
+    const std::filesystem::path path {
+        (fullPath.startsWith(R"(\\)") ? prefix + "UNC" + fullPath.substring(1) : prefix + fullPath).toWideCharPointer()
+    };
+#else
+    const auto path = nativePath(file);
 #endif
     std::error_code error;
     const auto type = std::filesystem::status(path, error).type();

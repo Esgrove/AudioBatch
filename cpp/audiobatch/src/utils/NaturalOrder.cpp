@@ -80,7 +80,7 @@ juce::juce_wchar toLowerCase(const juce::juce_wchar character)
     return static_cast<juce::juce_wchar>(lower);
 #else
     // The C locale of the process maps only ASCII letters.
-    static const auto unicodeLocale = newlocale(LC_CTYPE_MASK, "en_US.UTF-8", nullptr);
+    static auto* const unicodeLocale = newlocale(LC_CTYPE_MASK, "en_US.UTF-8", nullptr);
     return static_cast<juce::juce_wchar>(towlower_l(static_cast<wint_t>(character), unicodeLocale));
 #endif
 }

@@ -1008,8 +1008,9 @@ TEST(ScopeEditor, PictureShowsOnlyWhileTheScopeIsOpen)
             editor.updateScope(FRAME_SECONDS);
 #if JUCE_MAC
             // Direct3D shows its picture only after the first frame, which needs a graphics card.
-            EXPECT_TRUE(editor.getScopeEngine()->get().getRenderer().isPictureShown());
-            EXPECT_FALSE(editor.getScopeEngine()->get().getRenderer().isUnavailable());
+            const auto engine = editor.getScopeEngine();
+            EXPECT_TRUE(engine.has_value() && engine->get().getRenderer().isPictureShown());
+            EXPECT_TRUE(engine.has_value() && !engine->get().getRenderer().isUnavailable());
 #endif
             setScopeShown(processor, false);
             EXPECT_FALSE(editor.getScopeEngine().has_value());

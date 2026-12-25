@@ -54,7 +54,9 @@ struct ParameterSpec {
     std::string rustName;
     Kind kind {Kind::gain};
     double neutral {0.0};
-    std::vector<std::string> choices {};
+    /// The explicit empty vector lets designated initializers leave the choices out,
+    /// which Clang reports for a member without an initializer and clang-tidy calls redundant for empty braces.
+    std::vector<std::string> choices {std::vector<std::string> {}};
 };
 /// One plain-unit target is converted through the actual hosted controller's text interface.
 struct Setting {
