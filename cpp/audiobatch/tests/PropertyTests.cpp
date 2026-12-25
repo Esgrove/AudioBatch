@@ -110,7 +110,22 @@ std::vector<AudioAnalysisRecord> generateRecords()
     for (int index = 0; index < count; ++index) {
         AudioAnalysisRecord record;
         record.fileName = *rc::gen::element<juce::String>(
-            "a", "A", "track 2", "track 10", "Track 02", "track 002", "track 020", "track-2", "track_2", "track2", "b1"
+            "a",
+            "A",
+            "track 2",
+            "track 10",
+            "Track 02",
+            "track 002",
+            "track 020",
+            "track-2",
+            "track_2",
+            "track2",
+            "b1",
+            "i",
+            "I",
+            juce::String::fromUTF8("\xc4\xb0"),
+            juce::String::fromUTF8("\xc4\xb0 2"),
+            "i 10"
         );
         const auto folder = *rc::gen::element<juce::String>("/x", "/X", "/x/", "/x 0", "/x-", "/x0");
         record.fullPath = utils::format("{}{}/{}", folder, index, record.fileName);

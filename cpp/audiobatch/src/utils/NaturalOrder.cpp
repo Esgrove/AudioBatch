@@ -6,7 +6,9 @@
 
 #include <juce_core/juce_core.h>
 
+#include <array>
 #include <compare>
+#include <cstddef>
 #include <cstdint>
 
 #if JUCE_WINDOWS
@@ -22,6 +24,9 @@ namespace
 {
 /// The first character that is not ASCII.
 constexpr juce::juce_wchar FIRST_NON_ASCII {0x80};
+/// The dotted capital I of Turkish, whose lowercase form is the letter i.
+/// The invariant case mapping of Windows leaves it unchanged, so it is mapped here on every platform.
+constexpr juce::juce_wchar DOTTED_CAPITAL_I {0x130};
 
 /// One run of ASCII digits, with the part that decides its value separated from the leading zeros.
 struct DigitRun {
@@ -64,20 +69,27 @@ constexpr CharacterRank characterRank(const juce::juce_wchar character)
 }
 
 /// Returns the lowercase form of a letter of any script, or the character itself when it has none.
+/// Every letter maps to one character, so the dotted capital I becomes an i without a combining dot.
 juce::juce_wchar toLowerCase(const juce::juce_wchar character)
 {
     if (character < FIRST_NON_ASCII) {
         return character >= 'A' && character <= 'Z' ? character + ('a' - 'A') : character;
     }
-#if JUCE_WINDOWS
-    constexpr juce::juce_wchar lastWideCharacter {0xffff};
-    if (character > lastWideCharacter) {
-        return character;
+    if (character == DOTTED_CAPITAL_I) {
+        return 'i';
     }
-    const auto wide = static_cast<wchar_t>(character);
-    wchar_t lower {wide};
-    LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_LOWERCASE, &wide, 1, &lower, 1, nullptr, nullptr, 0);
-    return static_cast<juce::juce_wchar>(lower);
+#if JUCE_WINDOWS
+    // A character outside the Basic Multilingual Plane is two UTF-16 units, which are mapped together.
+    constexpr std::size_t maximumUnits {2};
+    std::array<wchar_t, maximumUnits> wide {};
+    juce::CharPointer_UTF16 writer(wide.data());
+    writer.write(character);
+    const auto length = static_cast<int>(writer.getAddress() - wide.data());
+    auto lower = wide;
+    const auto mapped = LCMapStringEx(
+        LOCALE_NAME_INVARIANT, LCMAP_LOWERCASE, wide.data(), length, lower.data(), length, nullptr, nullptr, 0
+    );
+    return mapped == length ? juce::CharPointer_UTF16(lower.data()).getAndAdvance() : character;
 #else
     // The C locale of the process maps only ASCII letters.
     static auto* const unicodeLocale = newlocale(LC_CTYPE_MASK, "en_US.UTF-8", nullptr);
