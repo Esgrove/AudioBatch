@@ -28,6 +28,7 @@
 #include <mpegfile.h>
 #include <privateframe.h>
 #include <span>
+#include <string>
 #include <textidentificationframe.h>
 #include <tpropertymap.h>
 #include <unknownframe.h>
@@ -593,6 +594,33 @@ void MetadataTests::checkLegacyFrames()
         const TagLib::RIFF::AIFF::File tagged(utils::tagLibFileName(path), false);
         expectEquals(onlyFrameText(*tagged.tag(), "TDRC"), juce::String("2024-05-17T10:30"));
         expect(tagged.tag()->frameList("TDAT").isEmpty());
+    }
+
+    beginTest("Frames that ID3v2.4 dropped are not copied from an ID3v2.3 tag");
+    {
+        const TemporaryDirectory directory;
+        const std::array frames {
+            RawId3Frame {.id = "TIT2", .body = id3Latin1TextBody("Dated")},
+            RawId3Frame {.id = "TYER", .body = id3Latin1TextBody("2001")},
+            RawId3Frame {.id = "EQUA", .body = std::string("\x10\x80\x64\0\x03", 5)},
+            RawId3Frame {.id = "RVAD", .body = std::string("\x03\x10\0\x01\0\x01\0\x02\0\x02", 10)},
+            RawId3Frame {.id = "TDAT", .body = id3Latin1TextBody("1503")},
+            RawId3Frame {.id = "TIME", .body = id3Latin1TextBody("1245")},
+            RawId3Frame {.id = "TRDA", .body = id3Latin1TextBody("15th March")},
+            RawId3Frame {.id = "TSIZ", .body = id3Latin1TextBody("1234")},
+        };
+        const auto source = mp3WithId3v23Frames(directory, "legacy.mp3", frames);
+        const auto output = directory.copyFixture("sine_stereo_44100_16.aif");
+        expect(copyMetadata(source, output));
+        const auto& path = output.getFullPathName();
+        const TagLib::RIFF::AIFF::File tagged(utils::tagLibFileName(path), false);
+        juce::StringArray frameIds;
+        for (const auto* frame : tagged.tag()->frameList()) {
+            frameIds.add(juce::String::fromUTF8(frame->frameID().data(), static_cast<int>(frame->frameID().size())));
+        }
+        frameIds.sort(false);
+        expectEquals(frameIds.joinIntoString(" "), juce::String("TDRC TIT2"));
+        expectEquals(onlyFrameText(*tagged.tag(), "TDRC"), juce::String("2001-03-15T12:45"));
     }
 }
 

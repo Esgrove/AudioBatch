@@ -17,6 +17,8 @@
 #include <atomic>
 #include <memory>
 #include <optional>
+#include <span>
+#include <string>
 #include <variant>
 
 namespace audiobatch::tests
@@ -167,6 +169,14 @@ private:
     juce::StringArray messages;
 };
 
+/// One raw ID3v2.3 frame of a hand-built tag.
+struct RawId3Frame {
+    /// Four-character frame id.
+    std::string_view id;
+    /// Frame body after the header, starting with the encoding byte in a text frame.
+    std::string body;
+};
+
 /// A uniquely named folder in the system temp directory that is deleted recursively on destruction.
 class TemporaryDirectory
 {
@@ -198,7 +208,14 @@ serato::TrackInfo makeTrackInfo(double bpm, const juce::String& key);
 utils::CancellationCheck cancelAfterChecks(int allowedChecks, std::shared_ptr<std::atomic<int>> calls);
 
 juce::File fixtureFile(const juce::String& name);
+juce::File mp3WithId3v23Frames(
+    const TemporaryDirectory& directory,
+    const juce::String& copyName,
+    std::span<const RawId3Frame> frames
+);
 juce::File testPluginBundle();
+
+std::string id3Latin1TextBody(std::string_view text);
 juce::MemoryBlock aiffChunk(std::string_view chunkId, const juce::MemoryBlock& body);
 
 juce::MemoryBlock validWaveform();

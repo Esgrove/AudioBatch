@@ -9,6 +9,7 @@
 #include "cli/AudioAnalysisCliOutput.h"
 #include "gui/AudioBatchComponentConstants.h"
 #include "gui/ResultsSorting.h"
+#include "metadata/AudioMetadata.h"
 #include "normalization/AudioNormalization.h"
 #include "serato/SeratoOverview.h"
 #include "serato/SeratoTags.h"
@@ -44,6 +45,8 @@ namespace
 constexpr std::string_view BASE64_ALPHABET {"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"};
 /// Generated decimal values are drawn as integers and divided by this scale.
 constexpr int DECIMAL_SCALE {1'000'000};
+/// Length of the id that starts every ID3v2.3 and ID3v2.4 frame.
+constexpr int ID3_FRAME_ID_BYTES {4};
 
 /// Encodes bytes as standard Base64 with padding, independently of the decoder under test.
 std::string encodeBase64(std::span<const std::uint8_t> bytes)
@@ -60,6 +63,19 @@ std::string encodeBase64(std::span<const std::uint8_t> bytes)
         text += remaining > 2 ? BASE64_ALPHABET[group & 63U] : '=';
     }
     return text;
+}
+
+/// Returns one frame of each kind that ID3v2.3 has and ID3v2.4 dropped.
+std::vector<RawId3Frame> obsoleteId3Frames()
+{
+    return {
+        {.id = "EQUA", .body = std::string("\x10\x80\x64\0\x03", 5)},
+        {.id = "RVAD", .body = std::string("\x03\x10\0\x01\0\x01\0\x02\0\x02", 10)},
+        {.id = "TDAT", .body = id3Latin1TextBody("1503")},
+        {.id = "TIME", .body = id3Latin1TextBody("1245")},
+        {.id = "TRDA", .body = id3Latin1TextBody("15th March")},
+        {.id = "TSIZ", .body = id3Latin1TextBody("1234")},
+    };
 }
 
 /// Returns the bytes of text for the span-based decoders.
@@ -151,6 +167,7 @@ public:
         testSortOrder();
         testTagNumbers();
         testMachineNumbers();
+        testObsoleteFrames();
     }
 
 private:
@@ -405,6 +422,37 @@ private:
             RC_ASSERT(exponentText.starts_with('-') || exponentText.starts_with('+'));
             const auto magnitude = std::abs(value);
             RC_ASSERT(magnitude < 1e-5 || magnitude >= 1e16);
+        }));
+    }
+
+    /// Checks that no frame ID3v2.4 dropped is copied from an ID3v2.3 tag, whichever of them the tag holds.
+    void testObsoleteFrames()
+    {
+        beginTest("No frame that ID3v2.4 dropped survives the copy of any ID3v2.3 tag");
+        const TemporaryDirectory directory;
+        expect(rc::check([&directory] {
+            const auto withYear = *rc::gen::arbitrary<bool>();
+            std::vector<RawId3Frame> frames {RawId3Frame {.id = "TIT2", .body = id3Latin1TextBody("Kept")}};
+            if (withYear) {
+                frames.push_back({.id = "TYER", .body = id3Latin1TextBody("1999")});
+            }
+            for (const auto& frame : obsoleteId3Frames()) {
+                if (*rc::gen::arbitrary<bool>()) {
+                    frames.push_back(frame);
+                }
+            }
+            const auto source = mp3WithId3v23Frames(directory, "legacy.mp3", frames);
+            const auto output = directory.copyFixture("sine_stereo_44100_16.aif");
+            RC_ASSERT(copyMetadata(source, output));
+            AudioMetadata metadata;
+            RC_ASSERT(readMetadata(output, metadata));
+            juce::StringArray frameIds;
+            for (const auto& frame : metadata.id3v2Frames) {
+                RC_ASSERT(frame.getSize() >= ID3_FRAME_ID_BYTES);
+                frameIds.add(juce::String::fromUTF8(static_cast<const char*>(frame.getData()), ID3_FRAME_ID_BYTES));
+            }
+            frameIds.sort(false);
+            RC_ASSERT(frameIds.joinIntoString(" ") == juce::String(withYear ? "TDRC TIT2" : "TIT2"));
         }));
     }
 };

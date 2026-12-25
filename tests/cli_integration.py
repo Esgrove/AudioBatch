@@ -1221,6 +1221,32 @@ class CliIntegration(unittest.TestCase):
         assert str(tags["TIT2"]) == "Salvaged Title"
         assert str(tags["TPE1"]) == "Salvaged Artist"
 
+    def test_frames_that_id3v24_dropped_are_not_copied_from_an_older_tag(self) -> None:
+        """An ID3v2.3 source keeps its date as one frame, without the frames ID3v2.4 has no place for."""
+        obsolete = [
+            (b"EQUA", 0, bytes((16, 0x80, 0x64, 0, 3))),
+            (b"RVAD", 0, bytes((3, 16, 0, 1, 0, 1, 0, 2, 0, 2))),
+            (b"TDAT", 0, b"\x001503"),
+            (b"TIME", 0, b"\x001245"),
+            (b"TRDA", 0, b"\x0015th March"),
+            (b"TSIZ", 0, b"\x001234"),
+        ]
+        cases = {
+            "dated": ([(b"TIT2", 0, b"\x00Dated"), (b"TYER", 0, b"\x002001"), *obsolete], {"TIT2", "TDRC"}),
+            "undated": ([(b"TIT2", 0, b"\x00Undated"), *obsolete], {"TIT2"}),
+        }
+        audio = without_id3((FIXTURES / "sine_stereo_44100_320k.mp3").read_bytes())
+        for name, (frames, expected) in cases.items():
+            with self.subTest(source=name):
+                source = self.audio / f"{name}.mp3"
+                source.write_bytes(id3v23_tag(frames) + audio)
+                self.invoke("--normalize", "--delete", "--peak", "-1", source)
+                written = dict(aiff_chunks(source.with_suffix(".aif").read_bytes()))
+                tag = written.get(b"ID3 ", b"")
+                assert set(id3v24_frame_ids(tag)) == expected
+                if "TDRC" in expected:
+                    assert id3v24_texts(tag)["TDRC"] == "2001-03-15T12:45"
+
     def long_source(self, seconds: int = 30) -> Path:
         """Create a sparse PCM input that is long enough for cancellation not to race its decoding."""
         source = self.audio / "interrupt.wav"
@@ -1525,6 +1551,26 @@ def id3v24_tag(frames: list[tuple[bytes, int, bytes]]) -> bytes:
         frame_id + syncsafe(len(data)) + bytes((0, format_flags)) + data for frame_id, format_flags, data in frames
     )
     return b"ID3\x04\x00\x00" + syncsafe(len(body)) + body
+
+
+def id3v23_tag(frames: list[tuple[bytes, int, bytes]]) -> bytes:
+    """Encode an ID3v2.3 tag from raw frames, whose frame sizes are plain big-endian numbers."""
+    body = b"".join(
+        frame_id + struct.pack(">I", len(data)) + bytes((0, format_flags)) + data
+        for frame_id, format_flags, data in frames
+    )
+    return b"ID3\x03\x00\x00" + syncsafe(len(body)) + body
+
+
+def id3v24_frame_ids(tag: bytes) -> list[str]:
+    """Return the ids of the frames in an ID3v2.4 tag, in the order they are written."""
+    identifiers = []
+    position = 10
+    while position + 10 <= len(tag) and tag[position]:
+        size = sum(byte << shift for byte, shift in zip(tag[position + 4 : position + 8], (21, 14, 7, 0), strict=True))
+        identifiers.append(tag[position : position + 4].decode("latin-1"))
+        position += 10 + size
+    return identifiers
 
 
 def id3v24_texts(tag: bytes) -> dict[str, str]:

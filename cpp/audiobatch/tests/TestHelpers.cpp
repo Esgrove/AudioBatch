@@ -14,11 +14,14 @@
 #include "utils/StringFormat.h"
 #include "utils/ThreadUtils.h"
 #include <fmt/base.h>
+#include <initializer_list>
 #include <string_view>
 
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <iterator>
 #include <limits>
@@ -36,6 +39,13 @@ namespace audiobatch::tests
 {
 namespace
 {
+/// Length of the header of an ID3v2 tag.
+constexpr std::size_t ID3_TAG_HEADER_BYTES {10};
+/// Offset of the size field in the header of an ID3v2 tag, after the identifier, the version, and the flags.
+constexpr std::size_t ID3_TAG_SIZE_OFFSET {6};
+/// Length of the size field of an ID3v2 tag.
+constexpr std::size_t ID3_TAG_SIZE_BYTES {4};
+
 /// Samples of a file as 16-bit values, one vector per channel.
 using IntegerChannels = std::vector<std::vector<int>>;
 
@@ -624,6 +634,56 @@ juce::MemoryBlock aiffChunk(const std::string_view chunkId, const juce::MemoryBl
     chunk.write(body.getData(), body.getSize());
     chunk.writeRepeatedByte(0, body.getSize() % 2);
     return chunk.getMemoryBlock();
+}
+
+/// Returns the body of a Latin-1 text frame, the encoding every ID3v2 version reads.
+std::string id3Latin1TextBody(const std::string_view text)
+{
+    return std::string(1, '\0').append(text);
+}
+
+/// Writes the audio of the MP3 tone fixture behind an ID3v2.3 tag of the given raw frames.
+/// The tag is encoded without a library, so it can hold the frames that ID3v2.4 dropped.
+juce::File mp3WithId3v23Frames(
+    const TemporaryDirectory& directory,
+    const juce::String& copyName,
+    const std::span<const RawId3Frame> frames
+)
+{
+    juce::MemoryOutputStream encoded;
+    for (const auto& frame : frames) {
+        encoded.write(frame.id.data(), frame.id.size());
+        encoded.writeIntBigEndian(static_cast<int>(frame.body.size()));
+        encoded.writeShortBigEndian(0);
+        encoded.write(frame.body.data(), frame.body.size());
+    }
+    juce::MemoryBlock fixture;
+    if (!fixtureFile("sine_stereo_44100_320k.mp3").loadFileAsData(fixture)) {
+        throw std::runtime_error("Could not read the MP3 fixture");
+    }
+    // The fixture starts with an ID3v2 tag, whose size field holds seven bits per byte.
+    const std::span bytes(static_cast<const std::uint8_t*>(fixture.getData()), fixture.getSize());
+    std::size_t audioStart = 0;
+    if (bytes.size() > ID3_TAG_HEADER_BYTES && bytes[0] == 'I' && bytes[1] == 'D' && bytes[2] == '3') {
+        for (const auto byte : bytes.subspan(ID3_TAG_SIZE_OFFSET, ID3_TAG_SIZE_BYTES)) {
+            audioStart = (audioStart << 7U) | byte;
+        }
+        audioStart += ID3_TAG_HEADER_BYTES;
+    }
+    juce::MemoryOutputStream file;
+    file.write("ID3\x03\0\0", ID3_TAG_SIZE_OFFSET);
+    const auto tagSize = encoded.getDataSize();
+    for (const auto shift : {21U, 14U, 7U, 0U}) {
+        file.writeByte(static_cast<char>((tagSize >> shift) & 0x7fU));
+    }
+    file.write(encoded.getData(), tagSize);
+    const auto audio = bytes.subspan(std::min(audioStart, bytes.size()));
+    file.write(audio.data(), audio.size());
+    const auto copy = directory.getChildFile(copyName);
+    if (!copy.replaceWithData(file.getData(), file.getDataSize())) {
+        throw std::runtime_error("Could not write the tagged MP3 copy");
+    }
+    return copy;
 }
 
 /// Returns the committed fixture with the given file name from the root fixtures directory.
