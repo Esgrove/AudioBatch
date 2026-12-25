@@ -1085,7 +1085,50 @@ void UtilsTests::runOutputOwnershipTests()
         expectEquals(output.loadFileAsString(), juce::String("approved"));
         expectEquals(source.loadFileAsString(), juce::String("source"));
     }
+#endif
 
+    beginTest("A folder without hard links fails a conversion before rendering and keeps nothing");
+    {
+        const TemporaryDirectory directory;
+        const auto source = directory.getChildFile("song.wav");
+        const auto output = directory.getChildFile("song.aif");
+        expect(source.replaceWithText("source"));
+        const auto fileNames = [&source] {
+            juce::StringArray names;
+            for (const auto& file : source.getParentDirectory().findChildFiles(juce::File::findFiles, false)) {
+                names.add(file.getFileName());
+            }
+            return names;
+        };
+        int attempts = 0;
+        const auto refused
+            = utils::checkHardLinkSupport(source, output, [&attempts](const juce::File&, const juce::File&) {
+                  ++attempts;
+                  return false;
+              });
+        expectEquals(attempts, 1);
+        expectEquals(
+            refused.error_or({}),
+            juce::String(
+                "The output folder does not support hard links, which converting a file requires. "
+                "The original file was left unchanged."
+            )
+        );
+        expect(fileNames() == juce::StringArray({"song.wav"}), fileNames().joinIntoString(", "));
+
+        // A real folder passes without leaving its probe behind.
+        expect(utils::checkHardLinkSupport(source, output).has_value());
+        expect(fileNames() == juce::StringArray({"song.wav"}), fileNames().joinIntoString(", "));
+
+        // A source rewritten in place is replaced without a link, so nothing is probed.
+        expect(utils::checkHardLinkSupport(output, output, [&attempts](const juce::File&, const juce::File&) {
+                   ++attempts;
+                   return false;
+               }).has_value());
+        expectEquals(attempts, 1);
+    }
+
+#if JUCE_WINDOWS
     beginTest("A source that cannot be replaced in place keeps no recovered copy");
     for (const bool locked : {false, true}) {
         const TemporaryDirectory directory;

@@ -278,6 +278,7 @@ CLI normalization and plugin processing can permanently delete replaced original
 - If metadata cannot be preserved, the file fails and the original is kept.
 - On Windows, operations that require trashing a file fail on drives without a recycle bin, such as network shares.
 - Publishing a converted file requires a filesystem that supports hard links.
+  A file in a folder without them fails before any audio is rendered.
   Concurrent destination files are not overwritten, and failed recovery retains the audio with its location reported.
 
 ## CLI

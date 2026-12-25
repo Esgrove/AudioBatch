@@ -486,6 +486,10 @@ AudioNormalizationResult normalizeFile(
         );
     }
 
+    if (const auto publishable = utils::checkHardLinkSupport(file, outputFile); !publishable) {
+        return failNormalization(file, publishable.error());
+    }
+
     // The hidden name keeps a half-written output out of folder scans,
     // and out of later scans after a crash.
     const utils::OutputTemporaryFile temporaryFile(outputFile);

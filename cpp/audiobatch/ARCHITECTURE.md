@@ -483,6 +483,8 @@ A backup that cannot be disposed of after successful publication is retained wit
 These checks narrow stale-file races.
 Path-based replacement and disposal are not atomic compare-and-swap operations.
 Conversions require a filesystem that supports hard links.
+`checkHardLinkSupport` links a hidden probe file in the output folder before any audio is rendered,
+so a source on a volume without them, such as an exFAT drive, fails at once and leaves no file behind.
 The `disposeFile` option defaults to trash.
 CLI normalization and `process` can select permanent deletion with `--delete`, and tests inject deletion.
 The outcome is `OperationSucceeded`, `CommittedButUnanalyzed`

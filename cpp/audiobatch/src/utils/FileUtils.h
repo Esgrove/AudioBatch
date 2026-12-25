@@ -82,6 +82,10 @@ using OutputCommitHook = std::function<void(const juce::String&)>;
 /// Disposes of a file that a committed output replaces, and returns true when the file is gone.
 using FileDisposer = std::function<bool(const juce::File&)>;
 
+/// Links the second path to the file at the first, and returns true when the link exists.
+/// Tests pass one that fails, to stand in for a volume without hard links.
+using HardLinker = std::function<bool(const juce::File& original, const juce::File& link)>;
+
 /// Most folders that revealing the selected files or opening their parent folders opens at once,
 /// so a large selection does not open hundreds of windows. The Rust application uses the same limit.
 inline constexpr int MAXIMUM_REVEAL_FOLDERS {10};
@@ -118,6 +122,11 @@ bool isRegularFile(const juce::File& file);
 bool isWavFile(const juce::File& file);
 bool trashFile(const juce::File& file);
 
+[[nodiscard]] std::expected<void, juce::String> checkHardLinkSupport(
+    const juce::File& sourceFile,
+    const juce::File& outputFile,
+    const HardLinker& link = {}
+);
 [[nodiscard]] std::expected<void, juce::String> checkSourceReplaceable(const juce::File& sourceFile);
 [[nodiscard]] std::expected<void, juce::String> checkOutputPath(
     const juce::File& sourceFile,

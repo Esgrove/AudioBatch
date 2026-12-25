@@ -8,6 +8,7 @@
 
 #include "utils/Log.h"
 #include "utils/StringFormat.h"
+#include <string_view>
 #include <system_error>
 
 #include <algorithm>
@@ -39,6 +40,8 @@ namespace audiobatch::utils
 {
 namespace
 {
+/// Start of the hidden name of the file that probes a folder for hard link support.
+constexpr std::string_view HARD_LINK_PROBE_PREFIX {".audiobatch_probe"};
 /// Highest number tried when a hidden backup or recovery name is already occupied.
 constexpr int MAXIMUM_BACKUP_INDEX {1000};
 /// How long the background thread waits to reap the `open -R` process that reveals files in Finder.
@@ -947,6 +950,47 @@ bool disposeOfCopy(const juce::File file, const FileDisposer& disposeFile)
     }
 
     return disposed;
+}
+
+/// Checks that the folder of a converted output can publish it, before any audio is rendered.
+/// A converted output is published with a hard link, which some volumes do not have,
+/// such as FAT and exFAT drives and some network shares.
+/// A hidden probe file is linked to a second name in the folder, and both are removed,
+/// so such a source fails at once and leaves no file behind.
+/// A source rewritten in place is replaced without a link and needs no probe.
+/// The link function defaults to a real hard link.
+/// Returns the user-facing error when the folder cannot hold the probe or its link.
+std::expected<void, juce::String> checkHardLinkSupport(
+    const juce::File& sourceFile,
+    const juce::File& outputFile,
+    const HardLinker& link
+)
+{
+    if (outputFile == sourceFile) {
+        return {};
+    }
+    const auto probe
+        = outputFile.getSiblingFile(utils::format("{}{}", HARD_LINK_PROBE_PREFIX, juce::Uuid().toDashedString()));
+    const auto linked = probe.withFileExtension("link");
+    if (!probe.create()) {
+        return std::unexpected(juce::String("Could not create temporary output file"));
+    }
+    const bool supported = link ? link(probe, linked) : linkWithoutReplacing(probe, linked);
+    if (supported && !deleteFile(linked)) {
+        logWarn("Could not remove the hard link probe {}", linked.getFullPathName().quoted());
+    }
+    if (!deleteFile(probe)) {
+        logWarn("Could not remove the hard link probe {}", probe.getFullPathName().quoted());
+    }
+    if (!supported) {
+        return std::unexpected(
+            juce::String(
+                "The output folder does not support hard links, which converting a file requires. "
+                "The original file was left unchanged."
+            )
+        );
+    }
+    return {};
 }
 
 /// Checks that a source can be replaced by its rewritten audio, before a copy of it is disposed of.
