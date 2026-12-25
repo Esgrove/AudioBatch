@@ -554,11 +554,19 @@ std::expected<WriteSummary, juce::String> writeProcessedAiff(
 }
 }  // namespace
 
-/// Returns true when the file's format can be read for processing.
+/// Returns true when the file's format can be read for processing and it is a mono or stereo file,
+/// so the front ends leave out the files that processing would refuse.
 bool canProcessFileWithPlugins(const juce::File& file)
 {
     const auto reader = utils::createAudioReader(file);
-    return reader != nullptr;
+    return reader != nullptr && canProcessChannelCount(static_cast<int>(reader->numChannels));
+}
+
+/// Returns true for the channel counts that processing accepts, mono and stereo.
+/// The menus check the analyzed channel count of a row with it, without opening its file.
+bool canProcessChannelCount(const int channels) noexcept
+{
+    return channels >= 1 && std::cmp_less_equal(channels, MAXIMUM_PROCESSING_CHANNELS);
 }
 
 /// Returns the on-disk output path that processing would produce for the given input.

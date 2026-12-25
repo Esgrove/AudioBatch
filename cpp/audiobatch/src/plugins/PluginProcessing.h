@@ -126,6 +126,7 @@ PluginProcessingResult processFileWithPlugins(
     const utils::ProgressCallback& onProgress = {}
 );
 
+[[nodiscard]] bool canProcessChannelCount(int channels) noexcept;
 bool canProcessFileWithPlugins(const juce::File& file);
 [[nodiscard]] bool isBlockFinite(const juce::AudioBuffer<float>& block, int numSamples);
 [[nodiscard]] int findFailedProcessCall(std::span<juce::AudioPluginInstance* const> chainInstances) noexcept;

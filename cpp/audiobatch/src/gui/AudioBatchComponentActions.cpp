@@ -316,6 +316,45 @@ void AudioBatchComponent::handleFileContextMenuRequested(const int row, const ju
     showFileContextMenu(row, event.getScreenPosition());
 }
 
+/// Builds the per-file action menu for the given files of the selection.
+/// Every item acts on the whole selection, so its enabled state follows the selection, not the clicked row.
+/// Separate from showing the menu, so tests can check the items without opening a popup window.
+juce::PopupMenu AudioBatchComponent::createFileContextMenu(const juce::Array<juce::File>& selectedFiles) const
+{
+    const auto anyFileExists = std::ranges::any_of(selectedFiles, [](const juce::File& file) { return file.exists(); });
+    const auto anyParentDirectory = std::ranges::any_of(selectedFiles, [](const juce::File& file) {
+        return file.getParentDirectory().isDirectory();
+    });
+    juce::PopupMenu menu;
+    const auto addItem = [&menu](const FileMenuItemId item, const juce::String& text, const bool isEnabled) {
+        menu.addItem(std::to_underlying(item), text, isEnabled);
+    };
+    addItem(FileMenuItemId::revealFile, utils::revealInFileManagerLabel(), anyFileExists);
+    addItem(FileMenuItemId::openParentDirectory, "Open Parent Folder", anyParentDirectory);
+    menu.addSeparator();
+    addItem(FileMenuItemId::reanalyze, "Re-analyze Selected", backgroundWork.isIdle());
+    addItem(
+        FileMenuItemId::normalize,
+        utils::format("Normalize to {}", previewWorkspace.normalizationTargetControl.describeTarget()),
+        canNormalizeSelection()
+    );
+    addItem(FileMenuItemId::normalizeSupport, "Normalization Format Support...", true);
+    menu.addSeparator();
+    addItem(FileMenuItemId::process, "Process With Plugin Chain", canProcessSelection());
+    // Every selected row counts, since a gain can be cleared from a row that cannot be normalized.
+    const auto selectedRows = resultsTable.getSelectedRows();
+    bool anyHasGain {false};
+    for (int index = 0; index < selectedRows.size() && !anyHasGain; ++index) {
+        const auto rowNumber = selectedRows[index];
+        anyHasGain = analysisResults.containsRow(rowNumber) && analysisResults[rowNumber].customGain.has_value();
+    }
+    addItem(FileMenuItemId::clearCustomGain, "Clear Per-file Gain", anyHasGain);
+    menu.addSeparator();
+    addItem(FileMenuItemId::removeFromList, "Remove from List", true);
+    addItem(FileMenuItemId::moveToTrash, "Move to Trash", anyFileExists);
+    return menu;
+}
+
 /// Shows the context menu for the given row at the supplied screen position.
 void AudioBatchComponent::showFileContextMenu(const int row, const juce::Point<int> screenPosition)
 {
@@ -329,41 +368,7 @@ void AudioBatchComponent::showFileContextMenu(const int row, const juce::Point<i
     if (selectedFiles.isEmpty()) {
         selectedFiles.add(analysisResults[row].file);
     }
-    const auto anyFileExists = std::ranges::any_of(selectedFiles, [](const juce::File& file) { return file.exists(); });
-    const auto anyParentDirectory = std::ranges::any_of(selectedFiles, [](const juce::File& file) {
-        return file.getParentDirectory().isDirectory();
-    });
-    const auto selectedRecords = getSelectedNormalizableRecords();
-    const auto canNormalize = backgroundWork.isIdle() && canNormalizeRecords(selectedRecords);
-
-    juce::PopupMenu menu;
-    const auto addItem = [&menu](const FileMenuItemId item, const juce::String& text, const bool isEnabled) {
-        menu.addItem(std::to_underlying(item), text, isEnabled);
-    };
-    addItem(FileMenuItemId::revealFile, utils::revealInFileManagerLabel(), anyFileExists);
-    addItem(FileMenuItemId::openParentDirectory, "Open Parent Folder", anyParentDirectory);
-    menu.addSeparator();
-    addItem(FileMenuItemId::reanalyze, "Re-analyze Selected", backgroundWork.isIdle());
-    addItem(
-        FileMenuItemId::normalize,
-        utils::format("Normalize to {}", previewWorkspace.normalizationTargetControl.describeTarget()),
-        canNormalize
-    );
-    addItem(FileMenuItemId::normalizeSupport, "Normalization Format Support...", true);
-    menu.addSeparator();
-    const bool canProcess = backgroundWork.isIdle() && liveChain->getNumEnabledValidSlots() > 0;
-    addItem(FileMenuItemId::process, "Process With Plugin Chain", canProcess);
-    // Every selected row counts, since a gain can be cleared from a row that cannot be normalized.
-    const auto selectedRows = resultsTable.getSelectedRows();
-    bool anyHasGain {false};
-    for (int index = 0; index < selectedRows.size() && !anyHasGain; ++index) {
-        const auto rowNumber = selectedRows[index];
-        anyHasGain = analysisResults.containsRow(rowNumber) && analysisResults[rowNumber].customGain.has_value();
-    }
-    addItem(FileMenuItemId::clearCustomGain, "Clear Per-file Gain", anyHasGain);
-    menu.addSeparator();
-    addItem(FileMenuItemId::removeFromList, "Remove from List", true);
-    addItem(FileMenuItemId::moveToTrash, "Move to Trash", anyFileExists);
+    auto menu = createFileContextMenu(selectedFiles);
 
     const auto safeThis = SafePointer(this);
     menu.showMenuAsync(
@@ -561,7 +566,9 @@ void AudioBatchComponent::runMoveToTrash(
     }
 }
 
-/// Removes trashed files from the table and keeps selection and preview state coherent.
+/// Removes the rows of trashed, removed, and missing files from the table,
+/// and keeps selection and preview state coherent.
+/// Clears the preview when its row is among them, whether or not its file still exists.
 /// Clears the activity labels and messages of the removed files,
 /// and while analysis runs, makes sure their results do not add the rows back.
 void AudioBatchComponent::removeRecordsByPath(const juce::StringArray& removedPaths, const int fallbackRow)

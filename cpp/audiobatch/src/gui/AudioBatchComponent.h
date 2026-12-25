@@ -112,6 +112,8 @@ public:
     }
 
     [[nodiscard]] bool areOverloadLinesVisible() const noexcept;
+    [[nodiscard]] bool canNormalizeSelection() const;
+    [[nodiscard]] bool canProcessSelection() const;
     [[nodiscard]] bool hasSelectedRecords() const;
     [[nodiscard]] bool isAlbumArtworkEnabled() const noexcept;
     [[nodiscard]] bool isBackgroundWorkRunning() const noexcept;
@@ -203,6 +205,7 @@ private:
     [[nodiscard]] juce::Array<juce::File> releasePreviewBeforeProcessing(
         const std::vector<AudioAnalysisRecord>& records
     );
+    [[nodiscard]] juce::PopupMenu createFileContextMenu(const juce::Array<juce::File>& selectedFiles) const;
     juce::StringArray getSelectedRecordPaths() const;
 
     [[nodiscard]] std::vector<AudioAnalysisRecord> getAllReadyRecords() const;

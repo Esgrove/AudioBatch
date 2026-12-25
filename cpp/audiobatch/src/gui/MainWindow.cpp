@@ -435,7 +435,7 @@ void MainWindow::getCommandInfo(const juce::CommandID commandID, juce::Applicati
                 fileCategory,
                 0
             );
-            result.setActive(canActOnSelection && !audioBatch.isFileOperationInProgress());
+            result.setActive(!blockedByDialog && audioBatch.canNormalizeSelection());
             break;
         case CommandId::openParentFolder:
             result.setInfo("Open Parent Folder", "Open the selected files' parent folders", fileCategory, 0);
@@ -449,10 +449,7 @@ void MainWindow::getCommandInfo(const juce::CommandID commandID, juce::Applicati
             result.setInfo(
                 "Process Selected With Plugin Chain", "Render selected files through enabled plugins", "Plugins", 0
             );
-            result.setActive(
-                canActOnSelection && !audioBatch.isFileOperationInProgress()
-                && audioBatch.getLiveChain().getNumEnabledValidSlots() > 0
-            );
+            result.setActive(!blockedByDialog && audioBatch.canProcessSelection());
             break;
         case CommandId::chooseFolder:
             result.setInfo("Choose Folder...", "Choose the root folder to analyze", fileCategory, 0);

@@ -564,6 +564,44 @@ std::vector<AudioAnalysisRecord> AudioBatchComponent::getSelectedNormalizableRec
     return selectedRecords;
 }
 
+/// True when the menus and the Normalize button offer normalizing the selection:
+/// no pass is running, and every selected row is analyzed, on disk, and in a format that can be normalized.
+/// The Normalize Selected command of the menu bar and the Normalize item of the row menu share this rule,
+/// so neither offers an operation that would do nothing.
+/// Collecting the selection checks each file on disk, so it is skipped while a pass runs.
+bool AudioBatchComponent::canNormalizeSelection() const
+{
+    if (!backgroundWork.isIdle()) {
+        return false;
+    }
+    const auto normalizable = getSelectedNormalizableRecords();
+    return !normalizable.empty() && canNormalizeRecords(normalizable);
+}
+
+/// True when the menus offer processing the selection with the plugin chain:
+/// no pass is running, the chain has an enabled plugin, and a selected row is an analyzed mono or stereo file.
+/// The Process Selected With Plugin Chain command of the menu bar and the Process item of the row menu share this rule.
+/// The operation skips the selected rows that cannot be processed, so one such row is enough.
+/// It reads only the analyzed rows and opens no file, because the menus ask on every refresh.
+bool AudioBatchComponent::canProcessSelection() const
+{
+    if (!backgroundWork.isIdle() || liveChain->getNumEnabledValidSlots() == 0) {
+        return false;
+    }
+    const auto selectedRows = resultsTable.getSelectedRows();
+    for (int index = 0; index < selectedRows.size(); ++index) {
+        const auto rowNumber = selectedRows[index];
+        if (!analysisResults.containsRow(rowNumber)) {
+            continue;
+        }
+        const auto& record = analysisResults[rowNumber];
+        if (record.isReady() && canProcessChannelCount(record.channels)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// Returns the files of the selected rows in table order, including files that no longer exist.
 juce::Array<juce::File> AudioBatchComponent::getSelectedListedFiles() const
 {
@@ -639,13 +677,7 @@ void AudioBatchComponent::refreshTablePreservingSelection(const juce::StringArra
 /// records are loaded, and no processing or analysis is running.
 void AudioBatchComponent::updateProcessButtonState()
 {
-    // Collecting the normalizable selection checks each file on disk, so it is skipped while a pass runs.
-    bool normalizeEnabled = false;
-    if (backgroundWork.isIdle()) {
-        const auto normalizable = getSelectedNormalizableRecords();
-        normalizeEnabled = !normalizable.empty() && canNormalizeRecords(normalizable);
-    }
-    previewWorkspace.normalizationTargetControl.setNormalizeEnabled(normalizeEnabled);
+    previewWorkspace.normalizationTargetControl.setNormalizeEnabled(canNormalizeSelection());
 
     // While a pass runs, the button cancels it.
     if (!backgroundWork.isIdle()) {
