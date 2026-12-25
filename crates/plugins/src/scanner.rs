@@ -114,6 +114,14 @@ struct WorkerProcess {
     events: Receiver<WorkerEvent>,
 }
 
+/// What one request to a worker process ended with.
+struct ScanAttempt {
+    /// How the worker answered.
+    outcome: WorkerOutcome,
+    /// Whether the request was the first one of its worker process.
+    first_request: bool,
+}
+
 /// Failures while acquiring the scan lock or starting its worker process.
 #[derive(Debug, thiserror::Error)]
 pub enum ScanError {
@@ -458,13 +466,11 @@ pub fn scan_plugins(
                 apply_worker_reply(known, &mut report, bundle, format, modified, reply);
             }
             WorkerOutcome::Crashed => {
-                worker = None;
                 apply_results(known, &mut report, bundle, Vec::new());
                 known.blacklist.push(bundle.clone());
                 report.crashed.push(bundle.clone());
             }
             WorkerOutcome::TimedOut => {
-                worker = None;
                 report.timed_out.push(bundle.clone());
             }
             WorkerOutcome::Cancelled => {
@@ -545,7 +551,11 @@ fn is_up_to_date(known: &KnownPlugins, bundle: &Path, format: PluginFormat, modi
         })
 }
 
-/// Sends a bundle to the worker, starting one when none runs, and waits for the outcome.
+/// Scans a bundle in the worker and returns the outcome that the bundle itself is answerable for.
+///
+/// A plugin can bring its worker down after the reply for its bundle, which takes the next request with it.
+/// A crash of a worker that already answered an earlier request therefore says nothing about this bundle,
+/// so the bundle gets a second worker of its own, and only a crash of that one counts against it.
 fn scan_in_worker(
     worker: &mut Option<WorkerProcess>,
     options: &ScanOptions,
@@ -554,29 +564,39 @@ fn scan_in_worker(
     format: PluginFormat,
     is_cancelled: &dyn Fn() -> bool,
 ) -> Result<WorkerOutcome, ScanError> {
-    let mut sent = false;
+    let attempt = attempt_scan(worker, options, log, bundle, format, is_cancelled)?;
+    if attempt.first_request || !matches!(attempt.outcome, WorkerOutcome::Crashed) {
+        return Ok(attempt.outcome);
+    }
+    Ok(attempt_scan(worker, options, log, bundle, format, is_cancelled)?.outcome)
+}
+
+/// Sends a bundle to the worker, starting one when none runs, and waits for the outcome.
+/// A worker that crashed, timed out, or was cancelled is dropped, so the next request starts a new one.
+fn attempt_scan(
+    worker: &mut Option<WorkerProcess>,
+    options: &ScanOptions,
+    log: Option<&File>,
+    bundle: &Path,
+    format: PluginFormat,
+    is_cancelled: &dyn Fn() -> bool,
+) -> Result<ScanAttempt, ScanError> {
     for _ in 0..2 {
+        let first_request = worker.is_none();
         let process = match worker {
             Some(process) => process,
             None => worker.insert(WorkerProcess::start(&options.worker, log)?),
         };
         if process.send(bundle, format) {
-            sent = true;
-            break;
+            let outcome = process.wait(options.timeout, is_cancelled);
+            if !matches!(outcome, WorkerOutcome::Reply(_)) {
+                *worker = None;
+            }
+            return Ok(ScanAttempt { outcome, first_request });
         }
         *worker = None;
     }
-    if !sent {
-        return Err(ScanError::WorkerClosed);
-    }
-    let Some(process) = worker.as_ref() else {
-        return Err(ScanError::WorkerClosed);
-    };
-    let outcome = process.wait(options.timeout, is_cancelled);
-    if matches!(outcome, WorkerOutcome::Cancelled | WorkerOutcome::TimedOut) {
-        *worker = None;
-    }
-    Ok(outcome)
+    Err(ScanError::WorkerClosed)
 }
 
 /// Replaces the known plugins of a bundle with the ones a scan found.
@@ -749,11 +769,43 @@ mod test_scanner {
 
     /// Returns the path of the scan worker example, which Cargo builds with the tests of this crate.
     fn worker_path() -> PathBuf {
+        example_path("scan_worker")
+    }
+
+    /// Returns the path of an example of this crate, which Cargo builds with its tests.
+    fn example_path(example: &str) -> PathBuf {
         audiobatch_test_plugin::module_library_path()
             .expect("Cargo target examples path")
             .parent()
             .expect("examples folder")
-            .join(format!("scan_worker{}", std::env::consts::EXE_SUFFIX))
+            .join(format!("{example}{}", std::env::consts::EXE_SUFFIX))
+    }
+
+    /// Replaces the test bundle of a setup with plain CLAP files, which only the scripted worker can answer for,
+    /// and returns their paths in the order of the names.
+    fn scripted_bundles(setup: &Setup, names: &[&str]) -> Vec<PathBuf> {
+        std::fs::remove_dir_all(&setup.bundle).expect("VST3 fixture removed");
+        names
+            .iter()
+            .map(|name| {
+                let bundle = setup.folder.join(format!("{name}.clap"));
+                std::fs::write(&bundle, b"fixture answered by the scripted worker").expect("scripted fixture");
+                bundle
+            })
+            .collect()
+    }
+
+    /// Scans the folder with the scripted worker of the `fake_scan_worker` example.
+    fn scan_scripted(setup: &Setup, known: &mut KnownPlugins, environment: &[(&str, &str)]) -> ScanReport {
+        let worker = WorkerCommand {
+            program: example_path("fake_scan_worker"),
+            arguments: Vec::new(),
+            environment: environment
+                .iter()
+                .map(|(name, value)| (OsString::from(name), OsString::from(value)))
+                .collect(),
+        };
+        setup.scan_with_worker(known, worker, Duration::from_secs(20), false)
     }
 
     #[test]
@@ -901,6 +953,31 @@ mod test_scanner {
         assert!(report.crashed.is_empty() && report.failed.is_empty());
         let report = setup.scan(&mut known, &[]);
         assert_eq!(report, ScanReport::default());
+    }
+
+    #[test]
+    fn a_worker_that_dies_after_a_reply_does_not_blame_the_next_bundle() {
+        let setup = Setup::new();
+        let bundles = scripted_bundles(&setup, &["First", "Second", "Third"]);
+        let mut known = KnownPlugins::default();
+        // Each worker process answers one request and dies when it reads the next one.
+        let report = scan_scripted(&setup, &mut known, &[("AUDIOBATCH_FAKE_WORKER_REQUESTS", "1")]);
+        assert_eq!(report.crashed, Vec::<PathBuf>::new());
+        assert_eq!(known.blacklist, Vec::<PathBuf>::new());
+        let scanned: Vec<&PathBuf> = known.plugins.iter().map(|plugin| &plugin.bundle).collect();
+        assert_eq!(scanned, bundles.iter().collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_bundle_that_brings_down_a_reused_worker_is_still_blacklisted() {
+        let setup = Setup::new();
+        let bundles = scripted_bundles(&setup, &["A-Good", "B-Crash", "C-Good"]);
+        let mut known = KnownPlugins::default();
+        let report = scan_scripted(&setup, &mut known, &[]);
+        assert_eq!(report.crashed, vec![bundles[1].clone()]);
+        assert_eq!(known.blacklist, vec![bundles[1].clone()]);
+        let scanned: Vec<&PathBuf> = known.plugins.iter().map(|plugin| &plugin.bundle).collect();
+        assert_eq!(scanned, vec![&bundles[0], &bundles[2]]);
     }
 
     #[cfg(unix)]

@@ -871,6 +871,8 @@ It describes VST3 bundles from `moduleinfo.json` without loading when it is avai
 Other VST3 bundles and all `.clap` entries go to the same worker as format-tagged JSON lines on stdin,
 and replies come back on stdout behind a marker, because plugins print to stdout too.
 A crash blacklists the bundle, and one that takes longer than `SCAN_TIMEOUT` is skipped.
+A worker that dies after it answered an earlier request may have been brought down by that earlier plugin,
+so the bundle it was scanning gets a new worker, and only a crash of that one blacklists it.
 The result goes to `plugins.json`, which the CLI and the GUI share.
 
 ## Differences from the C++ version

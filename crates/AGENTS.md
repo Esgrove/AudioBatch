@@ -197,7 +197,8 @@ and the coordinated `vst3` and Clack pins described below.
   and `scan_protocol.rs` the messages between a scan and its worker process.
   `tests/realtime.rs` holds the RealtimeSanitizer contracts of the complete preview chain.
   The `vst3_benchmark` example measures native VST3 processing for `../scripts/vst3_benchmark.sh`,
-  and the `limiter_probe` example collects the gain sweeps that `../fixtures/limiter_model.py` fits.
+  the `limiter_probe` example collects the gain sweeps that `../fixtures/limiter_model.py` fits,
+  and the `fake_scan_worker` example is the scripted worker that the scanner tests let die at a set request.
 - `crates/test-plugin` (`audiobatch-test-plugin`): dev-only fake VST3 plugins for the tests.
   `factory()` serves them inside the test process, and the `module` example builds them into a library
   that `bundle.rs` wraps in a `.vst3` bundle, found under `target/<profile>/examples`.
