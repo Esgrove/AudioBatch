@@ -936,6 +936,8 @@ class CliIntegration(unittest.TestCase):
         """Backup tools skip files with the temporary attribute."""
         source = self.copy_fixture(destination="song.wav")
         self.invoke("--normalize", "--delete", source)
+        # The type checker knows the Windows file attributes only behind this platform check.
+        assert sys.platform == "win32"
         attributes = source.with_suffix(".aif").stat().st_file_attributes
         assert not attributes & stat.FILE_ATTRIBUTE_TEMPORARY, hex(attributes)
 
