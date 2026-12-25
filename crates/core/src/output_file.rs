@@ -30,6 +30,9 @@ mod windows_recycle_bin;
 /// Highest number tried for a backup name when earlier backups are still around.
 const MAXIMUM_BACKUP_INDEX: u32 = 1000;
 
+/// Start of the hidden name of the file that probes a folder for hard link support.
+const HARD_LINK_PROBE_PREFIX: &str = ".audiobatch_probe";
+
 /// Right to delete an open file, `DELETE` in the Windows API.
 #[cfg(windows)]
 const DELETE_ACCESS: u32 = 0x0001_0000;
@@ -110,6 +113,12 @@ pub enum OutputError {
     /// A temporary file could not be created.
     #[error("Could not create temporary output file")]
     Temporary(#[source] std::io::Error),
+    /// The folder of a converted output cannot hold the hard link that publishes it.
+    #[error(
+        "The output folder does not support hard links, which converting a file requires. \
+         The original file was left unchanged."
+    )]
+    HardLinks(#[source] std::io::Error),
     /// No unused backup name is available.
     #[error("Could not move the existing output file aside")]
     BackupNamesExhausted,
@@ -330,6 +339,24 @@ pub fn create_temporary_output(output: &Path) -> Result<NamedTempFile, OutputErr
             fs::File::options().read(true).write(true).create_new(true).open(path)
         })
         .map_err(OutputError::Temporary)
+}
+
+/// Creates the temporary output of a source, once its folder is known to be able to publish it.
+///
+/// A converted output is published with a hard link, which some volumes do not have,
+/// such as FAT and exFAT drives and some network shares.
+/// The folder is probed before any audio is rendered, so such a source fails at once and leaves no file behind.
+/// A source rewritten in place is replaced without a link and needs no probe.
+///
+/// # Errors
+///
+/// Returns [`OutputError::HardLinks`] when the folder cannot hold a hard link,
+/// and [`OutputError::Temporary`] when a file cannot be created in it.
+pub fn create_rendering_output(source: &Path, output: &Path) -> Result<NamedTempFile, OutputError> {
+    if output != source {
+        ensure_hard_links(output, &|original, link| fs::hard_link(original, link))?;
+    }
+    create_temporary_output(output)
 }
 
 /// Checks that a written file reads back with the channels, sample rate, and length that were rendered.
@@ -566,6 +593,22 @@ fn commit_with_hook(
             "Could not move the replaced output to the system trash, it was kept as {}",
             path.display()
         );
+    }
+    Ok(())
+}
+
+/// Links a hidden probe file to a second name in the folder of the output, and removes both.
+/// The link function is a parameter, so tests can stand in for a volume without hard links.
+fn ensure_hard_links(output: &Path, link: &dyn Fn(&Path, &Path) -> std::io::Result<()>) -> Result<(), OutputError> {
+    let directory = output.parent().filter(|parent| !parent.as_os_str().is_empty());
+    let probe = tempfile::Builder::new()
+        .prefix(HARD_LINK_PROBE_PREFIX)
+        .tempfile_in(directory.unwrap_or_else(|| Path::new(".")))
+        .map_err(OutputError::Temporary)?;
+    let linked = probe.path().with_extension("link");
+    link(probe.path(), &linked).map_err(OutputError::HardLinks)?;
+    if let Err(error) = fs::remove_file(&linked) {
+        tracing::warn!("Could not remove the hard link probe {}: {error}", linked.display());
     }
     Ok(())
 }
@@ -1005,6 +1048,51 @@ mod test_commit_temporary_output {
             assert!(prepare_in_place_rewrite(&source, &dispose).is_ok());
             assert_eq!(*disposed.lock().expect("lock"), ["song.aif"]);
         }
+    }
+
+    #[test]
+    fn a_folder_without_hard_links_fails_a_conversion_before_rendering_and_keeps_nothing() {
+        let directory = tempfile::tempdir().expect("creates directory");
+        let source = directory.path().join("song.wav");
+        let output = directory.path().join("song.aif");
+        fs::write(&source, b"source").expect("writes");
+        let names = || -> Vec<_> {
+            fs::read_dir(directory.path())
+                .expect("lists")
+                .filter_map(|entry| entry.ok().map(|entry| entry.file_name()))
+                .collect()
+        };
+
+        let error = ensure_hard_links(&output, &|_, _| Err(std::io::ErrorKind::Unsupported.into()))
+            .expect_err("the probe fails");
+
+        assert!(matches!(error, OutputError::HardLinks(_)), "{error:?}");
+        assert_eq!(
+            error.to_string(),
+            "The output folder does not support hard links, which converting a file requires. \
+             The original file was left unchanged."
+        );
+        assert_eq!(names(), ["song.wav"]);
+
+        // A real folder passes, and the probe leaves nothing beside the temporary output.
+        let temporary = create_rendering_output(&source, &output).expect("temporary output");
+        assert_eq!(names().len(), 2);
+        drop(temporary);
+        assert_eq!(names(), ["song.wav"]);
+    }
+
+    #[test]
+    fn a_source_rewritten_in_place_needs_no_hard_link() {
+        let directory = tempfile::tempdir().expect("creates directory");
+        let missing_folder = directory.path().join("missing").join("song.aif");
+        // The probe would fail in a missing folder, and so does the temporary file, with its own error.
+        assert!(matches!(
+            create_rendering_output(&missing_folder, &missing_folder),
+            Err(OutputError::Temporary(_))
+        ));
+        let source = directory.path().join("song.aif");
+        fs::write(&source, b"source").expect("writes");
+        assert!(create_rendering_output(&source, &source).is_ok());
     }
 
     #[test]

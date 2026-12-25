@@ -28,7 +28,7 @@ use crate::meter::{BlockMeter, MeterError, MeterOutput};
 use crate::operation::{OperationOutcome, OperationResult, progress_range};
 use crate::output_file::{
     FileDisposer, OutputError, OutputValidationError, SourceIdentity, check_output_path,
-    commit_temporary_output_expected, create_temporary_output, prepare_in_place_rewrite, trash_disposer,
+    commit_temporary_output_expected, create_rendering_output, prepare_in_place_rewrite, trash_disposer,
     validate_written_audio,
 };
 use crate::record::{AnalysisError, AnalysisRecord, AnalysisStatus, MeasurementProducer, NEGATIVE_INFINITY_LOUDNESS};
@@ -395,7 +395,7 @@ pub fn normalize_file(
         return succeed(source, record, None);
     }
 
-    let temporary = match create_temporary_output(&output) {
+    let temporary = match create_rendering_output(source, &output) {
         Ok(temporary) => temporary,
         Err(error) => return fail(source, error.to_string()),
     };

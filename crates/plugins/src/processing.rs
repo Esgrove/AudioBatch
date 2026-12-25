@@ -23,7 +23,7 @@ use audiobatch_core::normalize::{NormalizationOptions, normalization_gain, norma
 use audiobatch_core::operation::{OperationOutcome, OperationResult, progress_range};
 use audiobatch_core::output_file::{
     FileDisposer, OutputError, OutputPathError, OutputValidationError, SourceIdentity, check_output_path,
-    commit_temporary_output_expected, create_temporary_output, prepare_in_place_rewrite, trash_disposer,
+    commit_temporary_output_expected, create_rendering_output, prepare_in_place_rewrite, trash_disposer,
     validate_written_audio,
 };
 use audiobatch_core::record::{AnalysisError, AnalysisRecord, MeasurementProducer};
@@ -381,7 +381,7 @@ fn try_process_file(
     // Closes the source before it may be replaced in place, since Windows cannot replace an open file.
     drop(decoder);
     let final_frames = rendered.final_frames();
-    let temporary = create_temporary_output(&output).map_err(ProcessingError::CreateOutput)?;
+    let temporary = create_rendering_output(source, &output).map_err(ProcessingError::CreateOutput)?;
     let clipped = write_final_output(
         &mut rendered,
         temporary.as_file(),

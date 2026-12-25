@@ -627,7 +627,8 @@ Its temporary output is then persisted over the validated source.
 When that fails and the original still holds its path, the rendered audio is discarded and nothing is left beside it.
 Identity checks narrow external-edit races but are not an atomic compare-and-swap of a directory entry.
 Conversions require a filesystem that supports hard links.
-On one without them, the commit fails, the source is kept, and the rendered audio is retained under a recovered name.
+`create_rendering_output` links a hidden probe file in the output folder before any audio is rendered,
+so a source on a volume without them, such as an exFAT drive, fails at once and leaves no file behind.
 Cancellation is checked once more before the original is touched.
 
 **Runs.**
