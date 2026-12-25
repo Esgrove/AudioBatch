@@ -336,7 +336,11 @@ fn key_claims_follow_the_menu() {
     let (mut state, _) = editor();
     let closed = state.shortcut_state();
     let none = Modifiers::empty();
-    assert!(claims_key(&Key::Named(Named::ContextMenu), none, closed));
+    assert_eq!(
+        claims_key(&Key::Named(Named::ContextMenu), none, closed),
+        cfg!(target_os = "windows"),
+        "only Windows keyboards have a menu key"
+    );
     assert!(claims_key(&Key::Named(Named::F10), Modifiers::SHIFT, closed));
     assert!(!claims_key(&Key::Named(Named::ArrowDown), none, closed));
     open(&mut state, MenuTarget::Editor, opening());

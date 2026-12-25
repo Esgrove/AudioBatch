@@ -400,7 +400,8 @@ fn the_plugin_limits_bound_every_resize() {
         assert_eq!(main.adjust_size(size(9000, 700)), Some(size(4096, 700)));
         assert_eq!(main.adjust_size(size(1200, 500)), None);
         assert!(main.set_size(size(1200, 500)).is_err());
-        assert!(main.set_size(size(1200, 640)).is_ok());
+        // The tests run off the main thread, where macOS accepts the size but refuses the timer that resizes the view.
+        assert_eq!(main.set_size(size(1200, 640)).is_ok(), cfg!(windows));
         assert_eq!(shared.instance.geometry.snapshot().native(1.0), (1200, 640));
 
         assert!(!binding.request_resize(1200, 500));
