@@ -867,6 +867,7 @@ name = "audiobatch-xtask"
 version = "2.2.0"
 dependencies = [
  "anyhow",
+ "base64 0.23.1",
  "clap",
  "cli-tools-xtask",
  "math-core",

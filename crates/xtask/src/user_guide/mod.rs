@@ -1,6 +1,6 @@
 //! Builds the user guides, one self-contained HTML page per product, from the Markdown in `docs/user-guide/`.
 //!
-//! A page holds its style, its diagrams as inline SVG, and its formulas as `MathML`,
+//! A page holds its style, inline SVG diagrams, PNG snapshots and formulas as `MathML`,
 //! so it needs no script, no network, and no other file.
 //! The applications, the plugins, and the installers embed or copy the committed pages.
 
@@ -108,7 +108,10 @@ pub fn build(session: &Session<'_>, write: bool) -> Result<()> {
 /// Returns the page of a Markdown file in the source directory.
 fn render(sources: &Path, name: &str) -> Result<String> {
     let markdown = with_includes(sources, &read(sources, name)?)?;
-    page::render(&markdown, &|diagram| read(sources, diagram))
+    page::render(&markdown, &|image| {
+        let path = sources.join(image);
+        std::fs::read(&path).with_context(|| format!("Failed to read {}", path.display()))
+    })
 }
 
 /// Reads a source file with plain line feeds.

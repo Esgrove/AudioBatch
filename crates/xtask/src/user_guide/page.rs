@@ -2,8 +2,10 @@
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
+use std::path::Path;
 
 use anyhow::{Context as _, Result, anyhow, bail, ensure};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use math_core::{LatexToMathML, MathCoreConfig, MathDisplay};
 use pulldown_cmark::{CowStr, Event, HeadingLevel, Options, Parser, Tag, TagEnd, html};
 
@@ -27,8 +29,8 @@ struct Section {
 
 /// Collects the parts of a page while its document is converted.
 struct Converter<'a> {
-    /// Returns the text of a diagram by its path in the source directory.
-    diagram: &'a dyn Fn(&str) -> Result<String>,
+    /// Reads a diagram or component snapshot from the source directory.
+    image: &'a dyn Fn(&str) -> Result<Vec<u8>>,
     /// Converts the formulas.
     formulas: LatexToMathML,
     /// The headings for the contents list.
@@ -141,36 +143,54 @@ impl Converter<'_> {
             .map_err(|error| anyhow!("Invalid formula {formula}: {error:?}"))
     }
 
-    /// Returns a figure with an inline diagram and its caption.
+    /// Embeds the image so the guide still works when opened outside the plugin.
     fn figure(&self, path: &str, caption: &str) -> Result<String> {
-        let svg = (self.diagram)(path)?;
+        let bytes = (self.image)(path)?;
+        let image = if Path::new(path)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
+        {
+            ensure!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"), "{path} is not a PNG file");
+            let data = STANDARD.encode(bytes);
+            format!(
+                r#"<img alt="" style="display:block;margin:auto;max-width:100%;max-height:20rem" src="data:image/png;base64,{data}">"#
+            )
+        } else {
+            Self::svg(path, bytes)?
+        };
+        Ok(format!(
+            "<figure>\n{image}\n<figcaption>{caption}</figcaption>\n</figure>\n"
+        ))
+    }
+
+    /// Checks diagrams before inserting them as markup in the page.
+    fn svg(path: &str, bytes: Vec<u8>) -> Result<String> {
+        let mut svg = String::from_utf8(bytes)?.replace("\r\n", "\n");
+        svg.truncate(svg.trim_end().len());
         ensure!(
-            svg.starts_with("<svg ") && svg.trim_end().ends_with("</svg>"),
+            svg.starts_with("<svg ") && svg.ends_with("</svg>"),
             "{path} is not a plain SVG file"
         );
         for forbidden in ["<script", "<style", "<image", "href=", "url(http"] {
             ensure!(!svg.contains(forbidden), "{path} holds {forbidden}");
         }
-        Ok(format!(
-            "<figure>\n{}\n<figcaption>{caption}</figcaption>\n</figure>\n",
-            svg.trim_end()
-        ))
+        Ok(svg)
     }
 }
 
 /// Returns the page of a Markdown document, whose first heading is the title.
 ///
-/// `diagram` returns the text of an SVG file by its path in the source directory.
+/// `image` reads an SVG diagram or PNG snapshot by its path in the source directory.
 ///
 /// # Errors
 ///
 /// Returns an error when the document has no title, a formula or diagram is invalid, a link leads nowhere,
 /// an anchor is not unique, or the document holds raw HTML.
-pub fn render(markdown: &str, diagram: &dyn Fn(&str) -> Result<String>) -> Result<String> {
+pub fn render(markdown: &str, image: &dyn Fn(&str) -> Result<Vec<u8>>) -> Result<String> {
     let formulas = LatexToMathML::new(MathCoreConfig::default(), Vec::new())
         .map_err(|(error, _, _)| anyhow!("Invalid formula settings: {error:?}"))?;
     let mut converter = Converter {
-        diagram,
+        image,
         formulas,
         sections: Vec::new(),
         links: BTreeSet::new(),
@@ -189,6 +209,7 @@ pub fn render(markdown: &str, diagram: &dyn Fn(&str) -> Result<String>) -> Resul
         .clone();
     check_links(&body, &converter.links)?;
     let contents = contents(&converter.sections)?;
+    let image_policy = if body.contains("<img ") { "; img-src data:" } else { "" };
     Ok(format!(
         "<!DOCTYPE html>\n\
          <html lang=\"en\">\n\
@@ -196,7 +217,7 @@ pub fn render(markdown: &str, diagram: &dyn Fn(&str) -> Result<String>) -> Resul
          <meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
          <meta name=\"color-scheme\" content=\"light dark\">\n\
-         <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\n\
+         <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'{image_policy}\">\n\
          <title>{title}</title>\n\
          <style>\n{STYLE}</style>\n\
          </head>\n\

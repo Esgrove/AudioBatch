@@ -13,8 +13,10 @@ const DIAGRAM: &str = "<svg viewBox=\"0 0 1 1\" xmlns=\"http://www.w3.org/2000/s
 /// Returns the page of a document with one diagram.
 fn render(markdown: &str) -> Result<String> {
     page::render(markdown, &|path| match path {
-        "diagram.svg" => Ok(DIAGRAM.to_owned()),
-        "script.svg" => Ok("<svg ><script/></svg>".to_owned()),
+        "diagram.svg" | "invalid.png" => Ok(DIAGRAM.as_bytes().to_vec()),
+        "script.svg" => Ok(b"<svg ><script/></svg>".to_vec()),
+        "meter.png" => Ok(b"\x89PNG\r\n\x1a\n\xff".to_vec()),
+
         _ => bail!("no diagram {path}"),
     })
 }
@@ -36,6 +38,16 @@ fn a_page_is_self_contained() {
     for forbidden in ["<script", "<link", "<img", " src="] {
         assert!(!page.contains(forbidden), "{forbidden}");
     }
+}
+
+#[test]
+fn component_snapshots_are_embedded_without_external_files() {
+    let page = render("# Guide\n\n![Live reading](meter.png)\n").expect("the snapshot renders");
+    assert!(page.contains("src=\"data:image/png;base64,iVBORw0KGgr/\""));
+    assert!(page.contains("<figcaption>Live reading</figcaption>"));
+    assert!(page.contains("img-src data:\""));
+    assert!(!page.contains("meter.png"));
+    assert!(error("# Guide\n\n![Invalid](invalid.png)").contains("not a PNG"));
 }
 
 #[test]

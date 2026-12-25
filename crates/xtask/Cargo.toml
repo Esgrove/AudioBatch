@@ -11,6 +11,7 @@ publish = false
 
 [dependencies]
 anyhow.workspace = true
+base64.workspace = true
 clap.workspace = true
 # The task runner library follows its main branch, and Cargo.lock holds the commit until the next cargo update.
 cli-tools-xtask = { git = "https://github.com/Esgrove/cli-tools", branch = "main" }
