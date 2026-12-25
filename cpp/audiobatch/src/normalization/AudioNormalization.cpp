@@ -291,7 +291,9 @@ juce::File getNormalizationOutputFile(const juce::File& sourceFile)
 /// Returns the full paths of the records that cannot be normalized in this batch
 /// because an earlier record in the batch writes the same output file.
 /// A source that is already the output file, such as `<name>.aif` normalized in place, always wins.
-/// Otherwise the record that sorts first by path wins, so the result does not depend on input order.
+/// Otherwise the record whose full path sorts first as text wins, so the result does not depend on input order.
+/// The paths compare as whole strings and not folder by folder,
+/// which is the order the Rust application uses, so both keep the same file.
 juce::StringArray findBatchOutputConflicts(const std::vector<AudioAnalysisRecord>& records)
 {
     auto ordered = records | std::views::transform([](const AudioAnalysisRecord& record) {

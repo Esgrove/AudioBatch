@@ -206,7 +206,9 @@ pub fn normalization_output_path(source: &Path) -> PathBuf {
 /// because another source in the batch writes the same output file.
 ///
 /// A source that already is its output, such as `<name>.aif` normalized in place, always wins.
-/// Otherwise the source that sorts first by path wins, so the result does not depend on input order.
+/// Otherwise the source whose full path sorts first as text wins, so the result does not depend on input order.
+/// The paths compare as whole strings and not folder by folder,
+/// which is the order the C++ application uses, so both keep the same file.
 /// A source listed more than once does not conflict with itself.
 #[must_use]
 pub fn find_batch_output_conflicts(records: &[AnalysisRecord]) -> HashSet<PathBuf> {
@@ -219,7 +221,9 @@ pub fn find_batch_output_conflicts(records: &[AnalysisRecord]) -> HashSet<PathBu
         })
         .collect();
     ordered.sort_by(|(first, first_in_place, _), (second, second_in_place, _)| {
-        second_in_place.cmp(first_in_place).then_with(|| first.cmp(second))
+        second_in_place
+            .cmp(first_in_place)
+            .then_with(|| first.as_os_str().cmp(second.as_os_str()))
     });
     ordered.dedup_by(|(first, _, _), (second, _, _)| first == second);
     let mut claimed: HashSet<String> = HashSet::new();
