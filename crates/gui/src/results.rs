@@ -273,6 +273,8 @@ pub struct ResultsDelegate {
     extra_selected: HashSet<PathBuf>,
     /// Completed plain pointer selection awaiting the table's selection event, identified independently of its index.
     pointer_selection: Option<PathBuf>,
+    /// File that the plain press in progress selected at mouse down, so its click asks the main view for nothing more.
+    press_selection: Option<PathBuf>,
     /// Last observed widths by identity, separate from the preferred widths in `all_columns`.
     column_widths: HashMap<ColumnKey, Pixels>,
     /// Window width and scale of the last automatic layout, invalidated by visibility changes.
@@ -495,6 +497,7 @@ impl ResultsDelegate {
             selected: None,
             extra_selected: HashSet::new(),
             pointer_selection: None,
+            press_selection: None,
             column_widths: HashMap::new(),
             column_layout: None,
             column_fit: None,
@@ -926,7 +929,7 @@ impl ResultsDelegate {
         self.selected = path;
     }
 
-    /// Makes the file the only selected one, for a plain click on its row.
+    /// Makes the file the only selected one, for a plain press or click on its row.
     pub fn select_only(&mut self, path: Option<PathBuf>) {
         self.extra_selected.clear();
         self.selected = path;
@@ -1256,16 +1259,39 @@ impl ResultsDelegate {
             .menu_with_disabled("Move to Trash", Box::new(TrashSelected), !any_exists)
     }
 
-    /// Applies a plain pointer press, even when the pressed row is already the preview anchor.
-    /// Programmatic cursor restoration does not call this, so it keeps the batch selection.
-    fn plain_click_row(&mut self, row_index: usize) {
-        if let Some(path) = self.row(row_index).map(|row| row.path.clone()) {
-            self.select_only(Some(path));
+    /// Applies a plain pointer press on a row, before it is known whether the press becomes a click or a drag.
+    /// An unselected row becomes the only selected one at once, so a drag carries that file.
+    /// It returns true then, for the caller to move the table's cursor to the row, which tells the main view.
+    /// A selected row keeps the whole selection, so a drag carries every selected file,
+    /// and only the completed click makes that row the only selected one, see `pointer_click_row`.
+    fn plain_press_row(&mut self, row_index: usize) -> bool {
+        self.press_selection = None;
+        let Some(path) = self.row(row_index).map(|row| row.path.clone()) else {
+            return false;
+        };
+        if self.is_path_selected(&path) {
+            return false;
         }
+        self.press_selection = Some(path.clone());
+        self.select_only(Some(path));
+        true
     }
 
-    /// Records a completed plain pointer click before the table emits its positional selection event.
+    /// Completes a plain pointer click before the table emits its positional selection event.
+    /// The row becomes the only selected one, which ends a batch selection that the press kept for a drag,
+    /// and its path is recorded for the main view, even when the row is already the preview anchor.
+    /// Programmatic cursor restoration does not call this, so it keeps the batch selection.
+    /// The click of a press that selected its row at mouse down records nothing,
+    /// because the main view has already followed that press.
+    /// A file that left the list since its row was drawn selects nothing,
+    /// and the main view rejects its recorded path.
     fn pointer_click_row(&mut self, path: &Path) {
+        if self.press_selection.take().as_deref() == Some(path) {
+            return;
+        }
+        if self.index.contains_key(path) {
+            self.select_only(Some(path.to_path_buf()));
+        }
         self.pointer_selection = Some(path.to_path_buf());
     }
 
@@ -1538,6 +1564,8 @@ impl TableDelegate for ResultsDelegate {
     /// Highlights the rows selected besides the app's selected file, which the table highlights itself,
     /// and extends the selection on a Command or Control click and on a Shift click.
     /// Without a selected file, the click selects its row like a plain one.
+    /// A plain press selects an unselected row at once and leaves a selected row to the completed click,
+    /// so a drag carries the pressed row, or the whole selection that the row belongs to.
     fn render_tr(
         &mut self,
         row_index: usize,
@@ -1588,8 +1616,11 @@ impl TableDelegate for ResultsDelegate {
                 let modifiers = event.modifiers;
                 let extends = modifiers.shift || modifiers.secondary(cx);
                 if !extends {
-                    state.delegate_mut().plain_click_row(row_index);
-                    cx.notify();
+                    // Moving the cursor emits the selection event that makes the main view select the file,
+                    // so the highlight, the preview, and the actions agree before a drag can start.
+                    if state.delegate_mut().plain_press_row(row_index) {
+                        state.set_selected_row(row_index, cx);
+                    }
                     return;
                 }
                 if !state.delegate().has_selection() {
@@ -2562,22 +2593,61 @@ mod test_selection {
         assert_eq!(selected(&delegate), ["/a.wav", "/b.wav", "/c.wav"]);
         delegate.set_selected_path(Some(PathBuf::from("/a.wav")));
         assert_eq!(selected(&delegate).len(), 3);
-        delegate.plain_click_row(delegate.selected_index().expect("preview anchor row"));
+        let anchor = delegate.selected_index().expect("preview anchor row");
+        assert!(!delegate.plain_press_row(anchor));
+        delegate.pointer_click_row(Path::new("/a.wav"));
         assert_eq!(selected(&delegate), ["/a.wav"]);
         delegate.select_all();
-        delegate.plain_click_row(1);
+        assert!(!delegate.plain_press_row(1));
+        delegate.pointer_click_row(Path::new("/b.wav"));
         assert_eq!(selected(&delegate), ["/b.wav"]);
     }
 
     #[test]
-    fn completed_pointer_click_records_path_once_without_changing_batch_selection() {
+    fn a_plain_press_keeps_a_selection_it_is_part_of_and_replaces_any_other() {
+        let mut delegate = delegate_with(&["/a.wav", "/b.wav", "/c.wav"]);
+        delegate.select_only(Some(PathBuf::from("/a.wav")));
+        delegate.toggle_row(1);
+        for index in [0, 1] {
+            assert!(!delegate.plain_press_row(index), "a selected row waits for its click");
+            assert_eq!(selected(&delegate), ["/a.wav", "/b.wav"]);
+        }
+        assert_eq!(delegate.drag_paths(Path::new("/b.wav")).len(), 2);
+        assert!(delegate.plain_press_row(2), "an unselected row is selected at once");
+        assert_eq!(selected(&delegate), ["/c.wav"]);
+        assert_eq!(delegate.drag_paths(Path::new("/c.wav")), [PathBuf::from("/c.wav")]);
+        assert!(!delegate.plain_press_row(7), "a press outside the rows selects nothing");
+        assert_eq!(selected(&delegate), ["/c.wav"]);
+    }
+
+    #[test]
+    fn completed_pointer_click_collapses_the_batch_and_records_its_path_once() {
         let mut delegate = delegate_with(&["/a.wav", "/b.wav"]);
         delegate.select_only(Some(PathBuf::from("/a.wav")));
         delegate.select_all();
         delegate.pointer_click_row(Path::new("/a.wav"));
         assert_eq!(delegate.take_pointer_selection(), Some(PathBuf::from("/a.wav")));
         assert_eq!(delegate.take_pointer_selection(), None);
-        assert_eq!(selected(&delegate), ["/a.wav", "/b.wav"]);
+        assert_eq!(selected(&delegate), ["/a.wav"]);
+    }
+
+    #[test]
+    fn the_click_of_a_press_that_selected_its_row_records_no_second_intent() {
+        let mut delegate = delegate_with(&["/a.wav", "/b.wav"]);
+        delegate.select_only(Some(PathBuf::from("/a.wav")));
+        assert!(delegate.plain_press_row(1));
+        delegate.pointer_click_row(Path::new("/b.wav"));
+        assert_eq!(delegate.take_pointer_selection(), None);
+        assert_eq!(selected(&delegate), ["/b.wav"]);
+        // The next click on the same row is a click on the preview anchor, which the main view may act on.
+        assert!(!delegate.plain_press_row(1));
+        delegate.pointer_click_row(Path::new("/b.wav"));
+        assert_eq!(delegate.take_pointer_selection(), Some(PathBuf::from("/b.wav")));
+        // A press that became a drag never completes, so it leaves nothing for the next click on its row.
+        assert!(delegate.plain_press_row(0));
+        assert!(!delegate.plain_press_row(0));
+        delegate.pointer_click_row(Path::new("/a.wav"));
+        assert_eq!(delegate.take_pointer_selection(), Some(PathBuf::from("/a.wav")));
     }
 
     #[test]
@@ -2588,6 +2658,11 @@ mod test_selection {
         assert_eq!(delegate.row(0).expect("replacement row").path, Path::new("/b.wav"));
         assert_eq!(delegate.take_pointer_selection(), Some(PathBuf::from("/a.wav")));
         assert_eq!(delegate.take_pointer_selection(), None);
+        // A click that completes on a row drawn before its file left the list selects nothing.
+        delegate.select_only(Some(PathBuf::from("/b.wav")));
+        delegate.pointer_click_row(Path::new("/a.wav"));
+        assert_eq!(selected(&delegate), ["/b.wav"]);
+        assert_eq!(delegate.take_pointer_selection(), Some(PathBuf::from("/a.wav")));
     }
 
     #[test]

@@ -108,7 +108,8 @@ impl AppView {
             },
         );
         if let Some(SelectionRequest { path, play }) = request {
-            // Pointer batch selection is handled by the row's mouse-down callback, including the preview anchor.
+            // The row's press and click callbacks have already made a pointed row the only selected one,
+            // including the preview anchor.
             // Cursor restoration emits the same event, so a same-path event must preserve the batch selection.
             if self.selected.as_deref() != Some(path.as_path()) {
                 table.update(cx, |state, _| state.delegate_mut().select_only(Some(path.clone())));
