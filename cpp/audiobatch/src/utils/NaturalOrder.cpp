@@ -6,12 +6,12 @@
 
 #include <juce_core/juce_core.h>
 
-#include <array>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
 
 #if JUCE_WINDOWS
+#include <array>
 #include <windows.h>
 #else
 #include <cwctype>

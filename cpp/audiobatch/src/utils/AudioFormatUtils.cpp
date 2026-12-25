@@ -16,8 +16,11 @@
 #include <mpegheader.h>
 #include <optional>
 #include <span>
-#include <string>
 #include <utility>
+
+#if JUCE_WINDOWS
+#include <string>
+#endif
 
 namespace audiobatch::utils
 {
