@@ -982,7 +982,7 @@ if(IMAGE_CONTROL_BUILD_TESTS)
 endif()
 
 # libFuzzer harnesses for the sound, comparison, and preset provenance state codecs of both plugins,
-# and for the text format of their shared theme preference file,
+# with their host restore and preset import, and for the text format of their shared theme preference file,
 # built by the macos-fuzz preset.
 # CTest replays each committed corpus once, and cargo xtask fuzz also fuzzes each for a bounded time.
 if(IMAGE_CONTROL_FUZZ)

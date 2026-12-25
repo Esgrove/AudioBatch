@@ -57,7 +57,8 @@ and `MSControlRealtime.cmake` the RTSan-only `MSControlRealtimeTests` scenarios.
   `ScopeView.*` is the card with its title row, and `ScopeChoices.*` describes the settings it offers.
 - `tests/` holds the GoogleTest suites, one topic per file, `TestMain.cpp`, `TestSignals.h`,
   and the RTSan-only `RealtimeTests.cpp`.
-  `tests/fuzz/` holds the `MSControlStateFuzzer` harness of the state codecs, its dictionary, and its seed corpus.
+  `tests/fuzz/` holds the `MSControlStateFuzzer` harness of the state codecs, the host restore, and the preset import,
+  with its dictionary and its seed corpus.
 
 ## Shared code
 
@@ -457,5 +458,6 @@ and the panel dims the Pan law for a mono output and Slope while it has no effec
   neutral, active over every band count with recovery engaged and released,
   through every transition, and with the scope tap into a drained and a full queue,
   for each layout in both phase modes, each scenario in its own process.
-- `MSControlStateFuzzer` fuzzes the state codecs with ASan and UBSan on macOS.
+- `MSControlStateFuzzer` fuzzes the state codecs, the host restore through `setStateInformation`,
+  and the preset import with ASan and UBSan on macOS.
 - pluginval validates the VST3 on both platforms, and auval the Audio Unit on macOS.

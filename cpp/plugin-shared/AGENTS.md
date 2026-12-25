@@ -55,6 +55,7 @@ Read the architecture section of the area you change before changing DSP, state,
 - `image-control/tests/` holds the GoogleTest suites, `TestMain.cpp`, the shared `TestSignals.h`,
   and the RTSan-only `RealtimeTests.cpp`.
   `image-control/tests/fuzz/` holds the `SoundStateFuzzer` libFuzzer harness of the state codecs,
+  the host restore, and the preset import,
   its dictionary, and its seed corpus of valid version-1 to version-4 states and malformed ones.
   `SpectrogramOverlayTests.cpp` owns CPU-only overlay geometry and response-cache tests,
   and `ImageControlEditorTests.cpp` owns editor layout and analysis lifecycle tests.
@@ -133,7 +134,8 @@ Read the architecture section of the area you change before changing DSP, state,
   `BuildInfo.h.in` is the template of the generated header with MS Control's own version.
   `ms-control/tests/` holds its GoogleTest suites, `TestMain.cpp`,
   `TestSignals.h`, the editor suites' shared `EditorTestSupport.h`, and the RTSan-only `RealtimeTests.cpp`.
-  `ms-control/tests/fuzz/` holds the `MSControlStateFuzzer` harness, its dictionary, and its seed corpus.
+  `ms-control/tests/fuzz/` holds the `MSControlStateFuzzer` harness of the same three paths,
+  its dictionary, and its seed corpus.
 - `ms-control/MSControl.cmake` adds the MS Control plugin with its own version,
   `ms-control/MSControlTests.cmake` its tests, and `ms-control/MSControlRealtime.cmake` its RTSan scenarios.
   `image-control/CMakeLists.txt` includes them after ImageControl.

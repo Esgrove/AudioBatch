@@ -1,4 +1,5 @@
-# libFuzzer dictionary for SoundStateFuzzer, the sound, comparison, and preset provenance state XML codecs.
+# libFuzzer dictionary for SoundStateFuzzer, the sound, comparison, and preset provenance state XML codecs,
+# the host restore, and the preset import.
 # Tokens cover the element and attribute names, the supported versions, the version-two full-band parameters,
 # the version-three phase and slope parameters, and version-four routing.
 
@@ -12,6 +13,15 @@ slot="<Slot"
 effective_baseline="<EffectiveBaseline>"
 close_sound_state="</SoundState>"
 close_slot="</Slot>"
+
+# Host state trees and preset files.
+host_parameter="<PARAM"
+editor_state="<EditorState"
+preset_root="<ImageControlPreset"
+close_preset_root="</ImageControlPreset>"
+preset_file_id="id=\"0123456789abcdef0123456789abcdef\""
+preset_file_revision="revision=\"fedcba9876543210fedcba9876543210\""
+xml_declaration="<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
 
 # Attributes and supported values.
 version_one="version=\"1\""

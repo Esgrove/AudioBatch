@@ -1,4 +1,5 @@
-# libFuzzer dictionary for MSControlStateFuzzer, MS Control's sound, comparison, and preset provenance state XML codecs.
+# libFuzzer dictionary for MSControlStateFuzzer, MS Control's sound, comparison, and preset provenance state XML codecs,
+# its host restore, and its preset import.
 # Tokens cover the element and attribute names, the supported versions, and the parameter ids.
 
 # Elements.
@@ -11,6 +12,15 @@ slot="<Slot"
 effective_baseline="<EffectiveBaseline>"
 close_sound_state="</SoundState>"
 close_slot="</Slot>"
+
+# Host state trees and preset files.
+host_parameter="<PARAM"
+editor_state="<EditorState"
+preset_root="<MSControlPreset"
+close_preset_root="</MSControlPreset>"
+preset_file_id="id=\"0123456789abcdef0123456789abcdef\""
+preset_file_revision="revision=\"fedcba9876543210fedcba9876543210\""
+xml_declaration="<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
 
 # Attributes and supported values.
 version_one="version=\"1\""

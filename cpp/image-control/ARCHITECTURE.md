@@ -179,6 +179,8 @@ so older presets, A/B slots, and provenance baselines keep their sound.
 Preset import and host restore pass untrusted XML through these codecs,
 so `tests/fuzz/SoundStateFuzzer.cpp` fuzzes the sound, comparison, and provenance parsers together.
 It requires every accepted state to serialize and parse again to the same values.
+It also restores each host state document with `setStateInformation` and saves it again,
+and imports each preset file through `UserPresets`, which must keep the name and the sound of the file.
 Solo, Delta, and Bypass remain live audition controls. Editor settings, including Link, stay outside sound snapshots.
 
 The shared `../plugin-shared/state/ParameterHistory.*` belongs to the processor, survives editor replacement,
