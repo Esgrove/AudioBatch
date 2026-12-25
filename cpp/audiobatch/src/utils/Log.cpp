@@ -17,6 +17,13 @@
 #include <optional>
 #include <stdexcept>
 
+#if !JUCE_DEBUG
+#include <fmt/base.h>
+#include <fmt/color.h>
+
+#include <cstdio>
+#endif
+
 #if !JUCE_WINDOWS
 #include <string_view>
 
