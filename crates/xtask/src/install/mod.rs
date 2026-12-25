@@ -1,10 +1,15 @@
 //! Installs the local builds of the applications and plugins for this user.
+//!
+//! The products are installed in groups, one after the other: each CLI, each GUI with its licenses,
+//! and the plugins of each implementation.
+//! Only the group that fails is restored, so the error of a failed installation lists what the earlier groups replaced.
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use anyhow::{Context as _, Result, bail, ensure};
+use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use clap::Args;
 use cli_tools_xtask::{CommandSpec, find_command};
 
@@ -102,6 +107,8 @@ struct Installer<'a> {
     identities: Option<Identities>,
     /// Configuration of the plugins.
     build_type: BuildType,
+    /// Installed paths that have the new version, in the order of their installation.
+    replaced: RefCell<Vec<PathBuf>>,
 }
 
 /// The folders of the plugin formats.
@@ -117,6 +124,7 @@ impl InstallArguments {
     /// # Errors
     ///
     /// Returns an error when the options do not fit together, or an installation or validation fails.
+    /// The error lists the installed paths that already have the new version.
     pub fn run(self, session: &Session<'_>) -> Result<ExitCode> {
         let platform = session.project.platform;
         let selection = Selection::new(self.runner.scope())?;
@@ -164,19 +172,11 @@ impl InstallArguments {
             } else {
                 BuildType::Release
             },
+            replaced: RefCell::default(),
         };
-        if selection.cpp {
-            installer.cpp_application()?;
-        }
-        if selection.rust {
-            installer.rust_application()?;
-        }
-        if selection.cpp_plugins {
-            installer.cpp_plugins()?;
-        }
-        if selection.rust_plugins {
-            installer.rust_plugins()?;
-        }
+        installer
+            .install(selection)
+            .map_err(|error| with_replaced(&error, &installer.replaced.borrow()))?;
         Ok(ExitCode::SUCCESS)
     }
 
@@ -223,6 +223,23 @@ impl Installer<'_> {
         self.project().platform == Platform::MacOs
     }
 
+    /// Installs the selected projects one after the other. A failure leaves the earlier ones installed.
+    fn install(&self, selection: Selection) -> Result<()> {
+        if selection.cpp {
+            self.cpp_application()?;
+        }
+        if selection.rust {
+            self.rust_application()?;
+        }
+        if selection.cpp_plugins {
+            self.cpp_plugins()?;
+        }
+        if selection.rust_plugins {
+            self.rust_plugins()?;
+        }
+        Ok(())
+    }
+
     /// Installs the C++ CLI with its completions and the GUI.
     fn cpp_application(&self) -> Result<()> {
         let binaries = self.project().binaries();
@@ -257,6 +274,9 @@ impl Installer<'_> {
             ]))?;
             let directory = cargo_binaries()?;
             let cli = directory.join(format!("{}{}", rust::CLI, self.project().platform.executable_suffix()));
+            if !self.arguments.runner.is_dry_run() {
+                self.replaced.borrow_mut().push(cli.clone());
+            }
             if let Some(found) = find_command(rust::CLI)
                 && found.parent().map(slashed) != Some(slashed(&directory))
             {
@@ -471,11 +491,19 @@ impl Installer<'_> {
                 }
             }
             Err(Failure::Unchanged(error)) if !self.is_macos() && is_permission_error(&error) => {
-                self.publish_elevated(items)?;
+                if let Err(error) = self.publish_elevated(items) {
+                    // The elevated script replaces each item on its own, so some can have the new version.
+                    let current = items.iter().filter(|item| publish::is_current(item));
+                    self.replaced
+                        .borrow_mut()
+                        .extend(current.map(|item| item.destination.clone()));
+                    return Err(error);
+                }
             }
             Err(failure) => return Err(failure.into()),
         }
         for item in items {
+            self.replaced.borrow_mut().push(item.destination.clone());
             self.session
                 .note(&format!("Installed {}", slashed(&item.destination)))?;
         }
@@ -636,6 +664,19 @@ fn literal(value: &str) -> String {
     format!("'{}'", value.replace('\'', "''"))
 }
 
+/// Adds the installed paths that already have the new version to the error of a failed installation.
+/// Only the group that failed is restored, so these stay as they are.
+fn with_replaced(error: &anyhow::Error, replaced: &[PathBuf]) -> anyhow::Error {
+    if replaced.is_empty() {
+        return anyhow!("{error:#}\nNothing else was replaced before the failure");
+    }
+    let paths: Vec<String> = replaced.iter().map(|path| format!("  {}", slashed(path))).collect();
+    anyhow!(
+        "{error:#}\nThese were replaced before the failure and keep the new version:\n{}",
+        paths.join("\n")
+    )
+}
+
 /// Returns whether the file system refused access.
 fn is_permission_error(error: &anyhow::Error) -> bool {
     error.chain().any(|cause| {
@@ -766,9 +807,72 @@ mod test_elevated_copy {
 
 #[cfg(test)]
 mod test_installation {
-    use anyhow::Context as _;
+    use std::cell::RefCell;
+    use std::path::PathBuf;
 
-    use super::{Selection, is_permission_error, literal};
+    use anyhow::{Context as _, anyhow};
+    use clap::Parser;
+
+    use super::{InstallArguments, Installer, Item, Selection, is_permission_error, literal, with_replaced};
+    use crate::options::BuildType;
+    use crate::paths::{Project, slashed};
+    use crate::session::Session;
+
+    /// Parses the options of the install subcommand without the other subcommands.
+    #[derive(Parser)]
+    struct Parsed {
+        /// The options of the install subcommand.
+        #[command(flatten)]
+        arguments: InstallArguments,
+    }
+
+    #[test]
+    fn a_failure_lists_what_the_earlier_groups_replaced() {
+        let root = tempfile::tempdir().expect("a temporary directory");
+        let project = Project::native(root.path().to_path_buf());
+        let session = Session::recording(&project, 1);
+        let arguments = Parsed::parse_from(["install"]).arguments;
+        let installer = Installer {
+            session: &session,
+            arguments: &arguments,
+            identities: None,
+            build_type: BuildType::Release,
+            replaced: RefCell::default(),
+        };
+        let item = |name: &str| Item {
+            source: root.path().join("built").join(name),
+            destination: root.path().join("installed").join(name),
+        };
+        std::fs::create_dir_all(root.path().join("built")).expect("the directory is created");
+        for name in ["cli", "gui", "licenses"] {
+            std::fs::write(root.path().join("built").join(name), "new").expect("the file is written");
+        }
+        installer.publish(&[item("cli")]).expect("the first group is installed");
+        installer
+            .publish(&[item("gui"), item("licenses")])
+            .expect("the second group is installed");
+        let error = installer
+            .publish(&[item("plugin")])
+            .expect_err("the third group has nothing to install");
+        let message = with_replaced(&error, &installer.replaced.borrow()).to_string();
+        let folder = slashed(&root.path().join("installed"));
+        assert!(message.starts_with("Nothing to install at "), "{message}");
+        assert!(
+            message.ends_with(&format!(
+                "These were replaced before the failure and keep the new version:\n  {folder}/cli\n  \
+                 {folder}/gui\n  {folder}/licenses"
+            )),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn a_failure_of_the_first_group_says_that_nothing_was_replaced() {
+        let message = with_replaced(&anyhow!("failed").context("first"), &[]).to_string();
+        assert_eq!(message, "first: failed\nNothing else was replaced before the failure");
+        let message = with_replaced(&anyhow!("failed"), &[PathBuf::from("installed/cli")]).to_string();
+        assert!(message.ends_with("keep the new version:\n  installed/cli"), "{message}");
+    }
 
     #[test]
     fn a_scope_selects_its_projects_and_nothing_else() {

@@ -155,8 +155,12 @@ Develop on either macOS or Windows, and require only the checks that the current
   Scripts call `run_xtask` in `common.sh`, which uses that binary when it matches the sources, and Cargo otherwise.
   A generic `xtask` on `PATH` is a different program that hands over to this one, so never replace it.
 - `cargo xtask install` builds both applications and all plugins, or the projects of a `--scope`, and installs them.
-  It copies everything beside its destination and verifies the copy before it replaces the first file,
-  and restores the previous version after a failure.
+  It installs one group after the other: each CLI, each GUI with its licenses, and the plugins of each implementation.
+  Cargo installs the Rust CLI.
+  Every other group is copied beside its destinations and verified before its first file is replaced,
+  and a failure restores the previous version of that group.
+  Groups installed before a failure keep the new version, and the error lists them.
+  Windows plugins that need administrator rights are replaced one by one in the same way.
   `install.sh` is its wrapper that takes the project as its first argument.
 - `cargo xtask format` runs clang-format, cmake-format, cargo fmt, rsorder, shfmt, ruff, jq with two-space indentation,
   and slb in parallel, and `--check` only verifies the formatting.

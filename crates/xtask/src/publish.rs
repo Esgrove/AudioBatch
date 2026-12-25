@@ -158,6 +158,11 @@ pub fn install(items: &[Item], verify: &dyn Fn(&Path) -> Result<()>) -> Result<V
     Err(Failure::Changed(error))
 }
 
+/// Returns whether the installed item has the same files with the same contents as the built one.
+pub fn is_current(item: &Item) -> bool {
+    compare(&item.source, &item.destination).is_ok()
+}
+
 /// Deletes a file or a directory.
 fn remove_all(path: &Path) -> std::io::Result<()> {
     if path.is_dir() {
