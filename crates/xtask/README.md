@@ -37,6 +37,9 @@ cargo xtask install --scope cpp --app-only
 cargo xtask package --scope plugins
 ```
 
+See [Editing and building the user guides](../../docs/user-guide/README.md) for shared sections,
+component snapshots and HTML verification.
+
 An installed generic `xtask` hands the run over to this crate through the `runner` setting of the task file.
 The log of every task goes to `target/xtask-logs/`.
 

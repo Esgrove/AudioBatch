@@ -8,6 +8,7 @@ Both applications provide a GUI with waveform and spectrogram previews, artwork,
 The user guides explain how to use [AudioBatch](docs/user-guide/audiobatch.md),
 [ImageControl](docs/user-guide/image-control.md), and [MS Control](docs/user-guide/ms-control.md),
 with the calculations behind them.
+See [Editing and building the user guides](docs/user-guide/README.md) to update the guides and their HTML pages.
 
 ## Projects
 
