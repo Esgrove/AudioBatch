@@ -969,6 +969,31 @@ class CliIntegration(unittest.TestCase):
                 assert {path: path.read_bytes() for path in source.parent.iterdir()} == contents
                 output.chmod(stat.S_IREAD | stat.S_IWRITE)
 
+    @unittest.skipUnless(os.name == "nt", "Only Windows refuses to replace a read-only or open file")
+    def test_a_source_that_cannot_be_rewritten_in_place_is_left_alone(self) -> None:
+        """A read-only or locked .aif source keeps its audio, with no recovered copy or temporary file beside it."""
+        commands: dict[str, tuple[str | Path, ...]] = {
+            "normalize": ("--normalize", "--delete"),
+            "process": ("process", "--delete", "--preset", self.plugin_preset(0.5, 1, 0)),
+        }
+        for command, arguments in commands.items():
+            for state in ("read-only", "locked"):
+                with self.subTest(command=command, state=state):
+                    source = self.copy_fixture("sine_stereo_44100_16.aif", f"{command} {state}/song.aif")
+                    contents = {source: source.read_bytes()}
+                    if state == "read-only":
+                        source.chmod(stat.S_IREAD)
+                    # Python opens files without sharing them for deletion, as many players do.
+                    with source.open("rb") if state == "locked" else contextlib.nullcontext():
+                        result = self.invoke(*arguments, "--output", "json", source, expected=2)
+                    record = json.loads(result.stdout)[0]
+                    error = (
+                        "Could not replace the original file with the new audio. The original file was left unchanged."
+                    )
+                    assert record["error"] == error, result.stdout
+                    assert {path: path.read_bytes() for path in source.parent.iterdir()} == contents
+                    source.chmod(stat.S_IREAD | stat.S_IWRITE)
+
     @unittest.skipUnless(os.name == "nt", "File attributes exist only on Windows")
     def test_converted_files_are_not_marked_as_temporary(self) -> None:
         """Backup tools skip files with the temporary attribute."""
