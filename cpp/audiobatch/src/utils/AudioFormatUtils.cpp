@@ -5,6 +5,7 @@
 #include "utils/FileUtils.h"
 #include "utils/OptionalRef.h"
 #include "utils/StringFormat.h"
+#include "utils/TagReadStream.h"
 
 #include <cmath>
 #include <cstddef>
@@ -15,6 +16,7 @@
 #include <mpegheader.h>
 #include <optional>
 #include <span>
+#include <string>
 #include <utility>
 
 namespace audiobatch::utils
@@ -143,8 +145,10 @@ std::unique_ptr<juce::AudioFormatReader> createAudioReader(const juce::File& fil
         return reader;
     }
 
-    const auto& fullPath = file.getFullPathName();
-    TagLib::MPEG::File mpegFile(tagLibFileName(fullPath));
+    // Read-only, because a file opened by name is opened for writing, which Windows allows once at a time,
+    // so readers of the same file on other threads would fail to open it and keep the estimated length.
+    TagReadStream stream(file);
+    TagLib::MPEG::File mpegFile(&stream);
     const auto* properties = mpegFile.audioProperties();
 
     if (!mpegFile.isValid() || properties == nullptr || properties->xingHeader() != nullptr
@@ -256,12 +260,18 @@ std::span<float* const> writePointers(juce::AudioBuffer<float>& buffer)
 }
 
 /// Converts a JUCE path to TagLib's platform filename representation.
-/// Windows copies the wide buffer.
+/// Windows copies the path as wide characters into a buffer of its own.
+/// toWideCharPointer would build them inside the storage of the string instead,
+/// so threads that open the same file object at the same time would write to one string.
 /// Elsewhere the returned pointer aliases fullPath, which must remain alive for the entire TagLib operation.
 TagLib::FileName tagLibFileName(const juce::String& fullPath)
 {
 #if JUCE_WINDOWS
-    return {fullPath.toWideCharPointer()};
+    // The size counts the terminator, which the name is read up to.
+    const auto bytes = fullPath.copyToUTF16(nullptr, 0);
+    std::wstring wide(bytes / sizeof(wchar_t), L'\0');
+    fullPath.copyToUTF16(wide.data(), bytes);
+    return {wide.c_str()};
 #else
     return fullPath.toRawUTF8();
 #endif

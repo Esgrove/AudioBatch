@@ -8,8 +8,8 @@
 
 #include "analysis/BitDepthDetection.h"
 
-#include "utils/AudioFormatUtils.h"
 #include "utils/FileUtils.h"
+#include "utils/TagReadStream.h"
 
 #include <audioproperties.h>
 #include <mp4file.h>
@@ -46,7 +46,9 @@ bool isPlatformDecodedMp4(const juce::AudioFormatReader& reader, const juce::Fil
 /// AAC, which has no source depth, and files TagLib cannot read get the lossy default.
 int resolveMp4BitsPerSample(const juce::File& file)
 {
-    const TagLib::MP4::File mp4File(utils::tagLibFileName(file.getFullPathName()), true, TagLib::AudioProperties::Fast);
+    // Read-only, because a file opened by name is opened for writing, which Windows allows once at a time.
+    utils::TagReadStream stream(file);
+    const TagLib::MP4::File mp4File(&stream, true, TagLib::AudioProperties::Fast);
     const auto* properties = mp4File.isValid() ? mp4File.audioProperties() : nullptr;
     if (properties != nullptr && properties->codec() == TagLib::MP4::Properties::ALAC
         && properties->bitsPerSample() > 0)

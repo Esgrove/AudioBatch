@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -20,6 +21,7 @@
 #include <iterator>
 #include <memory>
 #include <span>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -40,6 +42,8 @@ constexpr auto* WAV_FIXTURE {"sine_stereo_44100_16.wav"};
 constexpr juce::int64 FLAC_BLOCK_LENGTH {1024};
 /// Frames in the lossless fixtures.
 constexpr int FIXTURE_LENGTH {44'100};
+/// Bytes without a frame that follow the audio of an MP3 file, several frames long.
+constexpr std::size_t TRAILING_BYTES {8192};
 
 /// Returns the contents of a committed fixture.
 Bytes fixtureBytes(const char* name)
@@ -385,6 +389,43 @@ void AudioReaderTests::runMp3Tests()
                 expectEquals(reader->damage.statedLengthInSamples, juce::int64 {FIXTURE_LENGTH});
             }
         }
+    }
+
+    beginTest("Readers opened at the same time all count the frames of an MP3 file without a length header");
+    {
+        // Windows lets a file be opened for writing once, so every reader has to count the frames read-only.
+        // The readers share one file object, whose path each of them converts for the tag library.
+        // The bytes after the audio make the length estimated from the file size differ from the counted one.
+        auto tagged = fixtureBytes("sine_stereo_44100_192k_no_xing.mp3");
+        tagged.insert(tagged.end(), TRAILING_BYTES, 0);
+        const auto file = write("concurrent.mp3", tagged);
+        const auto single = utils::createAudioReader(file);
+        const std::unique_ptr<juce::AudioFormatReader> estimated(
+            utils::threadLocalFormatManager().createReaderFor(file)
+        );
+        expect(single != nullptr && estimated != nullptr);
+        const auto countedLength = single != nullptr ? single->lengthInSamples : juce::int64 {0};
+        expectEquals(countedLength, juce::int64 {NO_XING_FIXTURE_LENGTH});
+        expect(estimated != nullptr && estimated->lengthInSamples != countedLength);
+        constexpr int threadCount = 8;
+        constexpr int readsPerThread = 50;
+        std::atomic<int> differingReads {0};
+        std::vector<std::thread> threads;
+        threads.reserve(threadCount);
+        for (int index = 0; index < threadCount; ++index) {
+            threads.emplace_back([&file, &differingReads, countedLength] {
+                for (int read = 0; read < readsPerThread; ++read) {
+                    const auto reader = utils::createAudioReader(file);
+                    if (reader == nullptr || reader->lengthInSamples != countedLength) {
+                        ++differingReads;
+                    }
+                }
+            });
+        }
+        for (auto& thread : threads) {
+            thread.join();
+        }
+        expectEquals(differingReads.load(), 0);
     }
 
     for (const auto& [fixtureName, frameLength] :
