@@ -166,6 +166,8 @@ public:
 #if JUCE_WINDOWS
         _putenv_s(variable, value.toRawUTF8());
 #else
+        // Set before the scan starts its worker, and declared by <cstdlib>.
+        // NOLINTNEXTLINE(concurrency-mt-unsafe,misc-include-cleaner)
         setenv(variable, value.toRawUTF8(), 1);
 #endif
     }
@@ -175,6 +177,8 @@ public:
 #if JUCE_WINDOWS
         _putenv_s(variable, "");
 #else
+        // Removed after the scan has ended, and declared by <cstdlib>.
+        // NOLINTNEXTLINE(concurrency-mt-unsafe,misc-include-cleaner)
         unsetenv(variable);
 #endif
     }
