@@ -5,12 +5,15 @@
 use std::process::{Command, Stdio};
 
 use anyhow::{Context as _, Result, ensure};
-use cli_tools_xtask::CommandSpec;
+use cli_tools_xtask::{CommandSpec, command_exists};
 
 use crate::files::{self, FILES_PER_COMMAND};
 use crate::paths::{CLANG_FORMAT, CMAKE_FORMAT, FUZZ_MANIFEST};
 use crate::session::Session;
 use crate::tools;
+
+/// The tool that checks and fixes the order of the items in the Rust sources.
+const RSORDER: &str = "rsorder";
 
 /// Formats the C and C++ family sources and the shaders with clang-format.
 ///
@@ -43,12 +46,23 @@ pub fn cmake(session: &Session<'_>, write: bool) -> Result<()> {
     run_on_files(session, &tools::cmake_format()?, &options, &files)
 }
 
-/// Formats the workspace and the separate fuzz workspace with rustfmt.
+/// Orders the items of the Rust sources with rsorder,
+/// and formats the workspace and the separate fuzz workspace with rustfmt, which also formats the moved items.
+/// Without rsorder the order is left unchecked with a warning.
 ///
 /// # Errors
 ///
-/// Returns an error when a file is not formatted or rustfmt fails.
+/// Returns an error when an item is misplaced, a file is not formatted, or a tool fails.
 pub fn rust(session: &Session<'_>, write: bool) -> Result<()> {
+    if !session.executes() || command_exists(RSORDER) {
+        let order: &[&str] = if write { &["--fix", "--quiet"] } else { &["--quiet"] };
+        session.run(&CommandSpec::new(RSORDER, &session.project.root).args(order.iter().copied()))?;
+    } else {
+        session.warn(&format!(
+            "{RSORDER} not found, so the order of the Rust items was not checked. \
+             Install it with: cargo install --locked --git https://github.com/Esgrove/cli-tools cli-tools-rsorder"
+        ));
+    }
     let mode: &[&str] = if write { &[] } else { &["--check"] };
     let cargo = || CommandSpec::new("cargo", &session.project.root).arg("fmt");
     session.run(&cargo().arg("--all").args(mode.iter().copied()))?;
@@ -183,6 +197,7 @@ mod test_commands {
         assert_eq!(
             planned(rust, false),
             [
+                "rsorder --quiet",
                 "cargo fmt --all --check",
                 "cargo fmt --manifest-path fuzz/Cargo.toml --check"
             ]
@@ -208,7 +223,11 @@ mod test_commands {
     fn formatting_writes_in_place() {
         assert_eq!(
             planned(rust, true),
-            ["cargo fmt --all", "cargo fmt --manifest-path fuzz/Cargo.toml"]
+            [
+                "rsorder --fix --quiet",
+                "cargo fmt --all",
+                "cargo fmt --manifest-path fuzz/Cargo.toml"
+            ]
         );
         assert_eq!(
             planned(python, true),
