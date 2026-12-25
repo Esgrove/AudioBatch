@@ -71,6 +71,19 @@ public:
     std::atomic<bool> active {false};
     std::atomic<bool> overlappingRelease {false};
 };
+
+/// Returns the selector of the preview view among the settings controls, which the settings content owns,
+/// or null when it is missing.
+juce::ComboBox* findPreviewSelector(const juce::Component& content)
+{
+    for (auto* child : content.getChildren()) {
+        if (auto* combo = dynamic_cast<juce::ComboBox*>(child); combo != nullptr && combo->getName() == "Preview view")
+        {
+            return combo;
+        }
+    }
+    return nullptr;
+}
 }  // namespace
 
 /// Covers the preview player, its device and preference policy, and the waveform axis, not GUI rendering.
@@ -1126,8 +1139,8 @@ void PreviewPlayerTests::testOverloadPreferences()
     juce::AudioDeviceManager manager;
     AudioSettingsComponent panel(manager);
     std::array<juce::ToggleButton*, 3> toggles {};
-    juce::ComboBox* selector = nullptr;
     const auto& content = *dynamic_cast<juce::Viewport&>(*panel.getChildComponent(0)).getViewedComponent();
+    auto* const selector = findPreviewSelector(content);
     for (auto* child : content.getChildren()) {
         if (auto* toggle = dynamic_cast<juce::ToggleButton*>(child)) {
             const auto labelIndex = static_cast<std::size_t>(std::ranges::distance(
@@ -1138,9 +1151,6 @@ void PreviewPlayerTests::testOverloadPreferences()
             if (labelIndex < labels.size()) {
                 toggles[labelIndex] = toggle;
             }
-        }
-        if (auto* combo = dynamic_cast<juce::ComboBox*>(child)) {
-            selector = combo;
         }
     }
     expect(selector != nullptr);
@@ -1373,7 +1383,7 @@ void PreviewPlayerTests::testSettingsGeometry()
     const juce::GroupComponent* deviceGroup = nullptr;
     const juce::GroupComponent* previewGroup = nullptr;
     const juce::AudioDeviceSelectorComponent* deviceSelector = nullptr;
-    const juce::ComboBox* previewView = nullptr;
+    const juce::ComboBox* const previewView = findPreviewSelector(content);
     const juce::ToggleButton* loudnessToggle = nullptr;
     juce::TextEditor* minimumEditor = nullptr;
     const juce::Label* errorLabel = nullptr;
@@ -1387,9 +1397,6 @@ void PreviewPlayerTests::testSettingsGeometry()
         }
         if (const auto* selector = dynamic_cast<const juce::AudioDeviceSelectorComponent*>(child)) {
             deviceSelector = selector;
-        }
-        if (const auto* combo = dynamic_cast<const juce::ComboBox*>(child)) {
-            previewView = combo;
         }
         if (const auto* toggle = dynamic_cast<const juce::ToggleButton*>(child);
             toggle != nullptr && toggle->getButtonText() == "Show loudness graph")
@@ -1498,6 +1505,7 @@ void PreviewPlayerTests::verifyOverloadSettingsGroup(
     const juce::GroupComponent& previewGroup
 )
 {
+    const juce::GroupComponent* appearanceGroup = nullptr;
     const juce::GroupComponent* overloadGroup = nullptr;
     std::vector<const juce::ToggleButton*> overloadToggles;
     for (const auto* child : content.getChildren()) {
@@ -1506,14 +1514,19 @@ void PreviewPlayerTests::verifyOverloadSettingsGroup(
         {
             overloadGroup = group;
         }
+        if (const auto* group = dynamic_cast<const juce::GroupComponent*>(child);
+            group != nullptr && group->getName() == "appearanceSettings")
+        {
+            appearanceGroup = group;
+        }
         if (const auto* toggle = dynamic_cast<const juce::ToggleButton*>(child);
             toggle != nullptr && toggle->getButtonText().containsIgnoreCase("overload"))
         {
             overloadToggles.push_back(toggle);
         }
     }
-    expect(overloadGroup != nullptr);
-    if (overloadGroup == nullptr) {
+    expect(appearanceGroup != nullptr && overloadGroup != nullptr);
+    if (appearanceGroup == nullptr || overloadGroup == nullptr) {
         return;
     }
     expectEquals(overloadGroup->getY() - previewGroup.getBottom(), layout::audioSettings::SECTION_SPACING);
@@ -1522,7 +1535,8 @@ void PreviewPlayerTests::verifyOverloadSettingsGroup(
         expect(overloadGroup->getBounds().contains(toggle->getBounds()));
         expect(!previewGroup.getBounds().intersects(toggle->getBounds()));
     }
-    expectEquals(content.getHeight() - overloadGroup->getBottom(), layout::audioSettings::PADDING);
+    expectEquals(appearanceGroup->getY() - overloadGroup->getBottom(), layout::audioSettings::SECTION_SPACING);
+    expectEquals(content.getHeight() - appearanceGroup->getBottom(), layout::audioSettings::PADDING);
 }
 
 /// Keeps lifecycle and foreign cache labels out of the inspector without losing failure detail or operation context.

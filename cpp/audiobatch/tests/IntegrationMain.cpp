@@ -16,6 +16,7 @@
 #include "gui/GuiControlIds.h"
 #include "gui/GuiLayout.h"
 #include "gui/MainWindow.h"
+#include "gui/Theme.h"
 #include "GuiDriver.h"
 #include "MessagePump.h"
 #include "normalization/AudioNormalization.h"
@@ -53,6 +54,7 @@ enum class IntegrationWorkflow : std::uint8_t {
     cancelAndClear,
     restore,
     menuShortcuts,
+    themeSelection,
     manifestControls,
     dropFiles,
     normalizeOptions,
@@ -228,6 +230,8 @@ private:
                    });
         });
     }
+
+    static void themeSelection();
 
     /// Checks both waveform readiness and source ownership after asynchronous enrichment.
     static bool waitForWaveform(AudioBatchComponent& view, const juce::File& file)
@@ -960,6 +964,30 @@ void AudioBatchIntegrationTest::menuShortcuts()
     EXPECT_TRUE(dispatchUntil([&] { return chainWindow() == openedChainWindow; }));
 }
 
+/// Builds the real, never shown main window and checks that each theme choice recolours it and is saved,
+/// and that the system choice follows the system.
+void AudioBatchIntegrationTest::themeSelection()
+{
+    const MainWindow window("AudioBatch");
+    auto& view = window.getAudioBatch();
+    const auto systemIsDark = juce::Desktop::getInstance().isDarkModeActive();
+    EXPECT_EQ(view.getThemePreference(), ThemePreference::system);
+    EXPECT_EQ(activeTheme(), resolveTheme(ThemePreference::system, systemIsDark));
+    for (const auto preference :
+         {ThemePreference::light, ThemePreference::dark, ThemePreference::light, ThemePreference::system})
+    {
+        view.setThemePreference(preference);
+        const auto expected = resolveTheme(preference, systemIsDark);
+        ASSERT_TRUE(dispatchUntil([&] { return activeTheme() == expected; }));
+        const auto& palette = paletteOf(expected);
+        EXPECT_EQ(window.getBackgroundColour(), palette.window);
+        EXPECT_EQ(view.findColour(juce::TextButton::buttonColourId), palette.control);
+        EXPECT_EQ(view.resultsTable.findColour(juce::ListBox::backgroundColourId), palette.field);
+        const auto& settings = *view.pluginAppProperties.getUserSettings();
+        EXPECT_EQ(loadAudioPreviewPreferences(settings).theme, preference);
+    }
+}
+
 /// Places the real view in a desktop window at the manifest size
 /// and requires every shared control to exist exactly once with its shared role and,
 /// where the manifest names one, its accessibility title.
@@ -1157,6 +1185,9 @@ void AudioBatchIntegrationTest::TestBody()
         case IntegrationWorkflow::menuShortcuts:
             menuShortcuts();
             break;
+        case IntegrationWorkflow::themeSelection:
+            themeSelection();
+            break;
         case IntegrationWorkflow::manifestControls:
             manifestControls();
             break;
@@ -1181,7 +1212,7 @@ void AudioBatchIntegrationTest::TestBody()
 int main(int argumentCount, char* arguments[])
 {
     const juce::ScopedJuceInitialiser_GUI juceInitialiser;
-    audiobatch::CustomLookAndFeel lookAndFeel(true);
+    audiobatch::CustomLookAndFeel lookAndFeel;
     juce::LookAndFeel::setDefaultLookAndFeel(&lookAndFeel);
     constexpr std::array cases {
         std::pair {"StorageIsolation", audiobatch::IntegrationWorkflow::storage},
@@ -1192,6 +1223,7 @@ int main(int argumentCount, char* arguments[])
         std::pair {"CancelAndClearRejectStaleCallbacks", audiobatch::IntegrationWorkflow::cancelAndClear},
         std::pair {"RecreateRestoresGainAndPreference", audiobatch::IntegrationWorkflow::restore},
         std::pair {"MenuShortcutsInvokeSharedCommands", audiobatch::IntegrationWorkflow::menuShortcuts},
+        std::pair {"ThemeChoiceRecoloursTheWindow", audiobatch::IntegrationWorkflow::themeSelection},
         std::pair {"ManifestControlsExistWithRoles", audiobatch::IntegrationWorkflow::manifestControls},
         std::pair {"DropFilesAndFolders", audiobatch::IntegrationWorkflow::dropFiles},
         std::pair {"NormalizeOptionsFollowControls", audiobatch::IntegrationWorkflow::normalizeOptions},

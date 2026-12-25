@@ -47,6 +47,7 @@ public:
     void updateMoveButtonStates(int rowCount);
 
     // juce::Component
+    void lookAndFeelChanged() override;
     void mouseDown(const juce::MouseEvent& event) override;
     void mouseDrag(const juce::MouseEvent& event) override;
     void mouseUp(const juce::MouseEvent& event) override;
@@ -54,6 +55,7 @@ public:
     void resized() override;
 
 private:
+    void applyThemeColours();
     void moveBy(int offset);
 
     /// The chain, which outlives the editor window.

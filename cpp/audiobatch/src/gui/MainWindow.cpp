@@ -9,6 +9,7 @@
 #include "gui/components/CustomLookAndFeel.h"
 #include "gui/GuiLayout.h"
 #include "gui/LiveChain.h"
+#include "gui/Theme.h"
 #include "gui/UserGuide.h"
 #include "utils/AppInfo.h"
 #include "utils/FileUtils.h"
@@ -80,6 +81,9 @@ enum class CommandId : std::uint8_t {
     clearCustomGain,
     processSelected,
     stopPlayback,
+    themeSystem,
+    themeDark,
+    themeLight,
 };
 
 /// Paired menu commands and preview modes in their canonical display order.
@@ -90,10 +94,17 @@ constexpr std::array PREVIEW_VIEW_COMMANDS {
     std::pair {CommandId::previewStacked, PreviewViewMode::stacked},
 };
 
+/// Paired menu commands and theme preferences in their canonical display order.
+constexpr std::array THEME_COMMANDS {
+    std::pair {CommandId::themeSystem, ThemePreference::system},
+    std::pair {CommandId::themeDark, ThemePreference::dark},
+    std::pair {CommandId::themeLight, ThemePreference::light},
+};
+
 /// First of the contiguous command ids.
 constexpr CommandId FIRST_COMMAND {CommandId::rescan};
 /// Last of the contiguous command ids, which new commands replace.
-constexpr CommandId LAST_COMMAND {CommandId::stopPlayback};
+constexpr CommandId LAST_COMMAND {CommandId::themeLight};
 
 /// Disjoint submenu ranges below the plugin library's generated ids.
 constexpr int COLUMNS_MENU_FIRST_ID {2000};
@@ -134,7 +145,7 @@ void addCommandItem(
 /// creates the owned AudioBatchComponent content, and configures the platform menu bar.
 /// The window is not made visible here, callers use showAndActivate for that.
 MainWindow::MainWindow(const juce::String& name) :
-    DocumentWindow(name, CustomLookAndFeel::greyDark(), DocumentWindow::allButtons)
+    DocumentWindow(name, activePalette().window, DocumentWindow::allButtons)
 {
     const auto constructorStartedAtMs = juce::Time::getMillisecondCounterHiRes();
     const auto logStartupCheckpoint = [constructorStartedAtMs](const juce::String& step) {
@@ -162,7 +173,10 @@ MainWindow::MainWindow(const juce::String& name) :
 
     commandManager.registerAllCommandsForTarget(this);
     commandManager.setFirstCommandTarget(this);
+    updateTheme();
+    juce::Desktop::getInstance().addDarkModeSettingListener(this);
     getAudioBatch().setViewOptionsChangedCallback([this] {
+        updateTheme();
         commandManager.commandStatusChanged();
         menuItemsChanged();
     });
@@ -220,6 +234,7 @@ void MainWindow::showAndActivate()
 /// Detaches the menu bar model and clears the global look-and-feel before the owned look-and-feel object is destroyed.
 MainWindow::~MainWindow()
 {
+    juce::Desktop::getInstance().removeDarkModeSettingListener(this);
     removeKeyListener(commandManager.getKeyMappings());
 #if JUCE_MAC
 #ifndef AUDIOBATCH_TESTING
@@ -467,6 +482,20 @@ void MainWindow::getCommandInfo(const juce::CommandID commandID, juce::Applicati
                 }
             }
             break;
+        case CommandId::themeSystem:
+        case CommandId::themeDark:
+        case CommandId::themeLight:
+            for (const auto& [themeCommand, preference] : THEME_COMMANDS) {
+                if (*command == themeCommand) {
+                    result.setInfo(
+                        themePreferenceLabel(preference), "Choose the colours of the application", "Options", 0
+                    );
+                    result.setTicked(audioBatch.getThemePreference() == preference);
+                    result.setActive(!blockedByDialog);
+                    break;
+                }
+            }
+            break;
         case CommandId::toggleSampleOverloads:
             result.setInfo("Peak overloads", "Show source sample-peak overload indicators", "Options", 0);
             result.setTicked(audioBatch.isSampleOverloadVisible());
@@ -687,6 +716,16 @@ bool MainWindow::perform(const InvocationInfo& info)
                 }
             }
             return false;
+        case CommandId::themeSystem:
+        case CommandId::themeDark:
+        case CommandId::themeLight:
+            for (const auto& [themeCommand, preference] : THEME_COMMANDS) {
+                if (*command == themeCommand) {
+                    getAudioBatch().setThemePreference(preference);
+                    return true;
+                }
+            }
+            return false;
         case CommandId::toggleSampleOverloads:
             getAudioBatch().toggleSampleOverloads();
             return true;
@@ -783,7 +822,8 @@ void MainWindow::appendFileMenuItems(juce::PopupMenu& menu)
     addCommandItem(menu, commandManager, CommandId::cancelRun);
 }
 
-/// Appends the Options menu: the preview preferences, the Columns and Output Device submenus, and Audio Settings.
+/// Appends the Options menu: the preview preferences, the Columns, Output Device, and Theme submenus,
+/// and Audio Settings.
 void MainWindow::appendOptionsMenuItems(juce::PopupMenu& menu)
 {
     addCommandItem(menu, commandManager, CommandId::togglePreviewSection);
@@ -800,6 +840,7 @@ void MainWindow::appendOptionsMenuItems(juce::PopupMenu& menu)
     menu.addSeparator();
     menu.addSubMenu("Columns", getAudioBatch().createColumnsMenu(COLUMNS_MENU_FIRST_ID));
     menu.addSubMenu("Output Device", getAudioBatch().createOutputDeviceMenu(OUTPUT_MENU_FIRST_ID));
+    appendThemeMenuItems(menu);
     menu.addSeparator();
     addCommandItem(menu, commandManager, CommandId::audioSettings);
 }
@@ -822,6 +863,30 @@ void MainWindow::appendPreviewViewMenuItems(juce::PopupMenu& menu)
         addCommandItem(views, commandManager, command, previewViewModeLabel(mode));
     }
     menu.addSubMenu("Preview view", views);
+}
+
+/// Builds the mutually exclusive theme choices from the canonical preference owner through command tick states.
+void MainWindow::appendThemeMenuItems(juce::PopupMenu& menu)
+{
+    juce::PopupMenu themes;
+    for (const auto& [command, preference] : THEME_COMMANDS) {
+        addCommandItem(themes, commandManager, command, themePreferenceLabel(preference));
+    }
+    menu.addSubMenu("Theme", themes);
+}
+
+/// Makes a theme active and redraws every window with it, including the plugin and settings windows that are hidden.
+void MainWindow::applyTheme(const Theme theme)
+{
+    setActiveTheme(theme);
+    lookAndFeel->applyActiveTheme();
+    for (int index = 0; index < getNumTopLevelWindows(); ++index) {
+        if (auto* window = dynamic_cast<juce::ResizableWindow*>(getTopLevelWindow(index))) {
+            window->setBackgroundColour(window == this ? activePalette().window : activePalette().panel);
+        }
+    }
+    // Setting the default again sends the change to every component on the desktop.
+    juce::LookAndFeel::setDefaultLookAndFeel(lookAndFeel.get());
 }
 
 /// Appends the plugin chain section into a menu, mirroring the popup attached to the Plugin toolbar button.
@@ -868,6 +933,23 @@ void MainWindow::handlePluginChoiceMenuItem(const int menuItemID) const
     }
 
     chain.addPlugin(pluginMenuTypes.getReference(index));
+}
+
+/// Applies the theme that the preference selects when it differs from the active one.
+void MainWindow::updateTheme()
+{
+    const auto preference = getAudioBatch().getThemePreference();
+    applyNativeAppearance(preference);
+    const auto theme = resolveTheme(preference, juce::Desktop::getInstance().isDarkModeActive());
+    if (theme != activeTheme()) {
+        applyTheme(theme);
+    }
+}
+
+/// Follows a change of the system appearance, which only the system preference reacts to.
+void MainWindow::darkModeSettingChanged()
+{
+    updateTheme();
 }
 
 /// Returns the content component.

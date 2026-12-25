@@ -31,11 +31,14 @@ public:
     void setStatusText(const juce::String& text);
 
     // juce::Component
+    void lookAndFeelChanged() override;
     void paint(juce::Graphics& graphics) override;
     void resized() override;
 
 private:
     [[nodiscard]] juce::Rectangle<int> getProgressBounds() const;
+
+    void applyThemeColours();
 
     /// The preview output device and its configuration.
     juce::Label outputLabel {"Audio output"};
@@ -48,5 +51,7 @@ private:
 
     /// Overall progress in tenths of a percent, or -1 when no pass of known size runs.
     int progressPermille {-1};
+    /// True while the output device is open, which shows its text undimmed.
+    bool outputOpen {false};
 };
 }  // namespace audiobatch

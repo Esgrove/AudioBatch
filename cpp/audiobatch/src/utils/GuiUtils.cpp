@@ -138,10 +138,10 @@ void bringWindowToFront(juce::TopLevelWindow& window)
 }
 
 /// Configures a read-only label without compressing long text to fit its available width.
-void styleLabel(juce::Label& label, const juce::Font& font, const juce::Colour colour)
+/// The owner of the label sets its colour, which follows the theme.
+void styleLabel(juce::Label& label, const juce::Font& font)
 {
     label.setFont(font);
-    label.setColour(juce::Label::textColourId, colour);
     label.setBorderSize(juce::BorderSize<int>());
     label.setMinimumHorizontalScale(1.0f);
 }

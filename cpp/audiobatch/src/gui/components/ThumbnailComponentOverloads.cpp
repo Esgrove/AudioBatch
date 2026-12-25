@@ -3,9 +3,9 @@
 
 #include "analysis/AudioAnalysisTypes.h"
 #include "analysis/OverloadHistory.h"
-#include "gui/components/CustomLookAndFeel.h"
 #include "gui/components/ThumbnailComponent.h"
 #include "gui/GuiLayout.h"
+#include "gui/Theme.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -117,7 +117,7 @@ void ThumbnailComponent::drawOverloads(juce::Graphics& graphics) const
     const juce::Graphics::ScopedSaveState savedState(graphics);
     graphics.reduceClipRegion(waveformBounds());
     for (const auto& mark : marks) {
-        const auto colour = mark.sampleOver ? CustomLookAndFeel::yellow() : CustomLookAndFeel::orange();
+        const auto colour = mark.sampleOver ? activePalette().caution : activePalette().alert;
         const auto width = mark.horizontal.getLength();
         const auto laneHeight = mark.laneBottom - mark.laneTop;
         const auto height = std::min(layout::waveform::OVERLOAD_CAP_HEIGHT, laneHeight / 4.0f);
@@ -164,7 +164,7 @@ void ThumbnailComponent::drawSourceWarning(juce::Graphics& graphics, const juce:
         const auto rectangle
             = juce::Rectangle<int>(bounds.getX() + static_cast<int>(column), bounds.getY(), 1, bounds.getHeight());
         const auto truePeakOver = (mixed[column] & OverloadHistory::TRUE_PEAK_OVER) != 0;
-        graphics.setColour(truePeakOver ? CustomLookAndFeel::orange() : CustomLookAndFeel::yellow());
+        graphics.setColour(truePeakOver ? activePalette().alert : activePalette().caution);
         graphics.fillRect(rectangle);
     }
 }

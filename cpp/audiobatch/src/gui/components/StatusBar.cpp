@@ -7,6 +7,7 @@
 #include "gui/components/CustomLookAndFeel.h"
 #include "gui/GuiControlIds.h"
 #include "gui/GuiLayout.h"
+#include "gui/Theme.h"
 #include "utils/GuiUtils.h"
 #include "utils/StringFormat.h"
 
@@ -85,7 +86,7 @@ StatusBar::StatusBar()
     const auto font = CustomLookAndFeel::getTextFont().withHeight(layout::statusBar::FONT_HEIGHT);
 
     for (auto* label : {&pathLabel, &statusLabel, &playbackLabel, &outputLabel}) {
-        utils::styleLabel(*label, font, CustomLookAndFeel::greyMiddleLight());
+        utils::styleLabel(*label, font);
         label->setJustificationType(juce::Justification::centredLeft);
         addAndMakeVisible(*label);
     }
@@ -128,9 +129,8 @@ void StatusBar::setOutputStatus(const AudioOutputStatus& status)
 {
     const auto text = formatAudioOutputStatus(status);
     outputLabel.setText(text, juce::dontSendNotification);
-    outputLabel.setColour(
-        juce::Label::textColourId, status.open ? CustomLookAndFeel::greyMiddleLight() : CustomLookAndFeel::greyMiddle()
-    );
+    outputOpen = status.open;
+    applyThemeColours();
     outputLabel.setTooltip(
         status.open ? utils::format("Preview audio output: {}", text)
                     : utils::format("Preview audio output: {}\nThe device opens when preview playback starts.", text)
@@ -154,9 +154,9 @@ void StatusBar::setProgress(const int permille)
 /// and draws the progress line over the top border while a pass of known size runs.
 void StatusBar::paint(juce::Graphics& graphics)
 {
-    graphics.fillAll(CustomLookAndFeel::greySemiDark());
+    graphics.fillAll(activePalette().panel);
 
-    graphics.setColour(CustomLookAndFeel::greyMedium());
+    graphics.setColour(activePalette().control);
     graphics.fillRect(getLocalBounds().withHeight(1));
 
     const auto separatorHeight = getHeight() - layout::statusBar::SEPARATOR_INSET * 2;
@@ -177,10 +177,16 @@ void StatusBar::paint(juce::Graphics& graphics)
     }
 
     const auto bar = getProgressBounds().toFloat();
-    graphics.setColour(CustomLookAndFeel::greyMiddle().withAlpha(PROGRESS_TRACK_ALPHA));
+    graphics.setColour(activePalette().muted.withAlpha(PROGRESS_TRACK_ALPHA));
     graphics.fillRect(bar);
-    graphics.setColour(CustomLookAndFeel::blue());
+    graphics.setColour(activePalette().accent);
     graphics.fillRect(bar.withWidth(bar.getWidth() * static_cast<float>(progressPermille) / PERMILLE_PER_UNIT));
+}
+
+/// Applies the colours of the changed theme to the labels.
+void StatusBar::lookAndFeelChanged()
+{
+    applyThemeColours();
 }
 
 /// Gives the output device the width of its text up to a maximum,
@@ -207,6 +213,16 @@ void StatusBar::resized()
     pathLabel.setBounds(bounds.removeFromLeft(pathWidth));
     bounds.removeFromLeft(layout::statusBar::SECTION_SPACING);
     statusLabel.setBounds(bounds);
+}
+
+/// Colours the labels with the active theme, and dims the output device while it is closed.
+void StatusBar::applyThemeColours()
+{
+    const auto& palette = activePalette();
+    for (auto* label : {&pathLabel, &statusLabel, &playbackLabel}) {
+        label->setColour(juce::Label::textColourId, palette.textSecondary);
+    }
+    outputLabel.setColour(juce::Label::textColourId, outputOpen ? palette.textSecondary : palette.muted);
 }
 
 /// Returns the strip along the top edge where the progress line is drawn.

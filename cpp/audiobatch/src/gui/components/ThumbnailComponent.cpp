@@ -10,10 +10,12 @@
 #include "analysis/NativeWaveformBuilder.h"
 #include "analysis/NativeWaveformData.h"
 #include "gui/AudioBatchComponentConstants.h"
+#include "gui/AudioBatchComponentState.h"
 #include "gui/AudioPreviewPlayer.h"
 #include "gui/components/CustomLookAndFeel.h"
 #include "gui/components/PreviewPlotGeometry.h"
 #include "gui/GuiLayout.h"
+#include "gui/Theme.h"
 #include "serato/SeratoOverview.h"
 #include "serato/SeratoTagTypes.h"
 #include "serato/SeratoWaveformColouring.h"
@@ -61,13 +63,13 @@ constexpr int MAXIMUM_SAMPLES_PER_THUMBNAIL_POINT {1024};
 /// Opacity of the outline drawn while the waveform has keyboard focus.
 constexpr float FOCUS_OUTLINE_ALPHA {0.6f};
 
-/// Opacity of the white labels of the loudness axis.
+/// Opacity of the labels of the loudness axis.
 constexpr float LOUDNESS_LABEL_ALPHA {0.8f};
 
-/// Opacity of the white grid lines at the loudness axis ticks.
+/// Opacity of the grid lines at the loudness axis ticks.
 constexpr float LOUDNESS_GRID_ALPHA {0.12f};
 
-/// Opacity of the black outline drawn under the loudness curve, which keeps it readable over the waveform.
+/// Opacity of the outline drawn under the loudness curve, which keeps it readable over the waveform.
 constexpr float LOUDNESS_OUTLINE_ALPHA {0.65f};
 
 }  // namespace
@@ -93,15 +95,22 @@ ThumbnailComponent::~ThumbnailComponent()
     thumbnail->removeChangeListener(this);
 }
 
+/// Renders the coloured waveform again in the changed theme, whose accent colours the parts without Serato data.
+void ThumbnailComponent::lookAndFeelChanged()
+{
+    colouredWaveform.reset();
+    repaint();
+}
+
 /// Draws the waveform for the visible range, or a placeholder text when no file is loaded.
 void ThumbnailComponent::paint(juce::Graphics& graphics)
 {
     juce::Path outline;
     outline.addRoundedRectangle(getLocalBounds().toFloat(), layout::waveform::CORNER_RADIUS);
     graphics.reduceClipRegion(outline);
-    graphics.setColour(CustomLookAndFeel::greyMediumDark());
+    graphics.setColour(activePalette().field);
     graphics.fillPath(outline);
-    graphics.setColour(CustomLookAndFeel::blue());
+    graphics.setColour(activePalette().accent);
 
     if (sourceDuration() > 0.0) {
         const auto geometry = getPlotGeometry();
@@ -129,7 +138,7 @@ void ThumbnailComponent::paint(juce::Graphics& graphics)
     }
 
     if (hasKeyboardFocus(false)) {
-        graphics.setColour(CustomLookAndFeel::blue().withAlpha(FOCUS_OUTLINE_ALPHA));
+        graphics.setColour(activePalette().accent.withAlpha(FOCUS_OUTLINE_ALPHA));
         graphics.drawRoundedRectangle(
             getLocalBounds().toFloat().reduced(layout::waveform::FOCUS_OUTLINE_WIDTH * 0.5f),
             layout::waveform::CORNER_RADIUS,
@@ -156,7 +165,7 @@ bool ThumbnailComponent::drawColouredWaveform(juce::Graphics& graphics, const ju
 
     if (!cacheValid) {
         const auto gradient = serato::makeOverviewGradient(
-            *seratoOverview, visibleRange, sourceDuration(), bounds, CustomLookAndFeel::blue()
+            *seratoOverview, visibleRange, sourceDuration(), bounds, activePalette().accent
         );
         if (!gradient) {
             colouredWaveform.reset();
@@ -669,6 +678,12 @@ void ThumbnailComponent::setLoudnessGraphSettings(const bool enabled, const doub
     repaint();
 }
 
+/// Returns the colours of the loudness graph, which lies over the waveform or over a full spectrogram.
+const Palette& ThumbnailComponent::loudnessPalette() const noexcept
+{
+    return viewMode == PreviewViewMode::spectrogram ? plotPalette() : activePalette();
+}
+
 /// Converts source LUFS to a waveform ordinate without clamping out-of-range measurements.
 float ThumbnailComponent::loudnessToY(const double value, const juce::Rectangle<int> bounds) const
 {
@@ -709,11 +724,11 @@ void ThumbnailComponent::drawLoudnessAxis(juce::Graphics& graphics, const juce::
             gutter.getY(),
             std::max(gutter.getY(), gutter.getBottom() - labelHeight)
         );
-        graphics.setColour(juce::Colours::white.withAlpha(LOUDNESS_LABEL_ALPHA));
+        graphics.setColour(activePalette().overlay.withAlpha(LOUDNESS_LABEL_ALPHA));
         graphics.drawText(
             utils::format("{}", value), gutter.withY(labelTop).withHeight(labelHeight), juce::Justification::centredLeft
         );
-        graphics.setColour(juce::Colours::white.withAlpha(LOUDNESS_GRID_ALPHA));
+        graphics.setColour(loudnessPalette().overlay.withAlpha(LOUDNESS_GRID_ALPHA));
         graphics.drawHorizontalLine(juce::roundToInt(vertical), plot.getX(), plot.getRight());
     }
 }
@@ -791,7 +806,7 @@ void ThumbnailComponent::drawLoudnessCurve(juce::Graphics& graphics, const juce:
     flushBucket();
     const juce::Graphics::ScopedSaveState savedState(graphics);
     graphics.reduceClipRegion(bounds);
-    graphics.setColour(juce::Colours::black.withAlpha(LOUDNESS_OUTLINE_ALPHA));
+    graphics.setColour(loudnessPalette().curveOutline.withAlpha(LOUDNESS_OUTLINE_ALPHA));
     graphics.strokePath(
         line,
         juce::PathStrokeType(
@@ -800,7 +815,7 @@ void ThumbnailComponent::drawLoudnessCurve(juce::Graphics& graphics, const juce:
             juce::PathStrokeType::rounded
         )
     );
-    graphics.setColour(juce::Colours::orangered);
+    graphics.setColour(loudnessPalette().vivid);
     graphics.fillPath(segmentStarts);
     graphics.strokePath(
         line,

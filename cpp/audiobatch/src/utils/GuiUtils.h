@@ -32,7 +32,7 @@ void showFailureSummary(
     const juce::String& failedAction,
     juce::Component& associatedComponent
 );
-void styleLabel(juce::Label& label, const juce::Font& font, juce::Colour colour);
+void styleLabel(juce::Label& label, const juce::Font& font);
 
 /// Converts an integer id received from JUCE back to a scoped enum whose values run without gaps from first to last.
 /// Returns nullopt for any other id, such as the zero JUCE uses for a dismissed menu or for no sort column.

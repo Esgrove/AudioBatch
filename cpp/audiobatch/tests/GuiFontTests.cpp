@@ -20,7 +20,7 @@ public:
     /// Checks face identities, font heights, and popup row heights.
     void runTest() override
     {
-        CustomLookAndFeel lookAndFeel(true);
+        CustomLookAndFeel lookAndFeel;
         const auto textTypeface = CustomLookAndFeel::getTextFont().getTypefacePtr();
         const auto monoTypeface = CustomLookAndFeel::getMonoBaseFont().getTypefacePtr();
 

@@ -4,9 +4,9 @@
 
 #include "gui/components/NormalizationTargetControl.h"
 
-#include "gui/components/CustomLookAndFeel.h"
 #include "gui/GuiControlIds.h"
 #include "gui/GuiLayout.h"
+#include "gui/Theme.h"
 #include "normalization/AudioNormalization.h"
 #include "utils/StringFormat.h"
 
@@ -64,9 +64,7 @@ NormalizationTargetControl::NormalizationTargetControl(juce::ApplicationProperti
     targetSlider.setTitle(control_titles::NORMALIZE_TARGET);
 
     targetSlider.setSliderStyle(juce::Slider::LinearBar);
-    targetSlider.setColour(
-        juce::Slider::trackColourId, CustomLookAndFeel::greyMiddle().withAlpha(normalize_target::TARGET_FILL_ALPHA)
-    );
+    applyThemeColours();
     targetSlider.setNumDecimalPlacesToDisplay(1);
     targetSlider.setTooltip("Target level for normalization.");
     targetSlider.onValueChange = [this] {
@@ -79,6 +77,20 @@ NormalizationTargetControl::NormalizationTargetControl(juce::ApplicationProperti
     };
     addAndMakeVisible(targetSlider);
     updateSlider();
+}
+
+/// Applies the colours of the changed theme to the slider.
+void NormalizationTargetControl::lookAndFeelChanged()
+{
+    applyThemeColours();
+}
+
+/// Fills the target slider with the neutral grey of the active theme.
+void NormalizationTargetControl::applyThemeColours()
+{
+    targetSlider.setColour(
+        juce::Slider::trackColourId, activePalette().targetFill.withAlpha(normalize_target::TARGET_FILL_ALPHA)
+    );
 }
 
 /// Reads the mode and both targets from the user settings into the controls.

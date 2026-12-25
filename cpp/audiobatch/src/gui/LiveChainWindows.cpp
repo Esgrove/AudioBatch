@@ -3,11 +3,11 @@
 /// the chain editor window, and the plugin manager window that lists and scans plugins.
 /// The windows hide themselves when closed, so reopening one only makes it visible again.
 
-#include "gui/components/CustomLookAndFeel.h"
 #include "gui/components/PluginChainEditor.h"
 #include "gui/GuiLayout.h"
 #include "gui/LiveChain.h"
 #include "gui/LiveSlot.h"
+#include "gui/Theme.h"
 #include "utils/CallbackAccess.h"
 #include "utils/GuiUtils.h"
 #include "utils/Log.h"
@@ -161,7 +161,7 @@ void LiveChain::openEditorForSlot(const PluginSlotId slotId)
     launchOptions.resizable = editor->isResizable();
     launchOptions.content.setOwned(editor.release());
     launchOptions.useBottomRightCornerResizer = false;
-    launchOptions.dialogBackgroundColour = CustomLookAndFeel::greySemiDark();
+    launchOptions.dialogBackgroundColour = activePalette().panel;
 
     currentEntry.editorWindow = launchOptions.create();
 
@@ -212,7 +212,7 @@ void LiveChain::showChainEditor()
     launchOptions.escapeKeyTriggersCloseButton = true;
     launchOptions.useNativeTitleBar = true;
     launchOptions.resizable = true;
-    launchOptions.dialogBackgroundColour = CustomLookAndFeel::greySemiDark();
+    launchOptions.dialogBackgroundColour = activePalette().panel;
 
     chainEditorWindow = launchOptions.create();
 
@@ -243,7 +243,7 @@ void LiveChain::showScanWindow()
     launchOptions.escapeKeyTriggersCloseButton = true;
     launchOptions.useNativeTitleBar = true;
     launchOptions.resizable = true;
-    launchOptions.dialogBackgroundColour = CustomLookAndFeel::greySemiDark();
+    launchOptions.dialogBackgroundColour = activePalette().panel;
 
     scanWindow = launchOptions.create();
 

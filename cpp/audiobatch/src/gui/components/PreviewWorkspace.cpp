@@ -6,9 +6,9 @@
 
 #include "gui/AudioBatchComponentConstants.h"
 #include "gui/AudioPreviewPlayer.h"
-#include "gui/components/CustomLookAndFeel.h"
 #include "gui/GuiControlIds.h"
 #include "gui/GuiLayout.h"
+#include "gui/Theme.h"
 #include "utils/StringFormat.h"
 
 #include <functional>
@@ -19,6 +19,10 @@ namespace audiobatch
 {
 namespace
 {
+/// Labels of the playback button, which also select its colour.
+constexpr auto PLAY_LABEL {"Play"};
+constexpr auto STOP_LABEL {"Stop"};
+
 constexpr auto CONTROLS_WIDTH_KEY {"previewControlsWidthScale"};
 constexpr auto INFORMATION_WIDTH_KEY {"previewInformationWidthScale"};
 
@@ -153,7 +157,7 @@ protected:
         if (!isMouseOverOrDragging() && !hasKeyboardFocus(false)) {
             return;
         }
-        graphics.setColour(CustomLookAndFeel::greyMiddleLight().withAlpha(layout::previewWidths::INDICATOR_ALPHA));
+        graphics.setColour(activePalette().textSecondary.withAlpha(layout::previewWidths::INDICATOR_ALPHA));
         auto indicator = getLocalBounds().toFloat().reduced(0.0f, layout::previewWidths::INDICATOR_INSET);
         indicator = indicator.withSizeKeepingCentre(layout::previewWidths::INDICATOR_WIDTH, indicator.getHeight());
         graphics.fillRoundedRectangle(indicator, layout::previewWidths::INDICATOR_WIDTH * 0.5f);
@@ -232,8 +236,6 @@ PreviewWorkspace::PreviewWorkspace(AudioPreviewPlayer& previewPlayer, juce::Appl
     addAndMakeVisible(audioInfo);
 
     processButton.setTooltip("Process selected files through the plugin chain.");
-    processButton.setColour(juce::TextButton::buttonColourId, CustomLookAndFeel::blue());
-    processButton.setColour(juce::TextButton::textColourOffId, CustomLookAndFeel::greyDark());
     addAndMakeVisible(processButton);
 
     configureSecondaryControls();
@@ -370,14 +372,15 @@ void PreviewWorkspace::setCompact(const bool shouldBeCompact)
 /// a red "Stop" while playing, a green "Play" while stopped, and a grey "Play" while no file is loaded.
 void PreviewWorkspace::setPlaybackState(const bool enabled, const bool playing)
 {
-    const bool showStop = enabled && playing;
     startStopButton.setEnabled(enabled);
-    startStopButton.setButtonText(showStop ? "Stop" : "Play");
-    auto colour = CustomLookAndFeel::greyMedium();
-    if (enabled) {
-        colour = playing ? CustomLookAndFeel::red() : CustomLookAndFeel::green();
-    }
-    startStopButton.setColour(juce::TextButton::buttonColourId, colour);
+    startStopButton.setButtonText(enabled && playing ? STOP_LABEL : PLAY_LABEL);
+    applyThemeColours();
+}
+
+/// Applies the colours of the changed theme to the buttons.
+void PreviewWorkspace::lookAndFeelChanged()
+{
+    applyThemeColours();
 }
 
 /// Lays out the metrics, the waveform, and the controls in columns,
@@ -500,8 +503,38 @@ void PreviewWorkspace::layoutWideControls(juce::Rectangle<int> content)
     normalizationTargetControl.setBounds(right.removeFromTop(layout::NORMALIZATION_TARGET_HEIGHT));
 }
 
-/// Draws the toggle as a chevron that points down while the section is expanded and up while it is collapsed.
+/// Colours the process button, the play button in its current state, and the section toggle with the active theme.
+void PreviewWorkspace::applyThemeColours()
+{
+    const auto& palette = activePalette();
+    processButton.setColour(juce::TextButton::buttonColourId, palette.accent);
+    processButton.setColour(juce::TextButton::textColourOffId, palette.onPrimary);
+
+    auto playbackColour = palette.control;
+    auto playbackTextColour = palette.textStrong;
+    if (startStopButton.isEnabled()) {
+        playbackColour = startStopButton.getButtonText() == STOP_LABEL ? palette.danger : palette.success;
+        playbackTextColour = palette.onAccent;
+    }
+    startStopButton.setColour(juce::TextButton::buttonColourId, playbackColour);
+    startStopButton.setColour(
+        juce::TextButton::textColourOffId, playbackTextColour.withAlpha(layout::theme::BUTTON_TEXT_ALPHA)
+    );
+    updatePreviewSectionImages();
+}
+
+/// Sets up the toggle that collapses and expands the section, whose images follow the theme.
 void PreviewWorkspace::configurePreviewSectionButton()
+{
+    previewSectionButton.setEdgeIndent(layout::previewToggle::IMAGE_INSET);
+    previewSectionButton.setColour(juce::DrawableButton::backgroundColourId, juce::Colours::transparentBlack);
+    previewSectionButton.setColour(juce::DrawableButton::backgroundOnColourId, juce::Colours::transparentBlack);
+    previewSectionButton.setTooltip("Collapse bottom section (Ctrl+Shift+Space / Cmd+Shift+Space).");
+    updatePreviewSectionImages();
+}
+
+/// Draws the toggle as a chevron that points down while the section is expanded and up while it is collapsed.
+void PreviewWorkspace::updatePreviewSectionImages()
 {
     juce::Path chevronPath;
     chevronPath.startNewSubPath(0.0f, 0.0f);
@@ -510,7 +543,7 @@ void PreviewWorkspace::configurePreviewSectionButton()
     juce::DrawablePath collapseChevron;
     collapseChevron.setPath(chevronPath);
     collapseChevron.setFill(juce::Colours::transparentBlack);
-    collapseChevron.setStrokeFill(CustomLookAndFeel::greyMiddleLight());
+    collapseChevron.setStrokeFill(activePalette().textSecondary);
     collapseChevron.setStrokeThickness(layout::previewToggle::STROKE_WIDTH);
     chevronPath.applyTransform(
         juce::AffineTransform::rotation(
@@ -522,13 +555,9 @@ void PreviewWorkspace::configurePreviewSectionButton()
     juce::DrawablePath expandChevron;
     expandChevron.setPath(chevronPath);
     expandChevron.setFill(juce::Colours::transparentBlack);
-    expandChevron.setStrokeFill(CustomLookAndFeel::greyMiddleLight());
+    expandChevron.setStrokeFill(activePalette().textSecondary);
     expandChevron.setStrokeThickness(layout::previewToggle::STROKE_WIDTH);
     previewSectionButton.setImages(&collapseChevron, nullptr, nullptr, nullptr, &expandChevron);
-    previewSectionButton.setEdgeIndent(layout::previewToggle::IMAGE_INSET);
-    previewSectionButton.setColour(juce::DrawableButton::backgroundColourId, juce::Colours::transparentBlack);
-    previewSectionButton.setColour(juce::DrawableButton::backgroundOnColourId, juce::Colours::transparentBlack);
-    previewSectionButton.setTooltip("Collapse bottom section (Ctrl+Shift+Space / Cmd+Shift+Space).");
 }
 
 /// Sets up the scrolling controls column:

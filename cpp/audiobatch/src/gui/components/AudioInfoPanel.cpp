@@ -9,6 +9,7 @@
 #include "analysis/AudioAnalysisTypes.h"
 #include "gui/components/CustomLookAndFeel.h"
 #include "gui/GuiLayout.h"
+#include "gui/Theme.h"
 #include "serato/SeratoTagTypes.h"
 #include "utils/GuiUtils.h"
 #include "utils/Log.h"
@@ -195,11 +196,7 @@ std::array<AudioInfoValue, AUDIO_INFO_CELL_COUNT> formatInfoGrid(const AudioInfo
 /// Configures a read-only visible label with exact, shared text measurement and painting.
 AudioInfoText::AudioInfoText(const juce::String& name, const bool shouldWrap) : juce::Label(name), wrapping(shouldWrap)
 {
-    utils::styleLabel(
-        *this,
-        CustomLookAndFeel::getTextFont().withHeight(layout::information::VALUE_FONT_HEIGHT),
-        CustomLookAndFeel::greySuperLight()
-    );
+    utils::styleLabel(*this, CustomLookAndFeel::getTextFont().withHeight(layout::information::VALUE_FONT_HEIGHT));
     setJustificationType(wrapping ? juce::Justification::topLeft : juce::Justification::centredLeft);
 }
 
@@ -274,24 +271,22 @@ AudioInfoMetric::AudioInfoMetric(
     unitLabel.setText(unit, juce::dontSendNotification);
     valueLabel.setName(name);
     const auto captionFont = CustomLookAndFeel::getTextFont().withHeight(layout::information::CAPTION_FONT_HEIGHT);
-    utils::styleLabel(captionLabel, captionFont, CustomLookAndFeel::greyMiddleLight());
-    utils::styleLabel(unitLabel, captionFont, CustomLookAndFeel::greyMiddleLight());
+    utils::styleLabel(captionLabel, captionFont);
+    utils::styleLabel(unitLabel, captionFont);
     utils::styleLabel(
-        valueLabel,
-        CustomLookAndFeel::getMonoBaseFont().withHeight(layout::information::METRIC_FONT_HEIGHT),
-        CustomLookAndFeel::greySuperLight()
+        valueLabel, CustomLookAndFeel::getMonoBaseFont().withHeight(layout::information::METRIC_FONT_HEIGHT)
     );
     adjustedValueLabel.setName(utils::format("{} after custom gain", name));
     utils::styleLabel(
         adjustedValueLabel,
-        CustomLookAndFeel::getMonoBaseFont().withHeight(layout::information::ADJUSTED_METRIC_FONT_HEIGHT),
-        CustomLookAndFeel::greyMiddleLight()
+        CustomLookAndFeel::getMonoBaseFont().withHeight(layout::information::ADJUSTED_METRIC_FONT_HEIGHT)
     );
     unitLabel.setJustificationType(juce::Justification::centredRight);
     addAndMakeVisible(adjustedValueLabel);
     addAndMakeVisible(captionLabel);
     addAndMakeVisible(unitLabel);
     addAndMakeVisible(valueLabel);
+    applyThemeColours();
     setValue("-");
 }
 
@@ -346,13 +341,19 @@ void AudioInfoMetric::setCompact(const bool compact)
     resized();
 }
 
+/// Applies the colours of the changed theme to the labels.
+void AudioInfoMetric::lookAndFeelChanged()
+{
+    applyThemeColours();
+}
+
 /// Draws a neutral card surface without implying a loudness target or clipping threshold.
 void AudioInfoMetric::paint(juce::Graphics& graphics)
 {
     const auto bounds = getLocalBounds().toFloat();
-    graphics.setColour(CustomLookAndFeel::greyMediumDark());
+    graphics.setColour(activePalette().field);
     graphics.fillRoundedRectangle(bounds, layout::information::CORNER_RADIUS);
-    graphics.setColour(juce::Colours::white.withAlpha(layout::information::OUTLINE_ALPHA));
+    graphics.setColour(activePalette().overlay.withAlpha(layout::information::OUTLINE_ALPHA));
     graphics.drawRoundedRectangle(bounds.reduced(0.5f), layout::information::CORNER_RADIUS, 1.0f);
 }
 
@@ -430,19 +431,24 @@ void AudioInfoMetric::layoutValues(juce::Rectangle<int> bounds)
     adjustedValueLabel.setBounds(bounds.translated(0, baselineOffset));
 }
 
+/// Colours the labels with the active theme, and keeps the numeric value more prominent than its caption and unit.
+void AudioInfoMetric::applyThemeColours()
+{
+    for (auto* label : {&captionLabel, &unitLabel, &adjustedValueLabel}) {
+        label->setColour(juce::Label::textColourId, activePalette().textSecondary);
+    }
+    valueLabel.setColour(juce::Label::textColourId, activePalette().textStrong);
+}
+
 /// Creates the fixed summary and a non-owning viewport for secondary details.
 AudioInfoPanel::AudioInfoPanel()
 {
     Component::setName("Selected file information");
     const auto& textFont = CustomLookAndFeel::getTextFont();
     for (auto* label : {&filenameLabel, &titleLabel}) {
-        utils::styleLabel(
-            *label, textFont.withHeight(layout::information::HEADING_FONT_HEIGHT), CustomLookAndFeel::greySuperLight()
-        );
+        utils::styleLabel(*label, textFont.withHeight(layout::information::HEADING_FONT_HEIGHT));
     }
-    utils::styleLabel(
-        errorLabel, textFont.withHeight(layout::information::VALUE_FONT_HEIGHT), CustomLookAndFeel::red()
-    );
+    utils::styleLabel(errorLabel, textFont.withHeight(layout::information::VALUE_FONT_HEIGHT));
     errorLabel.setJustificationType(juce::Justification::topLeft);
     addAndMakeVisible(filenameLabel);
     addChildComponent(titleLabel);
@@ -462,9 +468,7 @@ AudioInfoPanel::AudioInfoPanel()
     detailsContent.addAndMakeVisible(errorLabel);
     for (std::size_t index = 0; index < detailCells.size(); ++index) {
         auto& cell = detailCells[index];
-        utils::styleLabel(
-            cell, textFont.withHeight(layout::information::VALUE_FONT_HEIGHT), CustomLookAndFeel::greySuperLight()
-        );
+        utils::styleLabel(cell, textFont.withHeight(layout::information::VALUE_FONT_HEIGHT));
         cell.setJustificationType(
             index % AUDIO_INFO_COLUMN_COUNT == 0 ? juce::Justification::centredLeft : juce::Justification::centredRight
         );
@@ -473,13 +477,12 @@ AudioInfoPanel::AudioInfoPanel()
     }
     for (std::size_t index = 0; index < tagCaptions.size(); ++index) {
         auto& caption = tagCaptions[index];
-        utils::styleLabel(
-            caption, textFont.withHeight(layout::information::CAPTION_FONT_HEIGHT), CustomLookAndFeel::greyMiddleLight()
-        );
+        utils::styleLabel(caption, textFont.withHeight(layout::information::CAPTION_FONT_HEIGHT));
         caption.setJustificationType(juce::Justification::centredLeft);
         detailsContent.addAndMakeVisible(caption);
         detailsContent.addAndMakeVisible(tagValues[index]);
     }
+    applyThemeColours();
     clear();
 }
 
@@ -738,6 +741,25 @@ int AudioInfoPanel::getPreferredHeight() const
         + getHeaderHeight() + getDetailsHeight(contentWidth);
 }
 
+/// Colours the labels with the active theme, with dimmed captions and a red error message.
+void AudioInfoPanel::applyThemeColours()
+{
+    const auto& palette = activePalette();
+    for (auto* label : {&filenameLabel, &titleLabel}) {
+        label->setColour(juce::Label::textColourId, palette.textStrong);
+    }
+    errorLabel.setColour(juce::Label::textColourId, palette.danger);
+    for (auto& cell : detailCells) {
+        cell.setColour(juce::Label::textColourId, palette.textStrong);
+    }
+    for (auto& caption : tagCaptions) {
+        caption.setColour(juce::Label::textColourId, palette.textSecondary);
+    }
+    for (auto& value : tagValues) {
+        value.setColour(juce::Label::textColourId, palette.textStrong);
+    }
+}
+
 /// Updates only visible production components, preserving viewport position and the table/preview split.
 void AudioInfoPanel::setDetails(const AudioInfoDetails& details)
 {
@@ -779,6 +801,12 @@ void AudioInfoPanel::setDetails(const AudioInfoDetails& details)
     repaint();
 }
 
+/// Applies the colours of the changed theme to the labels.
+void AudioInfoPanel::lookAndFeelChanged()
+{
+    applyThemeColours();
+}
+
 /// Paints the expanded inspector surface, leaving only the individual metric cards visible in compact mode.
 void AudioInfoPanel::paint(juce::Graphics& graphics)
 {
@@ -786,9 +814,9 @@ void AudioInfoPanel::paint(juce::Graphics& graphics)
         return;
     }
     const auto bounds = getLocalBounds().toFloat();
-    graphics.setColour(CustomLookAndFeel::greySemiDark());
+    graphics.setColour(activePalette().panel);
     graphics.fillRoundedRectangle(bounds, layout::information::CORNER_RADIUS);
-    graphics.setColour(juce::Colours::white.withAlpha(layout::information::OUTLINE_ALPHA));
+    graphics.setColour(activePalette().overlay.withAlpha(layout::information::OUTLINE_ALPHA));
     graphics.drawRoundedRectangle(bounds.reduced(0.5f), layout::information::CORNER_RADIUS, 1.0f);
 }
 

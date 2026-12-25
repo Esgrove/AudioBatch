@@ -13,13 +13,13 @@
 #include "gui/AudioFileTableModel.h"
 #include "gui/BackgroundWorkController.h"
 #include "gui/components/AudioSettingsComponent.h"
-#include "gui/components/CustomLookAndFeel.h"
 #include "gui/GuiControlIds.h"
 #include "gui/GuiLayout.h"
 #include "gui/PreviewController.h"
 #include "gui/PreviewEnrichmentScheduler.h"
 #include "gui/ResultsSorting.h"
 #include "gui/SecondarySortTableHeader.h"
+#include "gui/Theme.h"
 #include "normalization/AudioNormalization.h"
 #include "plugins/PluginLibrary.h"
 #include "plugins/PluginProcessing.h"
@@ -126,7 +126,7 @@ void AudioBatchComponent::configureResultsTable()
     );
     AudioFileTableModel::configureHeader(resultsTable.getHeader());
     resultsTable.setModel(&fileTableModel);
-    resultsTable.setColour(juce::ListBox::backgroundColourId, CustomLookAndFeel::greyMediumDark());
+    resultsTable.setColour(juce::ListBox::backgroundColourId, activePalette().field);
     resultsTable.setMultipleSelectionEnabled(true);
     resultsTable.setOutlineThickness(0);
     resultsTable.setRowHeight(layout::RESULTS_TABLE_ROW_HEIGHT);
@@ -396,6 +396,12 @@ AudioBatchComponent::~AudioBatchComponent()
 void AudioBatchComponent::paint(juce::Graphics& graphics)
 {
     graphics.fillAll(juce::LookAndFeel::getDefaultLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId));
+}
+
+/// Applies the background of the changed theme to the results table.
+void AudioBatchComponent::lookAndFeelChanged()
+{
+    resultsTable.setColour(juce::ListBox::backgroundColourId, activePalette().field);
 }
 
 /// Distributes leftover table width among visible name, folder, and path columns, preserving their resize share.
@@ -869,7 +875,7 @@ void AudioBatchComponent::openDialogWindow(
     window->setResizeLimits(
         window->getWidth(), window->getHeight(), layout::DIALOG_MAXIMUM_WINDOW_SIZE, layout::DIALOG_MAXIMUM_WINDOW_SIZE
     );
-    window->setColour(juce::DialogWindow::backgroundColourId, CustomLookAndFeel::greySemiDark());
+    window->setColour(juce::DialogWindow::backgroundColourId, activePalette().panel);
     window->setVisible(true);
     window->toFront(true);
 }

@@ -6,6 +6,7 @@
 
 #include "gui/AudioBatchComponent.h"
 #include "gui/components/CustomLookAndFeel.h"
+#include "gui/Theme.h"
 
 #include <JuceHeader.h>
 
@@ -20,7 +21,12 @@ class AudioBatchIntegrationTest;
 /// Top-level application window that hosts the main AudioBatch component.
 /// The menu items that have a keyboard shortcut are application commands,
 /// because the menu only displays shortcuts for items that are backed by a command manager.
-class MainWindow : public juce::DocumentWindow, juce::MenuBarModel, juce::ApplicationCommandTarget
+/// It also applies the chosen theme to every window, and follows the system while the preference asks for it.
+class MainWindow :
+    public juce::DocumentWindow,
+    juce::MenuBarModel,
+    juce::ApplicationCommandTarget,
+    juce::DarkModeSettingListener
 {
 public:
     explicit MainWindow(const juce::String& name);
@@ -51,7 +57,10 @@ private:
     void appendOverloadMenuItems(juce::PopupMenu& menu);
     void appendPluginOptionsMenuItems(juce::PopupMenu& menu);
     void appendPreviewViewMenuItems(juce::PopupMenu& menu);
+    void appendThemeMenuItems(juce::PopupMenu& menu);
+    void applyTheme(Theme theme);
     void handlePluginChoiceMenuItem(int menuItemID) const;
+    void updateTheme();
 
     // juce::MenuBarModel
     juce::StringArray getMenuBarNames() override;
@@ -67,13 +76,16 @@ private:
     void getAllCommands(juce::Array<juce::CommandID>& commands) override;
     void getCommandInfo(juce::CommandID commandID, juce::ApplicationCommandInfo& result) override;
 
+    // juce::DarkModeSettingListener
+    void darkModeSettingChanged() override;
+
     /// Runs the menu bar commands and their keyboard shortcuts.
     juce::ApplicationCommandManager commandManager;
     /// The plugins the Add Plugin submenu of the menu bar was last built from, in menu id order.
     juce::Array<juce::PluginDescription> pluginMenuTypes;
 
-    /// The dark look of the window and every component in it.
-    std::unique_ptr<CustomLookAndFeel> lookAndFeel {std::make_unique<CustomLookAndFeel>(true)};
+    /// The look of the window and every component in it, in the colours of the active theme.
+    std::unique_ptr<CustomLookAndFeel> lookAndFeel {std::make_unique<CustomLookAndFeel>()};
     /// The window content, shown without transferring ownership to the window.
     /// Declared after the look-and-feel it paints with, and destroyed explicitly before it in the destructor.
     std::unique_ptr<AudioBatchComponent> content;

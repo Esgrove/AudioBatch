@@ -7,9 +7,9 @@
 
 #include "gui/components/PluginChainEditor.h"
 
-#include "gui/components/CustomLookAndFeel.h"
 #include "gui/GuiLayout.h"
 #include "gui/LiveChain.h"
+#include "gui/Theme.h"
 #include "plugins/PluginChainPreparation.h"
 #include "utils/GuiUtils.h"
 #include "utils/OptionalRef.h"
@@ -26,7 +26,6 @@ namespace audiobatch
 /// and registers as a change listener so the rows follow external chain changes.
 PluginChainEditor::PluginChainEditor(LiveChain& chain) : liveChain(chain)
 {
-    presetLabel.setColour(juce::Label::textColourId, CustomLookAndFeel::greyMiddle());
     addAndMakeVisible(presetLabel);
     presetBox.setTextWhenNothingSelected("Choose a preset to load");
     presetBox.setTextWhenNoChoicesAvailable("No saved presets");
@@ -51,10 +50,8 @@ PluginChainEditor::PluginChainEditor(LiveChain& chain) : liveChain(chain)
     rowContainer.addAndMakeVisible(clearChainButton);
 
     hintLabel.setJustificationType(juce::Justification::centred);
-    hintLabel.setColour(juce::Label::textColourId, CustomLookAndFeel::greyMiddle());
     addChildComponent(hintLabel);
     addAndMakeVisible(totalLatencyLabel);
-    processingRateLabel.setColour(juce::Label::textColourId, CustomLookAndFeel::greyMiddle());
     addAndMakeVisible(processingRateLabel);
 
     viewport.setViewedComponent(&rowContainer, false);
@@ -62,6 +59,7 @@ PluginChainEditor::PluginChainEditor(LiveChain& chain) : liveChain(chain)
     viewport.setScrollBarThickness(layout::SCROLL_BAR_THICKNESS);
     addAndMakeVisible(viewport);
 
+    applyThemeColours();
     liveChain.addChangeListener(this);
     rebuildRows();
     refreshPresets();
@@ -71,6 +69,12 @@ PluginChainEditor::PluginChainEditor(LiveChain& chain) : liveChain(chain)
 PluginChainEditor::~PluginChainEditor()
 {
     liveChain.removeChangeListener(this);
+}
+
+/// Applies the colours of the changed theme to the labels.
+void PluginChainEditor::lookAndFeelChanged()
+{
+    applyThemeColours();
 }
 
 /// Lays out the preset row, the hint label, and the scrolling row list with its add and clear buttons.
@@ -129,6 +133,14 @@ void PluginChainEditor::handleAsyncUpdate()
         updateLatencyLabels();
     }
     refreshPresets();
+}
+
+/// Dims the captions with the active theme.
+void PluginChainEditor::applyThemeColours()
+{
+    for (auto* label : {&presetLabel, &hintLabel, &processingRateLabel}) {
+        label->setColour(juce::Label::textColourId, activePalette().muted);
+    }
 }
 
 /// Lists the saved presets and selects the one the chain was loaded from or saved as, without loading it again.

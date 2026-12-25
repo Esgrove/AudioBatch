@@ -261,6 +261,8 @@ constexpr int GROUP_TOP_INSET {18};
 constexpr int ROW_HEIGHT {30};
 constexpr int PREFERENCE_ROW_COUNT {7};
 constexpr int OVERLOAD_ROW_COUNT {2};
+/// Height of the group with the single theme row.
+constexpr int APPEARANCE_GROUP_HEIGHT {GROUP_TOP_INSET + ROW_HEIGHT + PADDING};
 constexpr int OVERLOAD_GROUP_HEIGHT {GROUP_TOP_INSET + ROW_HEIGHT * OVERLOAD_ROW_COUNT + PADDING};
 constexpr int RANGE_LABEL_WIDTH {80};
 constexpr int RANGE_EDITOR_WIDTH {48};
@@ -336,6 +338,8 @@ constexpr int loudnessTickInterval(const int minimum, const int maximum, const i
 /// Font and paint geometry shared by the application look-and-feel.
 namespace theme
 {
+/// Opacity of the label of a button that is not toggled on.
+constexpr float BUTTON_TEXT_ALPHA {0.96f};
 constexpr float MONO_FONT_HEIGHT {15.0f};
 constexpr float MENU_BAR_FONT_HEIGHT {16.0f};
 constexpr float POPUP_MENU_FONT_HEIGHT {15.0f};

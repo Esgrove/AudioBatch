@@ -39,6 +39,7 @@ public:
     PluginChainEditor& operator=(PluginChainEditor&&) = delete;
 
     // juce::Component
+    void lookAndFeelChanged() override;
     void resized() override;
 
     // juce::ChangeListener
@@ -47,6 +48,7 @@ public:
 private:
     [[nodiscard]] int rowIndexForPosition(int containerY) const;
 
+    void applyThemeColours();
     void deleteSelectedPreset();
     void layoutRows(utils::OptionalRef<const PluginChainSlotRow> draggedRow = std::nullopt, int gapIndex = -1);
     void loadSelectedPreset();

@@ -1,5 +1,5 @@
 /// Implementation of the CustomLookAndFeel styling.
-/// Defines the shared colour palette constants and the bundled Roboto fonts,
+/// Applies the palette of the active theme to the JUCE widgets, and provides the bundled Roboto fonts,
 /// the CustomDocumentWindowButton used for title bar buttons,
 /// and the drawing code for the title bar, tooltips, and popup menu items.
 
@@ -7,6 +7,7 @@
 
 #include "BinaryData.h"
 #include "gui/GuiLayout.h"
+#include "gui/Theme.h"
 
 #include <cmath>
 #include <utility>
@@ -29,9 +30,6 @@ constexpr float HYPERLINK_TEXT_ALPHA {0.9f};
 
 /// Alpha of the highlighted popup menu item background.
 constexpr float POPUP_MENU_HIGHLIGHT_ALPHA {0.18f};
-
-/// Alpha of the text button label while the button is toggled off.
-constexpr float TEXT_BUTTON_OFF_TEXT_ALPHA {0.96f};
 
 /// Alpha of the linear slider track fill.
 constexpr float SLIDER_TRACK_ALPHA {0.7f};
@@ -62,14 +60,12 @@ public:
         const juce::String& name,
         const juce::Colour buttonColour,
         juce::Path normal,
-        juce::Path toggled,
-        const bool darkMode
+        juce::Path toggled
     ) :
         juce::Button(name),
         colour(buttonColour),
         normalShape(std::move(normal)),
-        toggledShape(std::move(toggled)),
-        useDarkMode(darkMode)
+        toggledShape(std::move(toggled))
     {}
 
     ~CustomDocumentWindowButton() override = default;
@@ -88,10 +84,9 @@ protected:
         const bool shouldDrawButtonAsDown
     ) override
     {
-        const auto background = useDarkMode ? CustomLookAndFeel::greyDark() : CustomLookAndFeel::greyLight();
         auto glyphColour = colour;
 
-        graphics.fillAll(background);
+        graphics.fillAll(activePalette().window);
 
         if (!isEnabled() || shouldDrawButtonAsDown) {
             glyphColour = colour.withAlpha(DIMMED_GLYPH_ALPHA);
@@ -99,12 +94,12 @@ protected:
 
         if (shouldDrawButtonAsHighlighted) {
             if (getName().equalsIgnoreCase("close")) {
-                graphics.fillAll(CustomLookAndFeel::orange());
+                graphics.fillAll(activePalette().alert);
+                glyphColour = activePalette().onAccent;
             } else {
-                graphics.fillAll(CustomLookAndFeel::greyMediumDark());
+                graphics.fillAll(activePalette().field);
+                glyphColour = activePalette().textStrong;
             }
-
-            glyphColour = CustomLookAndFeel::greySuperLight();
         }
 
         graphics.setColour(glyphColour);
@@ -125,8 +120,6 @@ private:
     juce::Path normalShape;
     /// The glyph while the button is toggled, such as the restore glyph of a maximised window.
     juce::Path toggledShape;
-    /// True to draw on the dark background of the dark theme.
-    bool useDarkMode {true};
     JUCE_LEAK_DETECTOR(CustomDocumentWindowButton)
 };
 }  // namespace
@@ -193,44 +186,66 @@ const juce::Font& CustomLookAndFeel::getMonoBaseFont()
     return FONT;
 }
 
-/// Builds the colour palette for the requested light or dark theme variant.
-CustomLookAndFeel::CustomLookAndFeel(const bool darkModeEnabled) : darkTheme(darkModeEnabled)
+/// Applies the active theme and installs the application font.
+CustomLookAndFeel::CustomLookAndFeel()
 {
-    setColourScheme(customColourScheme);
-
-    setColour(juce::ComboBox::arrowColourId, blue());
-    setColour(juce::ComboBox::backgroundColourId, greySemiDark());
-    setColour(juce::ComboBox::focusedOutlineColourId, blue().withAlpha(COMBO_BOX_FOCUSED_OUTLINE_ALPHA));
-    setColour(juce::ComboBox::outlineColourId, greyMedium());
-    setColour(juce::HyperlinkButton::textColourId, blue().withAlpha(HYPERLINK_TEXT_ALPHA));
-    setColour(juce::PopupMenu::backgroundColourId, greySemiDark());
-    setColour(juce::PopupMenu::highlightedBackgroundColourId, blue().withAlpha(POPUP_MENU_HIGHLIGHT_ALPHA));
-    setColour(juce::PopupMenu::highlightedTextColourId, greySuperLight());
-    setColour(juce::PopupMenu::textColourId, greyLight());
-    setColour(juce::ResizableWindow::backgroundColourId, greyDark());
-    setColour(juce::TextButton::buttonColourId, greyMedium());
-    setColour(juce::TextButton::buttonOnColourId, blue());
-    setColour(juce::TextButton::textColourOffId, greySuperLight().withAlpha(TEXT_BUTTON_OFF_TEXT_ALPHA));
-    setColour(juce::TextButton::textColourOnId, greySuperLight());
-    setColour(juce::Slider::backgroundColourId, greyMedium());
-    setColour(juce::Slider::trackColourId, blue().withAlpha(SLIDER_TRACK_ALPHA));
-    setColour(juce::Slider::thumbColourId, greySuperLight());
-    setColour(juce::Slider::rotarySliderFillColourId, blue().withAlpha(ROTARY_SLIDER_FILL_ALPHA));
-    setColour(juce::Slider::rotarySliderOutlineColourId, greyMedium());
-    setColour(juce::Slider::textBoxBackgroundColourId, greyMediumDark());
-    setColour(juce::Slider::textBoxTextColourId, greySuperLight());
-    setColour(juce::Slider::textBoxOutlineColourId, greyMedium());
-    setColour(juce::TextEditor::backgroundColourId, greySemiDark());
-    setColour(juce::TextEditor::highlightColourId, blue().withAlpha(TEXT_EDITOR_HIGHLIGHT_ALPHA));
-    setColour(juce::TextEditor::outlineColourId, greyMedium());
-    setColour(juce::TooltipWindow::backgroundColourId, greyMediumDark());
-    setColour(juce::TooltipWindow::textColourId, greySuperLight());
-    setColour(juce::AlertWindow::backgroundColourId, greySemiDark());
-    setColour(juce::CaretComponent::caretColourId, blue());
-    setColour(juce::DialogWindow::backgroundColourId, greySemiDark());
-
+    applyActiveTheme();
     setDefaultSansSerifTypeface(getTextFont().getTypefacePtr());
     setUsingNativeAlertWindows(true);
+}
+
+/// Gives every JUCE widget the colours of the active theme.
+/// Existing components redraw only once they receive a look-and-feel change.
+void CustomLookAndFeel::applyActiveTheme()
+{
+    const auto& palette = activePalette();
+    // The arguments are the window, widget, and menu backgrounds, the outline, the default text and fill,
+    // the highlighted text and fill, and the menu text.
+    setColourScheme({
+        palette.window,
+        palette.panel,
+        palette.field,
+        palette.control,
+        palette.text,
+        palette.muted,
+        palette.textStrong,
+        palette.accent,
+        palette.text,
+    });
+
+    setColour(juce::ComboBox::arrowColourId, palette.accent);
+    setColour(juce::ComboBox::backgroundColourId, palette.panel);
+    setColour(juce::ComboBox::focusedOutlineColourId, palette.accent.withAlpha(COMBO_BOX_FOCUSED_OUTLINE_ALPHA));
+    setColour(juce::ComboBox::outlineColourId, palette.control);
+    setColour(juce::HyperlinkButton::textColourId, palette.accent.withAlpha(HYPERLINK_TEXT_ALPHA));
+    setColour(juce::PopupMenu::backgroundColourId, palette.panel);
+    setColour(juce::PopupMenu::highlightedBackgroundColourId, palette.accent.withAlpha(POPUP_MENU_HIGHLIGHT_ALPHA));
+    setColour(juce::PopupMenu::highlightedTextColourId, palette.textStrong);
+    setColour(juce::PopupMenu::textColourId, palette.text);
+    setColour(juce::ResizableWindow::backgroundColourId, palette.window);
+    setColour(juce::TableHeaderComponent::backgroundColourId, palette.tableHeader);
+    setColour(juce::TableHeaderComponent::outlineColourId, palette.tableHeaderOutline);
+    setColour(juce::TableHeaderComponent::textColourId, palette.tableHeaderText);
+    setColour(juce::TextButton::buttonColourId, palette.control);
+    setColour(juce::TextButton::buttonOnColourId, palette.accent);
+    setColour(juce::TextButton::textColourOffId, palette.textStrong.withAlpha(layout::theme::BUTTON_TEXT_ALPHA));
+    setColour(juce::TextButton::textColourOnId, palette.onAccent);
+    setColour(juce::Slider::backgroundColourId, palette.control);
+    setColour(juce::Slider::trackColourId, palette.accent.withAlpha(SLIDER_TRACK_ALPHA));
+    setColour(juce::Slider::thumbColourId, palette.textStrong);
+    setColour(juce::Slider::rotarySliderFillColourId, palette.accent.withAlpha(ROTARY_SLIDER_FILL_ALPHA));
+    setColour(juce::Slider::rotarySliderOutlineColourId, palette.control);
+    setColour(juce::Slider::textBoxBackgroundColourId, palette.field);
+    setColour(juce::Slider::textBoxTextColourId, palette.textStrong);
+    setColour(juce::Slider::textBoxOutlineColourId, palette.control);
+    setColour(juce::TextEditor::backgroundColourId, palette.panel);
+    setColour(juce::TextEditor::highlightColourId, palette.accent.withAlpha(TEXT_EDITOR_HIGHLIGHT_ALPHA));
+    setColour(juce::TextEditor::outlineColourId, palette.control);
+    setColour(juce::TooltipWindow::backgroundColourId, palette.field);
+    setColour(juce::TooltipWindow::textColourId, palette.textStrong);
+    setColour(juce::AlertWindow::backgroundColourId, palette.panel);
+    setColour(juce::CaretComponent::caretColourId, palette.accent);
+    setColour(juce::DialogWindow::backgroundColourId, palette.panel);
 }
 
 /// Creates the close, minimise, and maximise buttons with the project palette
@@ -245,15 +260,13 @@ juce::Button* CustomLookAndFeel::createDocumentWindowButton(const int buttonType
         shape.addLineSegment({0.0f, 0.0f, 1.0f, 1.0f}, crossThickness);
         shape.addLineSegment({1.0f, 0.0f, 0.0f, 1.0f}, crossThickness);
 
-        return new CustomDocumentWindowButton("close", CustomLookAndFeel::greyMiddleLight(), shape, shape, darkTheme);
+        return new CustomDocumentWindowButton("close", activePalette().textSecondary, shape, shape);
     }
 
     if (buttonType == juce::DocumentWindow::minimiseButton) {
         shape.addLineSegment({0.0f, 0.5f, 1.0f, 0.5f}, crossThickness);
 
-        return new CustomDocumentWindowButton(
-            "minimise", CustomLookAndFeel::greyMiddleLight(), shape, shape, darkTheme
-        );
+        return new CustomDocumentWindowButton("minimise", activePalette().textSecondary, shape, shape);
     }
 
     if (buttonType == juce::DocumentWindow::maximiseButton) {
@@ -272,9 +285,7 @@ juce::Button* CustomLookAndFeel::createDocumentWindowButton(const int buttonType
         juce::PathStrokeType(layout::theme::FULLSCREEN_GLYPH_STROKE_THICKNESS)
             .createStrokedPath(fullscreenShape, fullscreenShape);
 
-        return new CustomDocumentWindowButton(
-            "maximise", CustomLookAndFeel::greyMiddleLight(), shape, fullscreenShape, darkTheme
-        );
+        return new CustomDocumentWindowButton("maximise", activePalette().textSecondary, shape, fullscreenShape);
     }
 
     jassertfalse;
@@ -300,10 +311,7 @@ void CustomLookAndFeel::drawDocumentWindowTitleBar(
 
     const auto isActive = window.isActiveWindow();
 
-    const auto background = darkTheme ? greyDark() : greyLight();
-    const auto text = darkTheme ? greyLight() : greyDark();
-
-    graphics.setColour(background);
+    graphics.setColour(activePalette().window);
     graphics.fillAll();
 
     const auto font = getTextFont().withHeight(static_cast<float>(height) * 0.54f);
@@ -335,7 +343,7 @@ void CustomLookAndFeel::drawDocumentWindowTitleBar(
 
     textX += 4;
     const auto availableTextWidth = juce::jmax(0, titleSpaceX + titleSpaceWidth - textX);
-    graphics.setColour(text);
+    graphics.setColour(activePalette().text);
     graphics.drawText(window.getName(), textX, 0, availableTextWidth, height, juce::Justification::centredLeft, true);
 }
 

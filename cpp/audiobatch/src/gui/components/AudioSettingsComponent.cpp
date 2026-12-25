@@ -5,6 +5,7 @@
 
 #include "gui/AudioBatchComponentState.h"
 #include "gui/GuiLayout.h"
+#include "gui/Theme.h"
 #include "serato/SeratoTagTypes.h"
 #include "utils/Log.h"
 #include "utils/OptionalRef.h"
@@ -27,7 +28,7 @@ namespace audiobatch
 {
 namespace
 {
-/// Keys of the preview preferences in the application settings.
+/// Keys of the preview preferences and the theme in the application settings.
 constexpr auto PLUGIN_PREVIEW_KEY {"previewPluginChain"};
 constexpr auto COMPENSATION_KEY {"previewLatencyCompensation"};
 constexpr auto CONTINUATION_KEY {"previewContinuePlayback"};
@@ -42,6 +43,7 @@ constexpr auto SHOW_SAMPLE_OVERLOADS_KEY {"showSampleOverloads"};
 constexpr auto SHOW_TRUE_PEAK_OVERLOADS_KEY {"showTruePeakOverloads"};
 constexpr auto SHOW_OVERLOAD_LINES_KEY {"showOverloadLines"};
 constexpr auto SHOW_GAIN_ADJUSTED_METRICS_KEY {"showGainAdjustedMetrics"};
+constexpr auto THEME_KEY {"theme"};
 
 /// Stable storage names and canonical labels in the settings selector's display order.
 constexpr std::array PREVIEW_VIEW_MODES {
@@ -212,6 +214,7 @@ AudioPreviewPreferences loadAudioPreviewPreferences(const juce::PropertiesFile& 
         .showTruePeakOverloads = settings.getBoolValue(SHOW_TRUE_PEAK_OVERLOADS_KEY, true),
         .showOverloadLines = settings.getBoolValue(SHOW_OVERLOAD_LINES_KEY, true),
         .showGainAdjustedMetrics = settings.getBoolValue(SHOW_GAIN_ADJUSTED_METRICS_KEY, true),
+        .theme = themePreferenceFromName(settings.getValue(THEME_KEY)),
     };
     // PropertiesFile's numeric conversion accepts a numeric prefix, so parse the complete saved text.
     const auto minimum = readLoudnessLimit(settings.getValue(
@@ -255,6 +258,7 @@ bool saveAudioPreviewPreferences(juce::PropertiesFile& settings, const AudioPrev
     settings.setValue(SHOW_TRUE_PEAK_OVERLOADS_KEY, preferences.showTruePeakOverloads);
     settings.setValue(SHOW_OVERLOAD_LINES_KEY, preferences.showOverloadLines);
     settings.setValue(SHOW_GAIN_ADJUSTED_METRICS_KEY, preferences.showGainAdjustedMetrics);
+    settings.setValue(THEME_KEY, themePreferenceName(preferences.theme));
     if (!settings.saveIfNeeded()) {
         utils::logError(
             "Could not save audio preview preferences to {}", settings.getFile().getFullPathName().quoted()
@@ -315,6 +319,18 @@ AudioSettingsComponent::AudioSettingsComponent(juce::AudioDeviceManager& manager
     previewView.setTooltip("Choose the source visualization and its arrangement in the preview.");
     previewViewLabel.setTooltip(previewView.getTooltip());
     previewView.onChange = [this] { preferencesChanged(); };
+    content.addAndMakeVisible(appearanceGroup);
+    content.addAndMakeVisible(themeSelector);
+    content.addAndMakeVisible(themeLabel);
+    themeSelector.setName("Theme");
+    themeLabel.setName("themeLabel");
+    for (std::size_t index = 0; index < THEME_PREFERENCES.size(); ++index) {
+        themeSelector.addItem(themePreferenceLabel(THEME_PREFERENCES[index]), static_cast<int>(index) + 1);
+    }
+    themeSelector.setSelectedItemIndex(0, juce::dontSendNotification);
+    themeSelector.setTooltip("Choose the colours of the application. System follows the appearance of the computer.");
+    themeLabel.setTooltip(themeSelector.getTooltip());
+    themeSelector.onChange = [this] { preferencesChanged(); };
     pluginToggle.setTooltip(
         "Listen through enabled plugins and the file's custom input gain. Does not normalize or write files."
     );
@@ -373,7 +389,7 @@ AudioSettingsComponent::AudioSettingsComponent(juce::AudioDeviceManager& manager
     for (auto* label : {&loudnessMinimumLabel, &loudnessMaximumLabel, &loudnessRangeError}) {
         content.addAndMakeVisible(label);
     }
-    loudnessRangeError.setColour(juce::Label::textColourId, juce::Colours::orange);
+    applyThemeColours();
     deviceSelector.addComponentListener(this);
     tooltipWindow = std::make_unique<AudioSettingsTooltipWindow>(*this);
 }
@@ -393,6 +409,7 @@ void AudioSettingsComponent::setPreferences(const AudioPreviewPreferences& prefe
 {
     displayedPreferences = preferences;
     previewView.setText(previewViewModeLabel(preferences.viewMode), juce::dontSendNotification);
+    themeSelector.setText(themePreferenceLabel(preferences.theme), juce::dontSendNotification);
     pluginToggle.setToggleState(preferences.pluginChainEnabled, juce::dontSendNotification);
     compensationToggle.setToggleState(preferences.latencyCompensated, juce::dontSendNotification);
     continuationToggle.setToggleState(preferences.continuePlayback, juce::dontSendNotification);
@@ -447,6 +464,9 @@ void AudioSettingsComponent::preferencesChanged()
             .showTruePeakOverloads = truePeakOverloadsToggle.getToggleState(),
             .showOverloadLines = overloadLinesToggle.getToggleState(),
             .showGainAdjustedMetrics = gainAdjustedMetricsToggle.getToggleState(),
+            .theme = themeSelector.getSelectedItemIndex() >= 0
+                ? THEME_PREFERENCES[static_cast<std::size_t>(themeSelector.getSelectedItemIndex())]
+                : ThemePreference::system,
         });
     }
 }
@@ -522,7 +542,30 @@ void AudioSettingsComponent::resized()
     sampleOverloadsToggle.setBounds(overloadRow.removeFromLeft(overloadRow.getWidth() / 2));
     truePeakOverloadsToggle.setBounds(overloadRow);
     overloadLinesToggle.setBounds(overloads.removeFromTop(layout::audioSettings::ROW_HEIGHT));
-    content.setSize(width, overloadGroup.getBottom() + layout::audioSettings::PADDING);
+    appearanceGroup.setBounds(
+        area.getX(),
+        overloadGroup.getBottom() + layout::audioSettings::SECTION_SPACING,
+        area.getWidth(),
+        layout::audioSettings::APPEARANCE_GROUP_HEIGHT
+    );
+    auto appearance = appearanceGroup.getBounds().reduced(layout::audioSettings::PADDING, 0);
+    appearance.removeFromTop(layout::audioSettings::GROUP_TOP_INSET);
+    auto themeRow = appearance.removeFromTop(layout::audioSettings::ROW_HEIGHT);
+    themeLabel.setBounds(themeRow.removeFromLeft(layout::audioSettings::RANGE_LABEL_WIDTH * 2));
+    themeSelector.setBounds(themeRow.withWidth(selectorWidth).reduced(0, layout::audioSettings::RANGE_EDITOR_PADDING));
+    content.setSize(width, appearanceGroup.getBottom() + layout::audioSettings::PADDING);
+}
+
+/// Applies the colours of the changed theme to the range error.
+void AudioSettingsComponent::lookAndFeelChanged()
+{
+    applyThemeColours();
+}
+
+/// Colours the invalid-range explanation with the active theme.
+void AudioSettingsComponent::applyThemeColours()
+{
+    loudnessRangeError.setColour(juce::Label::textColourId, activePalette().alert);
 }
 
 /// Relayouts when a device/backend change adds or removes native selector rows.

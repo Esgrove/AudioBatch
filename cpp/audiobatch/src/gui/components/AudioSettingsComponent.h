@@ -49,9 +49,11 @@ public:
     void setPreferencesChangedCallback(std::function<void(const AudioPreviewPreferences&)> callback);
 
     // juce::Component
+    void lookAndFeelChanged() override;
     void resized() override;
 
 private:
+    void applyThemeColours();
     void preferencesChanged();
 
     // juce::ComponentListener
@@ -64,6 +66,8 @@ private:
     juce::AudioDeviceSelectorComponent deviceSelector;
     /// Parent content outlives its borrowing viewport.
     juce::Component content;
+    /// Frame of the theme setting.
+    juce::GroupComponent appearanceGroup {"appearanceSettings", "Appearance"};
     /// Frame of the output device settings.
     juce::GroupComponent deviceGroup {"deviceSettings", "Audio interface and playback"};
     /// Frame of the source overload indicator settings.
@@ -75,6 +79,10 @@ private:
     juce::ComboBox previewView;
     /// Caption of the source visualization selector.
     juce::Label previewViewLabel {"previewView", "Preview view"};
+    /// Theme of the interface, synchronized with the Options menu.
+    juce::ComboBox themeSelector;
+    /// Caption of the theme selector.
+    juce::Label themeLabel {"theme", "Theme"};
 
     /// Caption of the loudness axis top.
     juce::Label loudnessMaximumLabel {"loudnessMaximum", "Max (LUFS)"};

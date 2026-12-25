@@ -304,6 +304,7 @@ On Windows, choose an ASIO device for playback.
 | **Serato waveform colours**               | Colours the waveform from the Serato tag                                                               |
 | **Show loudness graph**                   | Plot short-term loudness within the limits you set in LUFS                                             |
 | **Show custom gain estimates**            | See how each file’s custom gain could affect its levels                                                |
+| **Theme**                                 | Choose **Dark** or **Light** colours, or **System** to follow your computer                            |
 
 You’ll also find these settings in **Options**, along with the following controls:
 

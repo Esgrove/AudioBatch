@@ -9,6 +9,7 @@
 #include "gui/components/PreviewPlotGeometry.h"
 #include "gui/components/ThumbnailComponent.h"
 #include "gui/GuiLayout.h"
+#include "gui/Theme.h"
 #include "serato/SeratoTagTypes.h"
 #include "utils/GuiUtils.h"
 #include "utils/StringFormat.h"
@@ -146,7 +147,7 @@ void ThumbnailComponent::drawSpectrogram(juce::Graphics& graphics, const juce::R
     graphics.setColour(juce::Colour(SPECTROGRAM_PALETTE.front()));
     graphics.fillRect(bounds);
     if (!spectrogramData || !spectrogramRaster.isValid() || visibleRange.getLength() <= 0.0) {
-        graphics.setColour(juce::Colours::white.withAlpha(layout::waveform::SPECTROGRAM_PLACEHOLDER_ALPHA));
+        graphics.setColour(plotPalette().overlay.withAlpha(layout::waveform::SPECTROGRAM_PLACEHOLDER_ALPHA));
         graphics.setFont(CustomLookAndFeel::getTextFont().withHeight(layout::waveform::PLACEHOLDER_FONT_HEIGHT));
         graphics.drawFittedText(
             spectrogramCompleted ? "Spectrogram unavailable" : "Computing spectrogram…",
@@ -220,13 +221,13 @@ void ThumbnailComponent::drawFrequencyAxis(juce::Graphics& graphics, const Previ
                                                          .trimCharactersAtEnd(".")
                                                  )
                                                : utils::format("{:.0f}", frequency);
-        graphics.setColour(juce::Colours::white.withAlpha(layout::waveform::FREQUENCY_LABEL_ALPHA));
+        graphics.setColour(activePalette().overlay.withAlpha(layout::waveform::FREQUENCY_LABEL_ALPHA));
         graphics.drawText(
             label,
             gutter.withY(top).withHeight(labelHeight),
             gutter.getX() >= plot.getRight() ? juce::Justification::centredLeft : juce::Justification::centredRight
         );
-        graphics.setColour(juce::Colours::white.withAlpha(layout::waveform::FREQUENCY_GRID_ALPHA));
+        graphics.setColour(plotPalette().overlay.withAlpha(layout::waveform::FREQUENCY_GRID_ALPHA));
         graphics.drawHorizontalLine(
             juce::roundToInt(vertical), static_cast<float>(plot.getX()), static_cast<float>(plot.getRight())
         );
@@ -238,18 +239,18 @@ void ThumbnailComponent::drawFrequencyAxis(juce::Graphics& graphics, const Previ
 void ThumbnailComponent::drawWaveformAxis(juce::Graphics& graphics, const PreviewPlotGeometry& geometry) const
 {
     graphics.setFont(CustomLookAndFeel::getTextFont().withHeight(layout::waveform::LOUDNESS_FONT_HEIGHT));
-    graphics.setColour(juce::Colours::white.withAlpha(layout::waveform::FREQUENCY_LABEL_ALPHA));
+    graphics.setColour(activePalette().overlay.withAlpha(layout::waveform::FREQUENCY_LABEL_ALPHA));
     const auto justification = geometry.amplitudeAxis.getX() >= geometry.waveform.getRight()
         ? juce::Justification::centredLeft
         : juce::Justification::centredRight;
     for (const auto& label : previewAmplitudeLabels(geometry, sourceChannels)) {
         const auto text = utils::format("{:.0f}", label.decibels);
-        graphics.setColour(juce::Colours::white.withAlpha(layout::waveform::FREQUENCY_LABEL_ALPHA));
+        graphics.setColour(activePalette().overlay.withAlpha(layout::waveform::FREQUENCY_LABEL_ALPHA));
         graphics.drawText(text, label.bounds, justification);
         if (!loudnessGraphEnabled) {
             const juce::Graphics::ScopedSaveState savedState(graphics);
             graphics.reduceClipRegion(geometry.waveform);
-            graphics.setColour(juce::Colours::white.withAlpha(layout::waveform::AMPLITUDE_GRID_ALPHA));
+            graphics.setColour(activePalette().overlay.withAlpha(layout::waveform::AMPLITUDE_GRID_ALPHA));
             graphics.drawHorizontalLine(
                 juce::roundToInt(label.vertical),
                 static_cast<float>(geometry.waveform.getX()),
@@ -325,33 +326,36 @@ std::optional<double> ThumbnailComponent::getPendingSeekPosition() const noexcep
     return pendingSeekTime;
 }
 
-/// Paints the pending grey target behind the independently advancing white playback cursor.
+/// Paints the pending grey target behind the independently advancing playback cursor.
 void ThumbnailComponent::drawPlayheads(juce::Graphics& graphics) const
 {
     if (pendingSeekTime) {
-        drawPositionMarker(
-            graphics,
-            *pendingSeekTime,
-            CustomLookAndFeel::greyMiddleLight().withAlpha(layout::waveform::SEEK_PREVIEW_ALPHA)
-        );
+        drawPositionMarker(graphics, *pendingSeekTime, &Palette::textSecondary, layout::waveform::SEEK_PREVIEW_ALPHA);
     }
     if (transportSource.isPlaying() || scrubbing) {
-        drawPositionMarker(graphics, playheadTime, juce::Colours::white.withAlpha(layout::waveform::PLAYHEAD_ALPHA));
+        drawPositionMarker(graphics, playheadTime, &Palette::overlay, layout::waveform::PLAYHEAD_ALPHA);
     }
 }
 
 /// Projects a source time into both synchronized plots, leaving all axis gutters untouched.
+/// Each plot takes the colour of the role from its own palette, because the spectrogram stays dark in every theme.
 void ThumbnailComponent::drawPositionMarker(
     juce::Graphics& graphics,
     const double time,
-    const juce::Colour colour
+    juce::Colour Palette::* const role,
+    const float alpha
 ) const
 {
     const auto geometry = getPlotGeometry();
-    graphics.setColour(colour);
-    for (const auto plot : {geometry.waveform, geometry.spectrogram}) {
+    for (const auto& [plot, palette] :
+         {
+             std::pair {geometry.waveform, std::cref(activePalette())},
+             std::pair {geometry.spectrogram, std::cref(plotPalette())},
+         })
+    {
         const juce::Graphics::ScopedSaveState savedState(graphics);
         graphics.reduceClipRegion(plot);
+        graphics.setColour((palette.get().*role).withAlpha(alpha));
         const auto horizontal = previewTimeToX(time, visibleRange, plot);
         graphics.fillRect(
             horizontal - layout::waveform::POSITION_MARKER_WIDTH * 0.5f,

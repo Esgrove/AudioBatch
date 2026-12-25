@@ -34,6 +34,8 @@ std::unique_ptr<juce::UnitTest> createFileListTests();
 std::unique_ptr<juce::UnitTest> createFormatTests();
 /// Creates the suite that checks the embedded UI fonts and the text geometry of the look-and-feel.
 std::unique_ptr<juce::UnitTest> createGuiFontTests();
+/// Creates the suite that checks the dark and light palettes and the theme preference.
+std::unique_ptr<juce::UnitTest> createThemeTests();
 
 /// Creates the suite that checks streaming measurement, PCM roundtrips, and invalid input.
 std::unique_ptr<juce::UnitTest> createMeasurementTests();

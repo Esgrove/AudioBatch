@@ -6,6 +6,7 @@
 #pragma once
 
 #include "analysis/AudioAnalysisTypes.h"
+#include "gui/Theme.h"
 #include "utils/FileUtils.h"
 
 #include <JuceHeader.h>
@@ -34,7 +35,7 @@ enum class PreviewViewMode : std::uint8_t { waveform, spectrogram, sideBySide, s
 [[nodiscard]] PreviewViewMode previewViewModeFromName(const juce::String& name);
 [[nodiscard]] juce::String previewViewModeName(PreviewViewMode mode);
 
-/// Persisted preview choices, independent of the current file and audio device.
+/// Persisted preview choices and the theme, independent of the current file and audio device.
 struct AudioPreviewPreferences {
     /// Initial top of the LUFS axis, shared by the settings and the waveform.
     static constexpr double DEFAULT_LOUDNESS_GRAPH_MAXIMUM {-4.0};
@@ -80,6 +81,9 @@ struct AudioPreviewPreferences {
 
     /// True to show predicted peaks and estimated loudness after custom gain in the file metrics.
     bool showGainAdjustedMetrics {true};
+
+    /// Theme of the interface, shared by Audio Settings and the Options menu.
+    ThemePreference theme {ThemePreference::system};
 };
 
 /// The album artwork of the selected file, requested once per file version.

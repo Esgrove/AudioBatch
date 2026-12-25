@@ -101,6 +101,7 @@ public:
     [[nodiscard]] juce::PopupMenu createColumnsMenu(int firstItemId) const;
     [[nodiscard]] juce::PopupMenu createOutputDeviceMenu(int firstItemId);
     [[nodiscard]] PreviewViewMode getPreviewViewMode() const noexcept;
+    [[nodiscard]] ThemePreference getThemePreference() const noexcept;
 
     [[nodiscard]] juce::String describeNormalizationTarget() const;
 
@@ -148,6 +149,7 @@ public:
     void revealSelectedRecord();
     void selectAllRecords();
     void setPreviewViewMode(PreviewViewMode mode);
+    void setThemePreference(ThemePreference preference);
     void setViewOptionsChangedCallback(std::function<void()> callback);
     void showAudioSettingsWindow();
     void showSupportedNormalizationFormats();
@@ -168,6 +170,7 @@ public:
     // juce::Component
     bool keyPressed(const juce::KeyPress& key) override;
 
+    void lookAndFeelChanged() override;
     void mouseMagnify(const juce::MouseEvent& event, float scaleFactor) override;
     void paint(juce::Graphics& graphics) override;
     void resized() override;
@@ -311,7 +314,7 @@ private:
     // Owners precede borrowers and worker dependencies here: cache before pruning and enrichment,
     // results before the model, player/settings before the workspace, library before the live chain,
     // and table/activity before background work. Keep these dependency groups in lifetime order.
-    /// Notifies the window when preview command labels or check marks need refreshing.
+    /// Notifies the window when the theme, command labels, or check marks need refreshing.
     std::function<void()> onViewOptionsChanged;
 
     /// Per-view storage, disposal, and device policy, fixed for the view lifetime.

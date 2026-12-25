@@ -110,10 +110,12 @@ public:
     );
 
     // juce::Component
+    void lookAndFeelChanged() override;
     void paint(juce::Graphics& graphics) override;
     void resized() override;
 
 private:
+    void applyThemeColours();
     void layoutValues(juce::Rectangle<int> bounds);
 
     /// Smaller custom-gain prediction beside the source value.
@@ -160,6 +162,7 @@ public:
     );
 
     // juce::Component
+    void lookAndFeelChanged() override;
     void paint(juce::Graphics& graphics) override;
     void resized() override;
 
@@ -170,6 +173,7 @@ private:
 
     void timerCallback() override;
 
+    void applyThemeColours();
     void setDetails(const AudioInfoDetails& details);
     void showLoudnessPreview();
     void updateLoudnessPreview(const AudioAnalysisRecord& record, bool enabled);

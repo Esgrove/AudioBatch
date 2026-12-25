@@ -37,11 +37,13 @@ public:
     void setTargetEnabled(bool enabled);
 
     // juce::Component
+    void lookAndFeelChanged() override;
     void resized() override;
 
 private:
     [[nodiscard]] bool isLoudnessMode() const;
 
+    void applyThemeColours();
     void saveSettings() const;
     void selectMode(bool loudness);
     void updateSlider();

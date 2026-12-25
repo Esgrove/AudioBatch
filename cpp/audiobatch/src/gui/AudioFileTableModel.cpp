@@ -11,6 +11,7 @@
 #include "gui/FileActivity.h"
 #include "gui/GuiLayout.h"
 #include "gui/ResultsModel.h"
+#include "gui/Theme.h"
 #include "utils/StringFormat.h"
 #include <string_view>
 
@@ -27,10 +28,10 @@ namespace
 /// which turns the pie segment into a ring.
 constexpr float ACTIVITY_INDICATOR_INNER_RADIUS_PROPORTION {0.52f};
 
-/// Opacity of the white outline drawn around the activity indicator ring.
+/// Opacity of the outline drawn around the activity indicator ring.
 constexpr float ACTIVITY_INDICATOR_OUTLINE_ALPHA {0.12f};
 
-/// Opacity of the blue fill drawn behind selected rows.
+/// Opacity of the accent fill drawn behind selected rows.
 constexpr float SELECTED_ROW_HIGHLIGHT_ALPHA {0.22f};
 
 /// Opacity of the cell text for rows with an analysis error, dimmed to set them apart.
@@ -226,8 +227,8 @@ void drawActivityIndicator(
 )
 {
     const auto ringBounds = bounds.reduced(1.0f);
-    const auto accent = CustomLookAndFeel::blue().withAlpha(0.9f);
-    const auto background = CustomLookAndFeel::greyMiddle().withAlpha(0.3f);
+    const auto accent = activePalette().accent.withAlpha(0.9f);
+    const auto background = activePalette().muted.withAlpha(0.3f);
 
     graphics.setColour(background);
     graphics.fillEllipse(ringBounds);
@@ -252,7 +253,7 @@ void drawActivityIndicator(
         graphics.fillPath(arc);
     }
 
-    graphics.setColour(juce::Colours::white.withAlpha(ACTIVITY_INDICATOR_OUTLINE_ALPHA));
+    graphics.setColour(activePalette().overlay.withAlpha(ACTIVITY_INDICATOR_OUTLINE_ALPHA));
     graphics.drawEllipse(ringBounds, 1.0f);
 }
 }  // namespace
@@ -349,11 +350,11 @@ void AudioFileTableModel::paintRowBackground(
     juce::ignoreUnused(rowNumber, width, height);
 
     if (rowIsSelected) {
-        graphics.fillAll(CustomLookAndFeel::blue().withAlpha(SELECTED_ROW_HIGHLIGHT_ALPHA));
+        graphics.fillAll(activePalette().accent.withAlpha(SELECTED_ROW_HIGHLIGHT_ALPHA));
         return;
     }
 
-    graphics.fillAll(rowNumber % 2 == 0 ? CustomLookAndFeel::greySemiDark() : CustomLookAndFeel::greyMediumDark());
+    graphics.fillAll(rowNumber % 2 == 0 ? activePalette().panel : activePalette().field);
 }
 
 /// Paints the text content for a single table cell.
@@ -497,18 +498,18 @@ void AudioFileTableModel::paintCell(
     }
 
     if (operationMessage.isError) {
-        graphics.setColour(juce::Colours::orangered);
+        graphics.setColour(activePalette().vivid);
     } else if (activityState.has_value() && activityState->activity == FileActivity::waiting) {
-        graphics.setColour(juce::Colours::white.withAlpha(WAITING_STATUS_TEXT_ALPHA));
+        graphics.setColour(activePalette().overlay.withAlpha(WAITING_STATUS_TEXT_ALPHA));
     } else {
         graphics.setColour(
-            juce::Colours::white.withAlpha(record.hasError() ? ERROR_CELL_TEXT_ALPHA : NORMAL_CELL_TEXT_ALPHA)
+            activePalette().overlay.withAlpha(record.hasError() ? ERROR_CELL_TEXT_ALPHA : NORMAL_CELL_TEXT_ALPHA)
         );
     }
     graphics.setFont(font);
     graphics.drawText(text, textBounds, justification, true);
 
-    graphics.setColour(juce::Colours::white.withAlpha(CELL_DIVIDER_ALPHA));
+    graphics.setColour(activePalette().overlay.withAlpha(CELL_DIVIDER_ALPHA));
     graphics.fillRect(width - 1, 0, 1, height);
 }
 

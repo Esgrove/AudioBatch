@@ -179,6 +179,12 @@ The source lists in `CMakeLists.txt` decide which target builds each file.
       Folders and files given as arguments, or forwarded from a second launch, open as if dropped onto the window.
       `GuiLayout.h` holds shared UI dimensions and compile-time layout calculations,
       grouped by the window, workspace, status bar, table, inspector, plugin editor, waveform, and theme.
+      `Theme.*` holds the dark and light palettes of colour roles, the active theme, and the saved theme preference,
+      and `ThemeAppearance.mm` applies the preference to the native windows on macOS.
+      Components read their colours from `activePalette()`, and what they draw over the spectrogram from `plotPalette()`.
+      A component that stores colours applies them again in `lookAndFeelChanged()`.
+      The Rust palettes in `crates/gui/src/theme.rs` have the same values for the roles both share,
+      so change both together.
       `GuiControlIds.h` holds the component ids and accessibility titles of the controls shared with the Rust application.
     - `AudioBatchComponent.*` is the main GUI component.
       Its implementation is split by topic into `AudioBatchComponent.cpp` (construction, table, selection, status),

@@ -2,10 +2,10 @@
 
 #include "gui/components/PluginChainSlotRow.h"
 
-#include "gui/components/CustomLookAndFeel.h"
 #include "gui/GuiLayout.h"
 #include "gui/LiveChain.h"
 #include "gui/LiveSlot.h"
+#include "gui/Theme.h"
 #include "plugins/PluginChainPreparation.h"
 #include "utils/StringFormat.h"
 
@@ -40,13 +40,9 @@ PluginChainSlotRow::PluginChainSlotRow(
         utils::format("{}. {}", chainPosition + 1, formatPluginDescription(description)), juce::dontSendNotification
     );
     nameLabel.setJustificationType(juce::Justification::centredLeft);
-    nameLabel.setColour(
-        juce::Label::textColourId, enabled ? CustomLookAndFeel::greySuperLight() : CustomLookAndFeel::greyMiddle()
-    );
     nameLabel.setInterceptsMouseClicks(false, false);
     addAndMakeVisible(nameLabel);
     latencyLabel.setInterceptsMouseClicks(false, false);
-    latencyLabel.setColour(juce::Label::textColourId, CustomLookAndFeel::greyMiddle());
     addAndMakeVisible(latencyLabel);
     updateLatency();
     editButton.setTooltip("Open this plugin's editor window.");
@@ -61,9 +57,9 @@ PluginChainSlotRow::PluginChainSlotRow(
     downButton.onClick = [this] { moveBy(1); };
     addAndMakeVisible(downButton);
     removeButton.setTooltip("Remove this plugin from the chain.");
-    removeButton.setColour(juce::TextButton::buttonColourId, CustomLookAndFeel::greyMediumDark());
     removeButton.onClick = [this] { liveChain.removeSlot(slotId); };
     addAndMakeVisible(removeButton);
+    applyThemeColours();
 }
 
 /// Lays out the toggle, labels and action buttons.
@@ -96,10 +92,16 @@ void PluginChainSlotRow::updateLatency()
     );
 }
 
+/// Applies the colours of the changed theme to the labels and the remove button.
+void PluginChainSlotRow::lookAndFeelChanged()
+{
+    applyThemeColours();
+}
+
 /// Highlights the background while dragging.
 void PluginChainSlotRow::paint(juce::Graphics& graphics)
 {
-    graphics.setColour(dragging ? CustomLookAndFeel::greyMedium() : CustomLookAndFeel::greyMediumDark());
+    graphics.setColour(dragging ? activePalette().control : activePalette().field);
     graphics.fillRoundedRectangle(getLocalBounds().reduced(1).toFloat(), layout::pluginEditor::ROW_CORNER_RADIUS);
 }
 
@@ -143,6 +145,15 @@ void PluginChainSlotRow::updateMoveButtonStates(const int rowCount)
 {
     upButton.setEnabled(chainPosition > 0);
     downButton.setEnabled(chainPosition < rowCount - 1);
+}
+
+/// Colours the labels and the remove button with the active theme, and dims the name of a disabled plugin.
+void PluginChainSlotRow::applyThemeColours()
+{
+    const auto& palette = activePalette();
+    nameLabel.setColour(juce::Label::textColourId, enabledToggle.getToggleState() ? palette.textStrong : palette.muted);
+    latencyLabel.setColour(juce::Label::textColourId, palette.muted);
+    removeButton.setColour(juce::TextButton::buttonColourId, palette.field);
 }
 
 /// Moves from the slot's current position, which may differ from the position when the row was built.

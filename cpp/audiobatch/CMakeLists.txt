@@ -745,6 +745,9 @@ set(AUDIOBATCH_GUI_SOURCES
     "src/gui/ResultsModel.h"
     "src/gui/ResultsSorting.cpp"
     "src/gui/ResultsSorting.h"
+    "src/gui/Theme.cpp"
+    "src/gui/Theme.h"
+    $<$<PLATFORM_ID:Darwin>:src/gui/ThemeAppearance.mm>
     "src/plugins/PluginPreviewSource.cpp"
     "src/plugins/PluginPreviewSource.h"
     "src/serato/SeratoPreviewLoader.cpp"
@@ -1053,6 +1056,7 @@ if(BUILD_TESTING)
             "tests/SortingTests.cpp"
             "tests/SpectrogramTests.cpp"
             "tests/SpectrogramFixtureTests.cpp"
+            "tests/ThemeTests.cpp"
             "tests/SpectrogramBenchmark.cpp"
             "tests/SpectrogramBenchmark.h"
             "tests/TestHelpers.cpp"

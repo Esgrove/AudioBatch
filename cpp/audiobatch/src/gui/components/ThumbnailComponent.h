@@ -13,6 +13,7 @@
 #include "analysis/SpectrogramData.h"
 #include "gui/AudioBatchComponentState.h"
 #include "gui/components/PreviewPlotGeometry.h"
+#include "gui/Theme.h"
 #include "serato/SeratoTagTypes.h"
 #include "serato/SeratoWaveformColouring.h"
 #include "utils/FileUtils.h"
@@ -177,6 +178,7 @@ public:
     void mouseMagnify(const juce::MouseEvent& event, float scaleFactor) override;
     void mouseUp(const juce::MouseEvent& event) override;
     void mouseWheelMove(const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel) override;
+    void lookAndFeelChanged() override;
     void paint(juce::Graphics& graphics) override;
     void resized() override;
 
@@ -192,6 +194,7 @@ public:
     juce::String getTooltip() override;
 
 private:
+    [[nodiscard]] const Palette& loudnessPalette() const noexcept;
     [[nodiscard]] juce::Rectangle<int> waveformBounds() const;
     [[nodiscard]] std::vector<OverloadMark> getOverloadMarks(bool sampleOver) const;
 
@@ -214,7 +217,7 @@ private:
 
     // Playback markers and visualization selection.
     void drawPlayheads(juce::Graphics& graphics) const;
-    void drawPositionMarker(juce::Graphics& graphics, double time, juce::Colour colour) const;
+    void drawPositionMarker(juce::Graphics& graphics, double time, juce::Colour Palette::* role, float alpha) const;
     void showViewModeMenu();
 
     // Source and playback interaction.

@@ -44,6 +44,7 @@ public:
     void setPlaybackState(bool enabled, bool playing);
 
     // juce::Component
+    void lookAndFeelChanged() override;
     void resized() override;
 
     /// Selected-file summary, metrics and details.
@@ -100,6 +101,7 @@ public:
 private:
     juce::Rectangle<int> layoutSliders(juce::Rectangle<int> content);
 
+    void applyThemeColours();
     void configurePreviewSectionButton();
     void configureSecondaryControls();
     void layoutCompact(juce::Rectangle<int> bounds, int playbackWidth);
@@ -108,5 +110,6 @@ private:
     void layoutWideControls(juce::Rectangle<int> content);
     void saveWidthSettings();
     void setPanelWidth(bool information, int width);
+    void updatePreviewSectionImages();
 };
 }  // namespace audiobatch

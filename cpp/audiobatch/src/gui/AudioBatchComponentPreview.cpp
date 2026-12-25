@@ -13,6 +13,7 @@
 #include "gui/PreviewController.h"
 #include "gui/PreviewEnrichmentScheduler.h"
 #include "gui/ResultsModel.h"
+#include "gui/Theme.h"
 #include "serato/SeratoOverview.h"
 #include "serato/SeratoTagTypes.h"
 #include "utils/FileUtils.h"
@@ -278,6 +279,20 @@ void AudioBatchComponent::setPreviewViewMode(const PreviewViewMode mode)
 {
     auto preferences = previewPreferences;
     preferences.viewMode = mode;
+    setPreviewPreferences(preferences);
+}
+
+/// Returns the theme choice shared by menus and the Audio Settings panel.
+ThemePreference AudioBatchComponent::getThemePreference() const noexcept
+{
+    return previewPreferences.theme;
+}
+
+/// Saves the theme choice. The window applies the theme when it is notified of the changed options.
+void AudioBatchComponent::setThemePreference(const ThemePreference preference)
+{
+    auto preferences = previewPreferences;
+    preferences.theme = preference;
     setPreviewPreferences(preferences);
 }
 
