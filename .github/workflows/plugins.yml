@@ -126,10 +126,16 @@ jobs:
         uses: astral-sh/setup-uv@v10.4.2
         timeout-minutes: 5
 
+      # The key of this cache covers every nonempty variable whose name starts with CC.
+      # The pull request workflow of the Rust plugins sets no compiler cache variables,
+      # so this step clears them for that workflow to find the cache.
       - name: Cache Rust dependencies
         if: ${{ !cancelled() && steps.stable.outcome == 'success' }}
         uses: Swatinem/rust-cache@v2
         timeout-minutes: 10
+        env:
+          CCACHE_DIR: ""
+          CCACHE_MAXSIZE: ""
         with:
           # The pull request workflow restores this cache.
           shared-key: plugins-suite

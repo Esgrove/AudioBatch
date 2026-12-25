@@ -72,6 +72,8 @@ jobs:
           components: clippy
 
       # Shares the cache of the full suite, which only main saves.
+      # Its key covers every nonempty variable whose name starts with CARGO, CC, CFLAGS, CXX, CMAKE, or RUST,
+      # and the versions of all installed toolchains, so both must match plugins.yml at this step.
       - name: Restore Rust dependencies
         uses: Swatinem/rust-cache@v2
         timeout-minutes: 10

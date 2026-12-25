@@ -108,13 +108,21 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         timeout-minutes: 10
 
+      # The key of this cache covers every nonempty variable whose name starts with CC,
+      # and a cache is only found with the same list of cached paths.
+      # The Rust workflow sets no compiler cache variables and does not cache the installed tools,
+      # so this step clears the variables and leaves out the tools too.
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
         timeout-minutes: 10
+        env:
+          CCACHE_DIR: ""
+          CCACHE_MAXSIZE: ""
         with:
           # The Rust workflow owns this cache.
           shared-key: rust-suite
           save-if: false
+          cache-bin: false
 
       # Requires every normalization fixture represented by the golden snapshots, not an empty or partial LFS checkout.
       - name: Check exact full normalization corpus
