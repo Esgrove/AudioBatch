@@ -304,9 +304,8 @@ impl Workflow {
     async fn idle(&self, cx: &mut TestAppContext) {
         let view = self.view.clone();
         cx.wait_for(self.window, Duration::from_secs(30), move |_, cx| {
-            std::thread::yield_now();
             let view = view.read(cx);
-            !view.is_running() && view.analysis_workers == 0
+            ready_or_pause(!view.is_running() && view.analysis_workers == 0)
         })
         .await;
     }
@@ -492,6 +491,16 @@ fn workflow_cache(workflow: &Workflow, cx: &TestAppContext) -> Arc<AnalysisCache
                 .cache(),
         )
     })
+}
+
+/// Returns whether a condition holds, and sleeps for one poll interval of `wait_for` when it does not.
+/// The test clock only advances with each poll, so without the pause a fast machine uses up the time limit
+/// before a real worker has finished a long file.
+fn ready_or_pause(ready: bool) -> bool {
+    if !ready {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    ready
 }
 
 /// Waits for the real writer with a bounded executor-aware poll, yielding to its operating-system thread.
@@ -3846,17 +3855,13 @@ async fn integration_quit_during_normalization_leaves_no_temporary_file(cx: &mut
     workflow.dispatch(crate::menus::NormalizeSelected, cx);
     cx.wait_for(workflow.window, Duration::from_secs(30), {
         let files = files.clone();
-        move |_, _| {
-            std::thread::yield_now();
-            files().len() > 1
-        }
+        move |_, _| ready_or_pause(files().len() > 1)
     })
     .await;
     workflow.dispatch(crate::menus::Quit, cx);
     let view = workflow.view.clone();
     cx.wait_for(workflow.window, Duration::from_secs(30), move |_, cx| {
-        std::thread::yield_now();
-        view.read(cx).quit_task.as_ref().is_some_and(Task::is_ready)
+        ready_or_pause(view.read(cx).quit_task.as_ref().is_some_and(Task::is_ready))
     })
     .await;
     cx.quit();
