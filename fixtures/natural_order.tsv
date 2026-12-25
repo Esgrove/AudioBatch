@@ -51,3 +51,12 @@ track 2	Track 10
 ö 2	Ö 10
 zebra	äiti
 ж 2	Ж 10
+# The dotted capital I of Turkish is the letter i in another case, on every platform.
+İ2	i10
+i2	İ10
+İpek	Irmak
+İ2	jam
+i	İ
+# Letters outside the Basic Multilingual Plane ignore case too.
+𐐀 2	𐐨 10
+𐐨 2	𐐀 10
