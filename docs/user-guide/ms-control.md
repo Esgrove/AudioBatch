@@ -78,10 +78,14 @@ Each band has its own **Mid**, **Side** and **Width** adjustments, called trims.
 The host lists them as **Band 1: Mid** and so on.
 Mid and Side trims add to the main settings in dB, while Width settings multiply.
 For example, a main Width of 1.20 and a band Width of 0.75 give 0.90, so Recover can work in that band.
+To narrow the whole track except for one band, set the main Width to 0.80 and that band's Width to 1.25.
+Together they give 1.00, so that band keeps its original width and Recover adds nothing to it.
 **Pan** moves the bands together after they rejoin.
 
 On stereo input, each band also has three switches.
-Look for opposing arrows and two slashed circles marked **L** and **R**.
+
+![From left to right: Swap L/R, Invert Left and Invert Right.](diagrams/channel-switches.png)
+
 After the split, **Swap** exchanges that band's channels.
 **Invert L** and **Invert R** then reverse the polarity of the resulting channels before Mid, Side, Width and Recover.
 These switches are unavailable on mono input.
@@ -139,10 +143,14 @@ The meters follow the final output, so they reflect **Listen**, **Bypass** and *
 | **Correlation**      | The line shows how closely the channels move together, from −1 to +1. Yellow shows the trend and the trail shows the recent range.                            |
 | **Width**            | Compares the typical levels of Side and Mid using their root mean square (RMS) ratio. At 0 there's no Side. Above 1, Side is stronger than Mid.               |
 
+![Mid and Side have both peaked at −3.5 dBFS. The white lines mark 0 dBFS.](diagrams/ms-peak-meters.png)
+
 The Width meter measures the sound, not the slider position.
 One channel playing alone gives a width of 1 and no correlation reading.
 If correlation stays below 0, press **Mono** and listen for notes that fade or disappear.
 See [Correlation](#correlation) for more on the scale.
+
+![With both channels playing, a width of 1.00 means Mid and Side are equally strong. Here the correlation reads +0.00.](diagrams/ms-meters.png)
 
 A mono output has no stereo readings.
 With **Listen: Side** on a stereo output, both speakers play the same sound, so the meters show Mid.
@@ -174,7 +182,7 @@ Polar level uses the power at each frequency instead. The scale is in decibels r
 
 ![Level colours.](diagrams/level-colours.svg)
 
-Choose **Frequency** to see whether the bass spreads as far as the cymbals.
+Choose **Frequency** to see whether low and high frequencies spread equally far.
 The sample plots separate lows, mids and highs at 250 Hz and 4 kHz, regardless of your audio crossover settings.
 Polar level colours each frequency individually.
 
@@ -263,6 +271,9 @@ Only Pan law, Phase and Slope in this menu change the sound.
 | **Pan law** | Transfer, Balance | Use Transfer to move the attenuated sound across, or Balance to turn down only the far channel.     |
 | **Phase**   | Minimum, Linear   | Choose between playing live and keeping a parallel copy aligned. See [Filter phase](#filter-phase). |
 | **Slope**   | 24 or 48 dB/oct   | Choose how quickly the level falls per octave. Try 48 dB/oct for less overlap between bands.        |
+
+To compare the pan laws, pan hard right with a sound that plays only on the left.
+With **Transfer** you'll hear it on the right. With **Balance** it disappears.
 
 You can't automate Pan law, band count, Phase or Slope in the host.
 
@@ -365,7 +376,12 @@ The RS version saves JSON presets. The two formats aren't interchangeable.
 
 ### Main settings and band trims
 
-To find the settings a band actually uses, add the gains in dB and multiply the Width settings.
+MS Control combines the main settings with each band's trims before processing that band.
+This matters for **Recover**: it responds to how much narrower the band becomes overall,
+even when the main control widens the sound and the trim narrows it.
+
+The gain controls use decibels, so their values add. Width already describes a proportion of the Side signal,
+so the two Width settings multiply.
 For one active band, let $m,s$ be the main Mid and Side gains in dB and $m_b,s_b$ the matching trims in dB.
 Let $w_0,w_b$ be the main and band Width multipliers.
 The effective linear gains $G_M,G_S$ and Width $w$ used in [Width and Recover](#width-and-recover) are
@@ -374,8 +390,6 @@ $$G_M=10^{(m+m_b)/20}, \qquad G_S=10^{(s+s_b)/20}, \qquad w=w_0 w_b$$
 
 Off at either gain stage sets the corresponding gain to zero.
 Both Width controls range from 0 to 2, so their product can reach 4.
-For example, a main Width of 0.80 and a band Width of 1.25 give 1.00.
-That band hasn't narrowed, so it contributes no recovered sound.
 
 Unlike ImageControl's full band Width, MS Control's main Width enters each band's recovery calculation
 before the bands rejoin.
@@ -384,7 +398,9 @@ Every band uses the same Recover percentage. There's no second Width stage after
 ### Pan laws
 
 Both pan laws turn down the channel you're moving away from.
-Transfer adds that amount to the other channel. Balance leaves it out.
+**Transfer** adds that amount to the other channel. **Balance** leaves it out.
+That difference determines what happens in mono. Transfer preserves the sum of the two channels,
+while Balance can change the level and even which sounds remain in the mix.
 
 Let $L,R$ be the left and right samples after the bands rejoin and $L',R'$ the panned samples before Output Gain.
 For a pan to the right, $p$ runs from 0 at centre to 1 at hard right.
@@ -393,8 +409,8 @@ Let $k$ be 1 for Transfer and 0 for Balance:
 $$L'=(1-p)L, \qquad R'=R+kpL$$
 
 To pan left, exchange left and right throughout and use the positive distance from centre.
-Transfer preserves the sum of the channels, not their power.
-At hard right, identical inputs double in amplitude on the right and equal but opposite inputs cancel.
+Keeping the sum constant doesn't guarantee constant power.
+With Transfer at hard right, identical inputs double in amplitude on the right and equal but opposite inputs cancel.
 Balance leaves the right channel unchanged, so a duplicated mono input loses 6.02 dB
 when you pan hard right and listen in mono.
 
@@ -435,8 +451,8 @@ The position histogram groups power by the difference in channel levels instead.
 That's why equally loud channels with opposite polarity still appear in the centre of the histogram even
 though they cancel in mono.
 
-<!-- include: glossary.md -->
-
 ## Crossover design
 
 <!-- include: crossover-design.md -->
+
+<!-- include: glossary.md -->

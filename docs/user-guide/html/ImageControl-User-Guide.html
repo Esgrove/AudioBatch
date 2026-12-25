@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
 <title>ImageControl User Guide</title>
 <style>
 /* Match the editors' window, panel, text, secondary text, control and accent roles. */
@@ -345,13 +345,13 @@ math {
 </fieldset>
 <ul>
 <li class="title"><a href="#imagecontrol-user-guide">ImageControl User Guide</a></li>
-<li class="chapter"><a href="#quick-start">Quick start</a></li>
 <li class="chapter"><a href="#controls">Controls</a></li>
 <li class="section"><a href="#band-controls">Band controls</a></li>
 <li class="section"><a href="#crossovers">Crossovers</a></li>
 <li class="section"><a href="#full-band-controls">Full band controls</a></li>
 <li class="section"><a href="#header">Header</a></li>
 <li class="chapter"><a href="#filter-phase">Filter phase</a></li>
+<li class="section"><a href="#linear-phase-latency">Linear phase latency</a></li>
 <li class="section"><a href="#how-much-should-neighbouring-bands-overlap">How much should neighbouring bands overlap?</a></li>
 <li class="chapter"><a href="#displays">Displays</a></li>
 <li class="section"><a href="#spatial-spectrogram">Spatial spectrogram</a></li>
@@ -391,42 +391,32 @@ math {
 <li class="chapter"><a href="#how-imagecontrol-combines-the-bands">How ImageControl combines the bands</a></li>
 <li class="section"><a href="#band-gains-and-full-band-width">Band gains and full band Width</a></li>
 <li class="section"><a href="#band-pan">Band Pan</a></li>
-<li class="section"><a href="#spectrogram-analysis">Spectrogram analysis</a></li>
+<li class="chapter"><a href="#spectrogram-analysis">Spectrogram analysis</a></li>
+<li class="section"><a href="#why-the-bass-appears-later">Why the bass appears later</a></li>
 <li class="section"><a href="#how-the-spectrogram-places-and-colours-a-sound">How the spectrogram places and colours a sound</a></li>
-<li class="chapter"><a href="#glossary">Glossary</a></li>
 <li class="chapter"><a href="#crossover-design">Crossover design</a></li>
 <li class="section"><a href="#how-the-bands-fit-back-together">How the bands fit back together</a></li>
 <li class="section"><a href="#linear-phase-crossovers">Linear-phase crossovers</a></li>
 <li class="section"><a href="#minimum-phase-crossovers">Minimum-phase crossovers</a></li>
+<li class="chapter"><a href="#glossary">Glossary</a></li>
 </ul>
 </nav>
 <main>
 <h1 id="imagecontrol-user-guide">ImageControl User Guide</h1>
-<p>You can bring the bass to the centre and spread the cymbals out to the sides without widening the vocal in between.
-ImageControl splits the sound into four frequency bands so you can adjust the width and position of each one.
-The spatial spectrogram shows you where each frequency sits in the stereo image.</p>
-<p>Use ImageControl on an individual stereo track, on the stereo bus or when mastering.
-This guide covers ImageControl and ImageControl RS. Both versions have the same controls and sound.</p>
-<h2 id="quick-start">Quick start</h2>
-<ol>
-<li>Insert ImageControl on a stereo track or the stereo bus, before the limiter.</li>
-<li>Loop a loud passage where the bass, lead and cymbals play together.
-Listen for the position of the lead and how far the cymbals spread around it.</li>
-<li>Solo <strong>Low</strong> and move the first crossover until you hear the bass notes you want to narrow.
-Clear Solo, centre the band's <strong>Pan</strong> and turn <strong>Width</strong> down towards 0.00.
-Stop when the bass sits where you want it.</li>
-<li>Try <strong>Width</strong> around 1.20 on <strong>High</strong>. Listen for more space around the cymbals without pulling the vocal apart.</li>
-<li>Press <strong>Mono</strong>. Can you still follow the bass line and hear the ends of the cymbal hits?
-Press <strong>Mono</strong> again to return to stereo.</li>
-<li>Switch <strong>Bypass</strong> on and off and adjust <strong>Output Gain</strong> until both versions sound equally loud.
-Check the left and right peaks in your host before rendering.</li>
-</ol>
-<p>At the default settings, the output matches the input bit for bit, apart from the delay.</p>
-<blockquote>
-<p>Recording or playing live? Choose <strong>Phase: Minimum</strong> in Settings.
-The default <strong>Linear</strong> setting adds about 90 ms of latency.
-See <a href="#filter-phase">Filter phase</a> for help choosing between them.</p>
-</blockquote>
+<p>ImageControl lets you adjust how wide a sound feels and where it sits between the left and right speakers.
+Use it on a single track, a group of tracks or a full mix, from sound design through mixing and mastering.</p>
+<p>You can shape the whole stereo image or work on one frequency range at a time.
+Three adjustable crossovers divide the sound into four bands.
+For example, you can bring the lowest frequencies to the centre while leaving the rest of the stereo image intact.
+Each band has its own width, pan and Mid/Side levels.
+You can also swap channels or reverse either channel's polarity in just that band.</p>
+<p>The spatial spectrogram shows where different frequencies sit in the stereo image, before or after processing.
+The correlation meters help you spot areas that might lose level in mono.
+You can listen to a band on its own, check the mono mix or hear just what your changes add or remove.</p>
+<p>ImageControl starts in <strong>Linear</strong> phase mode. At the default settings, the samples pass through unchanged,
+but you hear them a little later. For live monitoring, <strong>Minimum</strong> adds no delay.
+See <a href="#linear-phase-latency">Linear phase latency</a> for the delay at your sample rate.</p>
+<p>This guide covers ImageControl and ImageControl RS.</p>
 <figure>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 224" role="img" aria-label="Stereo input splits into four bands. Each swaps then inverts channels before gains, Width, Recover and Pan. The sum feeds the full band and output controls." font-family="system-ui, sans-serif" font-size="14" text-anchor="middle" fill="currentColor">
   <g fill="#3b8fd9" fill-opacity="0.12" stroke="#3b8fd9" stroke-width="1.5">
@@ -463,7 +453,7 @@ See <a href="#filter-phase">Filter phase</a> for help choosing between them.</p>
 <p><strong>Low</strong>, <strong>Low Mid</strong>, <strong>High Mid</strong> and <strong>High</strong> each have the same controls.
 Solo a band to hear what falls inside it, then listen to the whole mix as you adjust it.</p>
 <div class="table"><table><thead><tr><th>Control</th><th style="text-align: right">Range</th><th>What to listen for</th></tr></thead><tbody>
-<tr><td><strong>Mid</strong></td><td style="text-align: right">Off, −60 to +12 dB</td><td>Turn up what you'd hear in mono. Listen for the lead vocal coming forward.</td></tr>
+<tr><td><strong>Mid</strong></td><td style="text-align: right">Off, −60 to +12 dB</td><td>Adjust the part you hear when the left and right channels are averaged to mono.</td></tr>
 <tr><td><strong>Side</strong></td><td style="text-align: right">Off, −60 to +12 dB</td><td>Adjust the difference between channels. Off removes Side before Recover and Pan.</td></tr>
 <tr><td><strong>Width</strong></td><td style="text-align: right">0.00 to 2.00</td><td>Try 0.00 for mono before Pan, 1.00 to leave Side alone or 2.00 to double its amplitude (+6.02 dB).</td></tr>
 <tr><td><strong>Recover</strong></td><td style="text-align: right">0 to 200%</td><td>Bring some of the room sound back into the centre after narrowing the band.</td></tr>
@@ -475,19 +465,20 @@ Solo a band to hear what falls inside it, then listen to the whole mix as you ad
 <p>Use <strong>Side</strong> when you want a level change in dB.
 If you want to narrow a band but keep some ambience in mono, lower <strong>Width</strong> instead.
 Start with <strong>Recover</strong> at 0% and bring it up while listening in mono.
-Try a gap between vocal lines where you can hear the reverb tail on its own.</p>
+Listen for detail that fades away as you narrow the band, then check how much of it returns.</p>
 <p>Recover adds no signal at Width 1.00 or above, with Side off or when the band has no Side content.
 In Minimum mode, a nonzero Recover setting can still change phase across the mix.
 See <a href="#width-and-recover">Width and Recover</a> for listening examples and the maths behind the controls.</p>
 <p>On stereo input, three switches let you correct the channels in just one band.
 You'll find them above the Mid, Side, Width and Pan values even when the strip is compact.
 Expand the strip for Recover and Link, and in ImageControl RS for the band's Solo button too.</p>
-<div class="table"><table><thead><tr><th>Switch</th><th>Icon</th><th>What it changes</th></tr></thead><tbody>
-<tr><td><strong>Swap L/R</strong></td><td>Opposing arrows</td><td>Exchanges the left and right channels after the band split.</td></tr>
-<tr><td><strong>Invert Left</strong></td><td>Slashed circle marked <strong>L</strong></td><td>Reverses the polarity of the left channel after Swap.</td></tr>
-<tr><td><strong>Invert Right</strong></td><td>Slashed circle marked <strong>R</strong></td><td>Reverses the polarity of the right channel after Swap.</td></tr>
-</tbody></table>
-</div>
+<figure>
+<img alt="" style="display:block;margin:auto;max-width:100%;max-height:20rem" src="data:image/png;base64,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">
+<figcaption>From left to right: Swap L/R, Invert Left and Invert Right.</figcaption>
+</figure>
+<p><strong>Swap L/R</strong> exchanges the two channels first.
+<strong>Invert Left</strong> and <strong>Invert Right</strong> then reverse the polarity of the selected channel,
+turning peaks into dips and vice versa.</p>
 <p>For example, with <strong>Swap</strong> and <strong>Invert L</strong> on, you hear the original right channel on the left with its polarity reversed.
 All three switches act before the Mid and Side gains, Width and Recover.
 On mono input the switches are unavailable, but you can still adjust Mid and solo bands.</p>
@@ -501,8 +492,8 @@ Double-click the line to reset it. Neighbouring crossovers stay at least a third
 <tr><td>High Mid and High</td><td style="text-align: right">5 kHz</td><td>High Crossover</td><td>Crossover 3</td></tr>
 </tbody></table>
 </div>
-<p>If widening the cymbals also spreads the singer's S sounds, solo <strong>High</strong> and move the top crossover up.
-Listen for the point where you hear less of the voice but still hear the shimmer of the cymbals.</p>
+<p>If widening <strong>High</strong> affects more of the sound than you intended, solo it and move the top crossover up.
+You'll hear the lower frequencies drop out of that band. Clear Solo to check the result in context.</p>
 <h3 id="full-band-controls">Full band controls</h3>
 <p>The panel on the right adjusts the mix after the four bands come back together.
 Click the chevron or turn on <strong>Show full band controls</strong> in Settings to open it.
@@ -515,6 +506,10 @@ Hiding the panel leaves its settings in effect.</p>
 </div>
 <p>If none of the band pans seem to move the sound, check full band <strong>Side</strong> and <strong>Width</strong> first.
 Turning Side off or setting Width to 0.00 removes the differences you just created.</p>
+<p>To hear how the two Width controls interact, solo a band with audible Side, centre its Pan and set the gains to 0 dB.
+Turn on <strong>Recover</strong>. Set the band's Width to 0.80 and full band Width to 1.25.
+The original Side level returns, but the recovered sound stays in Mid.
+Reverse the two Width settings and you get the same Side level without recovery.</p>
 <h3 id="header">Header</h3>
 <div class="table"><table><thead><tr><th>Control</th><th>How to use it</th></tr></thead><tbody>
 <tr><td><strong>Undo</strong> and <strong>Redo</strong></td><td>Step through your edits. These exclude host automation and display settings.</td></tr>
@@ -528,19 +523,16 @@ Turning Side off or setting Width to 0.00 removes the differences you just creat
 </tbody></table>
 </div>
 <h2 id="filter-phase">Filter phase</h2>
-<p>A good way to choose <strong>Phase</strong> is to loop a kick drum with a little silence before each hit.
-Open <strong>Settings</strong> and try <strong>Minimum</strong> and <strong>Linear</strong>. Switch between takes, as the sound fades out and back in.
-Listen for when the kick arrives and how cleanly it starts.</p>
+<p>To compare the two <strong>Phase</strong> settings, choose a sound with a clear start and a little silence before it.
+Try <strong>Minimum</strong> and <strong>Linear</strong> in <strong>Settings</strong>. Let the sound fade out and back in after each switch,
+then replay the same section. Listen for when the sound arrives and how cleanly it starts.</p>
 <div class="table"><table><thead><tr><th>What you're doing</th><th>Try first</th><th>Why</th></tr></thead><tbody>
 <tr><td>Recording or playing live</td><td><strong>Minimum</strong></td><td>You hear each note as you play it, without an extra delay from the plugin.</td></tr>
 <tr><td>Mixing or mastering</td><td><strong>Linear</strong></td><td>It delays the bass and treble by the same amount, so their timing stays intact.</td></tr>
 <tr><td>Mixing the processed track with the original</td><td><strong>Linear</strong></td><td>With delay compensation on, the two copies line up. If the bass sounds thinner together than apart, check that setting in your host.</td></tr>
-<tr><td>Shaping drums or bass</td><td><strong>Compare both</strong></td><td>Turn one band down and listen just before the hit. If you hear a faint swell there, try Minimum.</td></tr>
+<tr><td>Shaping sharp attacks</td><td><strong>Compare both</strong></td><td>Turn one band down and listen just before the hit. If you hear a faint swell there, try Minimum.</td></tr>
 </tbody></table>
 </div>
-<p><strong>Linear</strong> needs about 91 ms of audio at 48 kHz, even when you press the plugin's Bypass button.
-Your recording software can line up the other tracks during playback. It can't play a note you haven't played yet.
-That's why a mix can sound in time on playback but feel late while you're recording.</p>
 <p><strong>Minimum</strong> doesn't need to look ahead. It can shift the timing of some frequencies more than others,
 especially near the point where two bands meet. You may not notice this until you mix in an unprocessed copy.
 Both modes can leave a faint sound after a hit. Only Linear can also produce one before it, called <strong>pre-ringing</strong>.</p>
@@ -561,14 +553,27 @@ Both modes can leave a faint sound after a hit. Only Linear can also produce one
 </svg>
 <figcaption>The same hit with the bass below 200 Hz turned down by 12 dB. Look just to the left of the main peak to see pre-ringing.</figcaption>
 </figure>
+<h3 id="linear-phase-latency">Linear phase latency</h3>
+<p><strong>Linear</strong> delays the whole signal by the same amount, including when you use the plugin's <strong>Bypass</strong> button.
+The table shows the delay the plugin reports to your host. It doesn't include your audio interface or other effects.</p>
+<div class="table"><table><thead><tr><th style="text-align: right">Sample rate (kHz)</th><th style="text-align: right">Delay (samples)</th><th style="text-align: right">Delay (ms)</th></tr></thead><tbody>
+<tr><td style="text-align: right">44.1</td><td style="text-align: right">4352</td><td style="text-align: right">98.68</td></tr>
+<tr><td style="text-align: right">48</td><td style="text-align: right">4352</td><td style="text-align: right">90.67</td></tr>
+<tr><td style="text-align: right">88.2</td><td style="text-align: right">8448</td><td style="text-align: right">95.78</td></tr>
+<tr><td style="text-align: right">96</td><td style="text-align: right">8448</td><td style="text-align: right">88.00</td></tr>
+</tbody></table>
+</div>
+<p>Your host can line up the tracks during playback, but it can't compensate for the wait while you're monitoring live.
+Choose <strong>Minimum</strong> for live input. It adds 0 samples (0 ms) at all four rates.</p>
 <h3 id="how-much-should-neighbouring-bands-overlap">How much should neighbouring bands overlap?</h3>
 <p>A crossover doesn't cut the sound in two at a single frequency.
 If you set it to 100 Hz and solo the low band, you'll still hear some notes above 100 Hz.
 <strong>Slope</strong> controls how quickly those higher notes fade out of the low band.</p>
-<p>Start with <strong>24 dB/oct</strong> in Minimum mode. If narrowing the bass also narrows too much of the guitar, try <strong>48 dB/oct</strong>.
-Solo the bass to hear which parts of the guitar still come through, then clear Solo and listen to the whole mix.
+<p>Start with <strong>24 dB/oct</strong> in Minimum mode. If narrowing the low band also narrows too much of the range above it,
+try <strong>48 dB/oct</strong>. Solo the low band to hear the difference, then clear Solo and listen to the whole mix.
 A steeper slope separates the bands more sharply but also shifts phase more near the crossover.
-<strong>Slope</strong> doesn't change Linear mode.</p>
+In <strong>Linear</strong> mode, <strong>Slope</strong> has no effect. To keep more of the sound above the split out of the low band,
+move the crossover down instead.</p>
 <p>One octave up means twice the frequency.
 Well above a 100 Hz crossover,
 the low band passes a 400 Hz tone about 24 dB more quietly than an equally loud 200 Hz tone at <strong>24 dB/oct</strong>.
@@ -577,14 +582,45 @@ Those numbers describe each band on its own. They don't mean the whole mix gets 
 <p>See <a href="#crossover-design">Crossover design</a> for the curves and calculations.</p>
 <h2 id="displays">Displays</h2>
 <h3 id="spatial-spectrogram">Spatial spectrogram</h3>
-<p>Follow a familiar sound through the plot. A centred kick usually lights up near the left end, halfway up the display.
-A hi-hat panned left appears higher up and farther to the right.</p>
+<p>The plot uses height for stereo position and horizontal distance for pitch.
+For example, a centred 100 Hz tone appears near the left edge, halfway up.
+Pan it left and it moves up. Raise its frequency and it moves right.</p>
 <div class="table"><table><thead><tr><th>Read the plot</th><th>What it shows</th></tr></thead><tbody>
 <tr><td>Left to right</td><td>Frequency, from 16 Hz to 20 kHz. Analysis starts at 20 Hz.</td></tr>
 <tr><td>Top to bottom</td><td>Stereo position, from the left channel through the centre to the right channel.</td></tr>
-<tr><td>Brightness</td><td>Relative level. Brightness adapts to the music, so use the meters for absolute levels.</td></tr>
+<tr><td>Brightness</td><td>Relative level. Brightness adapts to the signal, so use the meters for absolute levels.</td></tr>
 </tbody></table>
 </div>
+<figure>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 221" role="img" aria-label="Example spatial spectrogram in Frequency colours. A 100 Hz tone is centred, 1 kHz is towards the left and 8 kHz towards the right. The narrow blue profile sits at the far left." style="max-width:34rem;margin:auto" font-family="system-ui,sans-serif" font-size="16">
+  <defs>
+    <radialGradient id="plot-low"><stop stop-color="#fff7b3"/><stop offset=".23" stop-color="#ffc11a"/><stop offset="1" stop-color="#ff9412" stop-opacity="0"/></radialGradient>
+    <radialGradient id="plot-mid"><stop stop-color="#d9ffd0"/><stop offset=".27" stop-color="#42ff37"/><stop offset="1" stop-color="#31ed25" stop-opacity="0"/></radialGradient>
+    <radialGradient id="plot-high"><stop stop-color="#badcff"/><stop offset=".28" stop-color="#428dff"/><stop offset="1" stop-color="#3373ff" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect x="65" y="10" width="420" height="180" rx="6" fill="#050608"/>
+  <g stroke="#aab0b9" stroke-opacity=".25" fill="none">
+    <path d="M65 55H485M65 145H485M173 10V190M309 10V190M431 10V190" stroke-dasharray="3 5"/>
+    <path d="M65 100H485" stroke-opacity=".5"/>
+  </g>
+  <path d="M65 19Q66 43 76 49T81 57Q65 65 69 82Q70 91 84 96T83 104Q64 110 68 132Q70 140 73 143T70 149Q65 154 65 181" fill="#76a8da" fill-opacity=".3" stroke="#76a8da" stroke-width="1.7"/>
+  <g fill="currentColor" text-anchor="end">
+    <text x="56" y="25">Left</text><text x="56" y="105">Centre</text><text x="56" y="189">Right</text>
+  </g>
+  <g fill="currentColor" text-anchor="middle">
+    <text x="74" y="213">16 Hz</text><text x="173" y="213">100 Hz</text><text x="309" y="213">1 kHz</text><text x="431" y="213">8 kHz</text>
+  </g>
+  <text x="103" y="36" fill="#a6d1ff">Profile</text>
+  <path d="M96 31H78L72 42" stroke="#a6d1ff" fill="none"/>
+  <ellipse cx="173" cy="100" rx="34" ry="17" fill="url(#plot-low)"/>
+  <ellipse cx="309" cy="55" rx="25" ry="13" fill="url(#plot-mid)"/>
+  <ellipse cx="431" cy="145" rx="17" ry="9" fill="url(#plot-high)"/>
+  <g fill="#dce0e5" text-anchor="middle">
+    <text x="173" y="82">Centred</text><text x="309" y="35">Towards left</text><text x="421" y="127">Towards right</text>
+  </g>
+</svg>
+<figcaption>The 100 Hz tone sits in the centre. The 1 kHz tone leans left and the 8 kHz tone leans right.</figcaption>
+</figure>
 <p>Position depends only on the level difference between channels.
 A sound that's equally loud in both channels sits in the centre even if the channels are opposite in polarity.
 If it sounds wide in stereo but vanishes in mono, check the phase colours and correlation meters.</p>
@@ -776,42 +812,58 @@ If you see red near the centre, press <strong>Mono</strong> and listen for a not
 </svg>
 <figcaption>Phase coherence colours. Red warns of cancellation, especially at equal channel levels.</figcaption>
 </figure>
-<p>If the kick and hi-hat sound together but the bass appears later, trust your ears.
+<p>Low and high frequencies can start together even if the lows appear later on the display.
 The display needs a longer stretch of audio to resolve low notes.
+If you're following a fast pan in the bass, loop the passage and watch the same frequency on each pass.
 See <a href="#spectrogram-analysis">Spectrogram analysis</a> for the timing table
 and how the display calculates position and colour.</p>
 <h3 id="position-profile">Position profile</h3>
 <p>Turn on <strong>Show position profile</strong> in Settings to see where the mix carries the most energy.
-The curve occupies the 16 to 24 Hz strip at the left of the plot, but it covers the whole frequency range.
-Read its height just like the spectrogram: left at the top, right at the bottom.</p>
-<p>The curve extends furthest at the loudest position. The lines mark steps of 12 or 24 dB below that level.
+The blue strip at the left edge of the spectrogram combines all frequencies at each stereo position.
+Read it from top to bottom just like the plot: left, centre, right.
+Inside the strip, the further the curve reaches to the right, the louder that position is.</p>
+<figure>
+<img alt="" style="display:block;margin:auto;max-width:100%;max-height:20rem" src="data:image/png;base64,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">
+<figcaption>Follow the three tones from the spectrogram example. The 1 kHz tone peaks near L, 100 Hz at C and 8 kHz near R. The centre reaches furthest.</figcaption>
+</figure>
+<p>Here, 0 dB means the loudest position in the mix, not the clipping point.
+The vertical lines mark steps of 12 or 24 dB below that level.
+On the logarithmic scale the strip spans 16 to 24 Hz. On the Mel scale it stays the same width as you resize the plot.
 Increase <strong>Profile range</strong> to see quieter positions.
-Try switching between <strong>Pre</strong> and <strong>Post</strong> during a chorus.
-If the curve grows on one side, listen for which instrument is pulling the mix that way.</p>
+Compare <strong>Pre</strong> and <strong>Post</strong> over the same passage.
+If the curve grows on one side, solo each band in turn to find which range shifted the balance.</p>
 <h3 id="correlation-meters">Correlation meters</h3>
 <p>Each band meter reads from −1 to +1 after Pan and Solo.
 The full band meter reads the sum after the full band controls but before Output Gain, Delta and Mono.
 That's why pressing <strong>Mono</strong> doesn't necessarily send the meters to +1.</p>
 <div class="table"><table><thead><tr><th>Indicator</th><th>How to read it</th></tr></thead><tbody>
-<tr><td>Line</td><td>Current correlation</td></tr>
+<tr><td>Line</td><td>Current correlation. The line turns from blue to orange below zero.</td></tr>
 <tr><td>Yellow highlight</td><td>Recent trend. The number follows this trend unless you turn off <strong>Smooth correlation numbers</strong>.</td></tr>
 <tr><td>Trail</td><td>Range of recent readings</td></tr>
 </tbody></table>
 </div>
+<figure>
+<img alt="" style="display:block;margin:auto;max-width:100%;max-height:20rem" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAeYAAABbCAIAAAAp0rGHAAAQpklEQVR42u3dfXQTZb4H8N8zSZukUCbtSJsKpvakKcth2wKFZW9LLSpbC3RvxbO94JF6yxH2sMdFvVyvevGI6+Xo9bocV1Y5y5X1wCKLL7i6XEW79a1ubXd5lbbKS9McbADbpKRNKCVJ28xz/3jKbGxRS7CvfD97zpoMyUzyzPQ7z/zmmQlLVCYTAACMBRKaAAAAkQ0AAIhsAABENgAAILIBAACRDQCAyAYAAEQ2AAAgsgEAENkAAIDIBgAARDYAwLimM8VNiPrNtnR74W1LcubM+8H0GcFgoKO9fZg//d3lq29Ms508cSyK9yqKUrpsxZnTzYFAANsBAIwJ+qjfuXrN2py587SnNy+87fDB/du2Pj+cnz43v8DVfGrvW3uieO/CwsW5+QVEtHPHNmwHADCeI/ve+x/MzJrZUH+0Yt9eZ5NDUZTlK1bmzJ0XCgZHbQKWLC2VZbP28T6ofNdgMNbVHcFGAACaZXeW2ewZRNTm8by5Z7fX6x3kG/PyF8ycPUeW5WAo6GxsHNiVLFlaasvIMBqMbR7PRx9UOJscNDy17Lz8BZlZMxsbj2/ZvEks1ev1btm8yd3akptfoCjK6FwTMzKzRLda8Hq9O3dsq/vsMLZRABDWb9j4T3k3tXk8Z1yudHvGY088PchAK1laWla+SpblMy5XKBhaVFyyes3afmWJRcUloWBIzHntAw9lz8oZpl72zNlziOjDyop+052OxmRLSs7cH1dW7KNL9eL5N90iy+ZQKHjo4N8j9ypan1c8qPm0ypIyxWazaw+cTkdNdZV4cWHREovleiKqqzvy7SGbPSsnO3s2Efn9vk//+pHYQ4pFyLKZiO4uX+33+/a+tceWbs+bvyByKURkS7fPmftjg8EY+XYxXbz4xLEG8Y36vQAAxpB+x9zaRGtq2ss7fi8yQVGUx554evmKlVs2b/rOGd58a2Fj4/Fn/+dJunSaLTe/QOtK29LtOXPnaaVjRVEeWv+rWwuLougyRhPZsiwT0cCF1XxaRURdXV1azi4uvt1oMl222D0jM8uamjbVarWmphGR0+mw2ey5+QXaFCKqqa5SFOW+dY8kW1LoUvG6of7oZVtQUZR/XbUmI2N6ZCNuf2lr3WeHk5Itk5OSDAYjEU21Wg0eIxFZUqaITrcW2aKVI9/+8YeV4uhGvPi65KTSZXdp3yh3/k3PPPUrpDbAmCPyp19k2zIy/L4OLRC8Xq/DcdJqTaVBjGU4cuiA0/mPLqnT6cjNL7CkTBGRbUmZQkTHvmjQ5uz3++RJ5mHqZSclWS473dnk0PrRtnT74uLb/X7f88898y3FboPB+OaeV7q6uk4ca7DZ7GLm772z99y5ttaWs0R037pHZNms7ffEOc+SpaUD60RLfnpHRsb0jz/4y2uvvCyqN2Xlq8R+TOwn1m/YaE1Ne+q/Hrvshy8sWiL2B6/u2u71em3p9rtX/nxRccm5c23aKoycv8j3hYWLxVMAGOuMBqPf74vMBLt9mtZF+xaiyvq19LfZiUiEmPbAZrNrYSLLZrenlYanlj2Y71C0pMRoMlVW7Issdvt9HbPn/CjyZTu3v1hZsa+mukrrq4qObU11lbPJUVi0JNmScuTQAe17btv6fDAQmJGZNXCJfr+vtvoTLUBrqqtczaciO93f7tafFAUDAZHXYvezc/uLRDQvN097zeGD+7X573v7TSISpykAYJxZvWbtHaV3Rib4YGTPysnLXyD6c4cP7te6sM4mx+GD+3PzC1avWVtYtGTdw48aDMaBteWh6mUHA4HvTG1ZliMPMYQmR2PO3HnZs3K0osrAc6bnzrVpj0X9Oje/ILJeIfrmA5co+t15+QvE/k3sx66g2mNOaKg/GlnlcDY53K0t1htu1KaEgsHI/So2a4CxZetLuy77VDuOF1WO+9Y9YjQaf/fCb7KzZ2tV2cFY8tPbRV3X7+s4sL828p8O7K9Nt2fkzJ0nxkY31B+NbuxDNJHt8bRq5eZvYk1NczWf6jdRRN7EifGDXNBUq5WIaqs/GeT+7Y6fLU+2pLhbW0Kh4DclO33DGBgi6vT7+3/gUHAwhxQAMCZoYTIjM0s2J2hPtQqGLJsfe+Jp1+kvf/vsVq/XK8YyDJ6ou4qy6sp71mx8/BHRt1MUZeU9a1ynvxRnv/LyF5Quu2v1mrVRXMgSTWT7/X4Rkf32EpFjMFzNpwZ2cg1GIxFduNA5yAW1eTzW1LTvHCWi7d9k2fy7F36jvVgUrwezoJrqqrLyVfGy3P8DG4xBXBsJMF5oFef1GzbK5oSBF5GIHL/Ki0ucTY4333j1F7/8t/k33SKO/hcWLjaaTHv/9LpI8JrqKjHa4orGfVPUteyjRw4R0a2FRTSgfp2bXzBhwgQR67I5QfReNen2jGAgMPjDAY+7lYj67ehs6fZv6td7PK2RMx98L1scyNjt0yLHYNrS7cmWFNfpL7GhA1wL/H6/39cRmdfxsuz3dQzmEH/9ho2RcXfG9SURGY3GyCwaWAeear2RhuH0Y011VUP90YyM6ffe/6DIOEVRlt1Zlpk109V8SgzKrti3NxgIFBYtEQmrKMq99z8omxOOHDow+AV9+tePxBnLkqWlWgVj7QMP3V2++rKZa01NE61mS7ffe/+Dly1CfdPA+A/frzCaTMtXrBQvEIc2RLS/tgabMsC1wHHyeGRHU1EUu33aFw31NGBM97qHH428EOaM68ukJEvkUIWFhYuJ6MSl2x+1tn5FRMvuLIus+l5R//VqL1jfsnmTuGY985nN2kRX86n/3fKcdmjw7jt/Xlx8+3/85+MUMeLiio44vF7v7l077vjZ8kXFJYuKS8REd2uLGK3Rz+5dO1bes6asfFVZ+SqR4H5fh2xOUBRFHHqccbmsqWlPPrPZ1Xxq4FC/yop9Fsv1ufkF2jcKBgLvvbO33xlUABgH9r3954En1Sor9tmnTS8rXzVz9pzuUGjGD7P8ft/AtJk950fJlpRzbo8WuF6v9+MPKxcVlzzx5K/PnHZNTkqypqZFnmAUc7554W1TrNZO//l0e4ZsTnhzzys0nHfyO7i/9vixhu5QqOXs2SbHyYp3337jtT9G3hXP2eQ4uL+2O9Td5nY3OU6+8dofP6h8T/vXxMTr2tzuuqP/uMXHxPhJXZ2dx481RN4R0N3aUvXR+93doY729tOu5oMH/vbSi1u0pSQmKqddzeJOfu7WloP7ayUmtZw9+3lD3QubNwUCga7OzrY2t5hh3dEjOp2uze1uPHnc2eSIjY1hxJxOx2lXX+mj7ugR7Rt93lC36w/bPjtySPzTwBf3WzoAjCHu1pbIv+XIWNPpdJNkc9zECcc+r3/l0qjfSLGxsboY/d9qq92tLdrEkyeOHT/WMHFifMr117d5PB++X/Gn13cPnPOECRMTFcXpaHx19x8OHfh7FJ+cJSqTsf4AAAg/cQAAADQa7pcN4wZjjDGJSRJjTNLpdDq9pJMY00s6SZJ0TCBGjEW+i6Phhnq9EDGJEVFf6zMi4kz8lxiTSGIkMcYYSYxJjEhifVMuPeBEXOWq+H+VVOLiqapy4qRyrqrEORdrk3NOxDjnnBPnREQq59/XFyHi4n+cq6rKOVfVcJir4XBYVdVeNRzmqqqqYc6xWaGXDTAm96PEJMZGas/IiDEuSQwrApENAGNpzwGIbAAAINSyIaqelCTp9bH62Fi9PjbWFGc0xcWaTLExcTGG2JgYgxQTs266zh7/tSP055v0TRdG9f7+uSfXE9EDjz41pru3jIiYqAUTY0S876mYLjFR5ibGSBKvlEgiYoyyUyn7BhbqpUOnyOnuK0+rRFwlzkhViYg4J7Wvhs366tmMOOfEGWei+Nz3sqvGiRNXucrD4d6e3t5wOBzqDgZ7goFQKBgKXuwOXOwOBXpCAVVVqa+qDohsgGvGnDQ2yURElB0mpxvtQSiMAMDoNenSDSiTZTQGIhsAAGjsFEaMprj4SQmxBqNOh9LK2N8IYmJjDCaDaYLBFBc3SZ4w0WyMjzcZ42MMphiDUR8bEx86QOFzkW/5way8BP0YuG527s3/PBbXCOecMZIYl3hYkrhEYR0RYyrjKmOqRJyRKkmqnoV1rCeGwjoprOdhJvXEMFWisJ6FifpuAB0bI/3LLSm9XK9yXS9JYR7Ty6Uw14dJ16vqw6RTVaYyfZgTEVNJx7kUJk6kD3NJZXpV5UTsauvYTAzJVnm4t7enJ9zb29sTDAYCwYsXgl2dgS7/xfP+rk5foNPHuRizrY7jP7dwuLc7FOw83xEMXBymyDYnTp4kJyLpAGgITz+qEiNGfESGZnOxV6CweulkJ3xfdDq9KW6iKW7ieX+7r71tyAsjRlMc8nq8wnn60dPNZqNjbUjYKIbMJDnRaIob8siOn5SAtga4Fq5gwWC7oRZFnF5xZMdeyU+9wJi7qQX63qOkl402uBZEEacYMQIAQON2kF93KIhWu7Zq2Tj5hFt7wNCIIk6vOLI7z3egoQGuhcIIw55jiEURp1cc2cHAxfP+drT1NVTLhpEIS35Va+N7S3wVG8WQOe9vj2JodjTjsn3tbcFAFy6lARjKfrakEpc44+yKU5Nddc4yYipJKulw9pnGwaU0oq8d3fJgFJJ0um+/k1/+dJ3l679GfeKzmlF+J7+7Fv6QiA5+/H/X4J38YmPolz/pS+3uHvX1j87gTn64xwgAjNa/ahQzENkAMFaEeuh8oO+x24/2QGQDwOh26BT3dtJXHVTnQmOMKyxRmYxWwC+s4xfWR+PP9TLGiHNiI/AL66KsfekpfmEdvWwAAEBkAwDhZieEnzgAgOHNSs5HbPAHJ05MRWAjsmF0/gYK52FSw0REPWgPAEJhBAAAENkAAIhsAABAZAMAACIbAACRDQAAiGwAALgyOlPchO9xdoqiFBYVnzxxDC0LIyV7Vs5tRcXZM3OSLSnOJgcaBEaVwqIlRNTR3j7Cl9Lk5S+YOXuO3T7NaDLtfWsPVgyMiPUbNlpT0yI3y98++7TX60XLwMiypdtvWViUbs+QzQkv7/h91J0J/ffyUX7+i/tkc0IwEMCKgRF0d/lqa2pabfUnO3dsI6KSpaWLikuWr1i5ZfMmNA4Mg5KlpbJsFpvfZXsSfl/HyNeyLSlT/H7fe+/s3fj4Ix5PK1YbjJQZmVl+X4f2B7P3rT2Njcczs2aiZWDYtsDc/IKB02XZ/PEHf/n1fz/xRUM9jfg9Rmqqq2qqq7C2YMTJ5oTGxuORU865PRkZ0/PyF2AThRH08L+vFQ/y5i/AiBGAvrK1yGg0BRDu5AcAAHS5k3mWlCniscFg1HoPRHThQmfdZ4cR2QAAo+bwbv6CfvXrsvJV4oGr+dTIR3a/QVRr7lmBdQYA1yyn0xF5+lE2J9RWfyKe+v0+GvHCyBcN9Wdc+NFmAACir4+/WL9ho2xOGDjIbyQjG5fJwKj9yykrX3VdchKaAgj3GAEY/dytLdYbboycMtVqFWmOxgFENsDocuTQAaPJdO/9D9KlS9GsqWkN9UfRMjA8vmio1wrZhEF+APRdVbup1tTMrJlbX9ql9btf3bUdLQPDtgXS2BqXjZOTMLK2bN6UPSsnO3s2EbW2flVZsQ9tAjTKhpe0tpyNeg4sUZmMdgQAINSyAQAAkQ0AgMgGAABENgAAILIBABDZAACAyAYAAEQ2AAAiGwAAENkAAIDIBgAYt/4ffaSyRXAn8xsAAAAASUVORK5CYII=">
+<figcaption>The orange line has dipped to −0.25, left of the white zero mark. The number still follows the yellow trend at +0.38.</figcaption>
+</figure>
 <p>If the line dips below zero, replay that passage in mono.
-Listen for a thinning snare or a bass note that drops out, especially if the yellow highlight stays negative.
+Listen for sounds that get thinner or disappear, especially if the yellow highlight stays negative.
 A blank reading can mean either channel is too quiet to measure. It doesn't mean zero correlation.
 See <a href="#correlation">Correlation</a> for help interpreting the numbers.</p>
 <h3 id="history">History</h3>
 <p>Turn on <strong>Show correlation and width history</strong> to follow a passage in the graph below the meters.
-The newest reading is on the right. Try comparing the last bar of a verse with the first bar of the chorus.</p>
+The newest reading is on the right. Look for changes in width as one section fades into the next.</p>
 <div class="table"><table><thead><tr><th>Trace</th><th style="text-align: right">Bottom</th><th style="text-align: right">Top</th></tr></thead><tbody>
 <tr><td>Yellow: correlation</td><td style="text-align: right">−1</td><td style="text-align: right">+1</td></tr>
 <tr><td>Blue: measured width (Side RMS divided by Mid RMS)</td><td style="text-align: right">0</td><td style="text-align: right">2 or more</td></tr>
 </tbody></table>
 </div>
+<figure>
+<img alt="" style="display:block;margin:auto;max-width:100%;max-height:20rem" src="data:image/png;base64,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">
+<figcaption>The centre line marks 1 for width and 0 for correlation. Replay the part where blue rises above it and yellow dips below, this time in mono.</figcaption>
+</figure>
 <p>The blue trace measures the sound, not the Width setting.
-It can rise when a pair of backing vocals comes in even if you haven't touched a control.</p>
+It can rise as the left and right channels become more different, even if you haven't touched a control.</p>
 <h3 id="peak-meters">Peak meters</h3>
 <p>The full band panel shows Mid peaks in blue and Side peaks in green, after all processing including Mono.
 These are sample peaks, not left and right channel peaks or true peaks.
@@ -821,48 +873,51 @@ Check your host's output meters too, especially after panning a band hard to one
 <tr><td>Thin peak marker</td><td style="text-align: right">1 s</td><td style="text-align: right">12 dB/s</td></tr>
 </tbody></table>
 </div>
+<figure>
+<img alt="" style="display:block;margin:auto;max-width:100%;max-height:20rem" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAPQAAAI0CAIAAAClOpM0AAAbqElEQVR42u3dfVDTd57A8a9FSXhKvAjEIinyKKAgD7YSRXRZpYqLeMpWkdU7zinHjs4dd97UGXt1Z9sbd+xsb7wbO7Xebd3DQcQit+pqz4dyFkGwRWtFEHkIVR5qDEYIUBNsr/fHr5vLgVi0EJL4fk3/SH5AGj558+WbRJJJAYEzBeCKnmMEIG6AuAHiBogbIG6AuEHcAHEDxA0QN0DcAHGDuAEXMdlhr9mC7O3SiXu3bty8eHzIR4PmLp4RnSSdvli8mxtyvIWviPOZPlUI8aBnwHC9o7v5K+J+eiGJP5VO+EybPjzusPnLn49IJG77ZB360zkypaf1SER6fNflts/2nWVb8mP5zZztPS1gyEHfoNlkZwcBicHRa16SKT0tvV93XW5rv9jUc6tbOv5i/jJW7jEQoV155Y//Zj07Z+mGKTI55dnBjBfDpBO1739s3Yokv7ZqWvj0gMRgVu4fxfBlvRBCM2eh7UF1SIwQoq+7i/jGm0zhIZ2w3WR31DS3X2xqv9jkG/48cT89c3+vEMLHN0AdFicd8Z4WIO22269XEd94622/J51I+tsVXr4+0ukvK25cOXD+yoHzDn630tHjfmh5IC3eM2NTrFsUadkeMOqJb7zVFVf163uFEOo5mqW/yU5+bVXUn78oeJx77HYmDUKI6REJf7p/GS2EuNN0Zer0mcRnBx//Y0n7xaZvzN8IIaaFT49Ij1/+21+Er4gj7jFw5Y//9tBilnYm3tMC/GbOFkJ8ea3CTeZBeXa6CQ6cP//rD5tOfX6v+Y4QQqb0jF7zkuMv4c7xDGX3rXohRGTyamlPYviyXt9ylebsaaC778Z/flb59vGqt09IG5WQ1BjiHgN6XZ0QwjcoUnrYRNqowA4Scpck5C6ZmRL1fwtN81f3W/VCiMnyybbHifspXT936EGf0cNH5eMbIIRoqj5JdvbxfEKIZkFE0P+P2E025fu7Qw0dgidxxmJn0qiZs0AI8VXT5f57PMJtJ19d0WkWREwN8l3+21/cre8QQrgrPNRzNEKInlvdA919xD0Gvvz8v6W4pS0K7HZX8qH54QsLZsmUnpoFEdbjPbe6ax3+35Y4bty6yx8LIe7duiGdvfXFJ9I/A7x+7pD4078WJD5hl4e664qrZqZEqULVQoiH5of3mrq6Lrc5/jWfxKu8QvDHCgBxA8QNEDdA3ABxg7gB4gaIGyBugLgB4gZxA4IXwhxzbm5u3oqpU6a4P/ec2xN94f/8z7cPHw72m3q+/fZbp5h7kjY5MipaCPH7D/Yzf9eP283NTeU7fdKkSU/zC+g5N5nMw91Xbuy+4/h95+VvDQkLb2yoNxj0zP+ZiNtbMfXpJms1adIkb8XU3vv3HOeb2rZ9R1dHR3FRofXIyozMkLDwosIDddcc6w/4XW/+DrTnnjLF3UEuZFxFRs9ubKjv7+9L0iYHh4Qy/2di5X7Sfd5IF7JqbfaQg8ePFjvOt+nnpxZC5G7OM5st/mr12dOnTp44Zv+rMXxKNVUXHORGfOb+QNi5ZOdsmq/9/pVpNZog6fSl6qriokK5XG6xWHa+vl0IsSZr3aLFqRMSN4+WOCVHWKdrqqvadDohROrStG7D3WtfXBVC6PXfvyZq7aVL0omy0pKUJalJ2uSa6soJn5L/9EDixg9r07W26VqFEAtTUvr6TLbtms1mTy9PRsSTOC5I19IcnzhP/OmRE7PZbP9l+xnh5qOY6iBXxctbMSaXM9Bvcpz59vf16XQtPffv2yzqLUna5EWLf/KSVhuf8OJ/f3ymuekm8xeu/bolY7Xnu3vHoV/ATpK6NM3Dw6Oh/rq0e2H+7LldR/m5MwyBPTdA3ABxg7gB4gaIGyBugLgB4gZxA8QNEDdA3ABxA8QN4gaIGyBugLgB4gaIGyBuEDdA3ABxA8QNEDdA3CBugLgB4gaIGyBugLhB3ABxA8QNEDdA3ABxA0LwJqvCjm8ZLL3le1+vqfTIIaPRyExYuV2k7LTlKz+/XFtVUeEul+VvKWAmxO0ikrTJn9ZcLD93pqa68lDhAX+1OiY2jrEQtyvwV6u7Ojul03EJ88xmc3jELMbyDO25d/zjG+N0yQVb/9pBvsfsnE1R0bMHLWaZTDax12TP3vddftqs3Hbi6eW5bfuOaX5+e97Z3WvqZSDP1sq965/eGpPLuXunwwEHvWr12orz5WWlJQ5yfYavr/7TA9lz44mZzWbbspUKpYnFm7hdg66lOSDw+3UxJjZOoZzaUH+dsfAkjis4e+aj3M15O9540zJo9vNTnz19qk3XyljGm5uPYqqDXBUvb8WYXM5Av8nRptxz//4XV6988+03vT33/+vUiU8vVTtgCq43f1ZuOzEajeXnzjAH9twAcQPEDeIGiBsgboC4AeIGiBvEDRA3QNwAcQPEDRA3QNwgboC4AeIGiBsgboC4QdwAcQPEDRA3QNwAcYO4AeIGiBsgboC4AeIGiBvEDRA3QNwAcQPEDQjeZNUhJGmTI6OihRC//2A/0yBu15GXvzUkLLyxod5g0DMN4nYdKzMyQ8LCiwoP1F27yjTYc7uUyOjZjQ31/f19Sdrk4JBQBsLK/QRWrc0ecuT40WLHuXp+fmohRO7mPLPZ4q9Wnz196uSJY44wpZqqC8SN0W4/FAql9WybTldTXSmEkMvlFotl5+vbhRBrstYtWpw6IXGzcjslh1qnH6n20iXpRFlpScqS1CRtstT9xE7Jf3ogcWNURlqPzWazp5cn8+EOpQvStTTHJ86zbl3MZrP9l222JRgXpUcO5W8p2PHGm5ZBs0YTdPb0KWYyTiYFBM50kKsyVnu+u3c6HH/uqUvTPDw8Guqvt+lamT8rt0spP3eGIbDnBogbIG4QN0DcAHEDxA0QN0DcIG6AuAHiBogbIG6AuEHcAHEDgr+hfCqTJk3i9oBrxv03vz00Jpfzes4iblewLQFxA2xLfozvvvuO2wOuGfe//sMGbg+wLQGIG8QNEDdA3ABxA8QNEDdA3CBugLgB4gaIGyBugLhB3ABxA4K/xHnmqVSqJanLmptu1l27aj2S9coGH6VCCNHYUH/yxDGmRNxOJiY2TrsgOXpOjBCiq7PTWnb+loJuw92qioppvtMWLU5VKJTFRYWMi7idSXjErL4+07/889t/+/evWQ/GJczzV6t3vbVTOqtQKAMCA5kVcTuZstKS4QfbdK2/2/8ew3km4k77hw/G5HJM1QeGHDl+tNgBR9+ma7Xdjs+NT7zwSbnd/u+r1mYPOVJTdYG4MaKVGZkKhdImX11NdeVovjB/S4GupZk7lMT9AxxznX6MvPytQojSI4cmdkr+0wOJGyN6iqU3L3+rr5//vnf3GI1GBih4EsdlrMlaR9ms3MIlH/xOWZJq6u3JfTXfevDMR6esT/GAuJ3J4aKDTTcbpNOdHbcPFx0c8gmdHbeZEnE7JdsHT4xG4ygfSwF7boC4QdwAcQPEDRA3QNwAcYO4AeIGiBsgboC4AeIGcQPEDRA3QNwAcQPEDRA3iBsgboC4AeIGiBsgbhA3QNwAcQPEDRA3QNwgboC4AeIGiBsgboC4AeKG4E1WMQZUKtWS1GXNTTdt3wA7dWlafOI8IURfr6n6YiXvjU3cwune5l27IDl6TowQoquz03o8SZu8avXaivPlXZ2dsXPjcjblvr3r10ajkYmxLXEa4RGz+vpM//LPbw85HhwS0t5+q6y0pKa6cv++vXK5PGJWNONi5XYmZaUljzxusVhk7nLrpkUIMTDQz7iIe0Sr1mYPOXL8aLFjXtXz5Wcjo2ZvLdh2z2AIDglruF5ntz338ClFZc0Zk0venf06cbuglRmZCoXSerZNp6uprnz8l3Qb7gZqNDKZTC6X9fWZJvDKT5G7s3I7Ooddpx+xfK7O8lEqdr6+XdqWvLbjV6P5eRinKcX+IoG4MaKTJ4490edP8/Pt6uiQThuNRoNBHxwSYp+42XNjfPX1mgICA613KP381I0N9RN1ZQ783XvEjTFz9sxHuZvzdrzxpmXQrFQoDQb9k679Y+iheZC48fQOFx1sutlgc4+zdefr25O0yQEzZgx55hLE7WQeuZ9mky14hhIgboC4QdwAcQPEDRA3QNwAcYO4AeIGiBsgboC4AeIGcQPEDRA3QNwAcQPEDeJmBCBugLgB4gaIGyBugLhB3ABxA8QNEDdA3ABxg7gB4gaIGyBugLgB4obgTVYxrlQqVdYrG3yUCiFEY0P98PfAjomNS1uRfuajU7yJMCu3k5Wdv6VACFFVUdHYUL9ocWp2zqYhn5ORuUajCfLy8mZcrNzOJC5hnr9aveutndJZhUIZEBho+wlrstZZBs0MipXb+bTpWn+3/72RPhocEhoXn1D2YcnEr3PyyWPyHyv3OFq1NnvIkeNHiyc2btstytz4xAuflP/fsv3zdTca6m0/Z6KmNGm5z5hc8rFX9xO3C1qZkalQKG2y1tVUV9p+Qv6WAl1Ls/UO5ZqsdTJ3eXFRIaMj7lGZ2HX6MfLytwohSo8csq7iLyUtKCo84CBTylyeR9wY0fDH+GzL9vXz3/fuHqPRKB15ecXP5HL55rxfWj9nfc7GhSkp7+zexSSJ22msyVo3pGwhRHFRoe2GZM/e9w8XHRyyjQFxO7SY2LiUJamm3p7cV/OtB3m+hrhdQWfH7cNFB4cfHHLkcNHBppsNjIu4nYnRaBzNZoMNieBJHIC4QdwAcQPEDRA3QNwAcQPEDeIGiBsgboC4AeIGiBvEDRA3QNwAcQPEDRA3iBsgboC4AeIGiBsgboC4QdwAcQPEDRA3QNwAcYO4AeIGiBsgboC4AeKG4E1WMU5UKlXWKxt8lAohRFdHh+1bvqcuTYtPnCeE6Os1lR45ZPvm8GDldgL5Wwrc5bKqiorPL9fOjU9ck7XOWnba8pWfX66tqqhwl8vytxQwK1ZuZ5KkTfZXq/e9u0daldXq6cGhodYPfVpzsfzcGSFE082GnW/+JiY2ru7aVYbGyu0caqorC7b+tXW/IZPJLRaLdNpfre7q7JROxyXMM5vN4RGzmBgr94hWrc0ecuT40WJH2HZHzIqOjIqOjJ5dVHhgyEezczZFRc8etJhlMtlETYm48TgrMzIVCqX1bJtOV1NdKZ2eEfjCwpQUmbvcYNDbfomnl+e27TssFsued3bnvprPDIn7cRxhnR6u7tpVaTO9tWBb2op068Z61eq1FefLy0pLJnxKmcvziBsjOnni2EgbEusSXnvp0vqcjdJps9n8ac1Fa9lKhbLRVM8YuUPpNGYEvrA+Z2NMbJx0NjIq+q7++52JrqU5IDBQOh0TG6dQTm2ov87EWLmdRt21qw3X63I25RoMepm7XKFUWu9Qnj3zUe7mvB1vvGkZNPv5qc+ePtWma2VixO1M9u/bGxMb90JQ0IMHD65eqbU+LNima93zzu64hHkeHh5l9SWUTdzOun4/8tkZo9EoPYkD9twAcYO4GQGIGyBugLgB4gaIGyBuEDdA3ABxA8QNEDdA3CBugLgB4gaIGyBugLhB3ABxA8QNEDdA3ABxA8QN4gaIGyBugLgB4gaIG8QNEDdA3ABxA8QNEDcEb7KK8aJSqbJe2eCjVAghujo6iosKbT+apE2OjIoWQvz+g/3MiridTP6WAlNfb1VFhaeXZ9rylRaLpay0RPpQXv7WkLDwxoZ6g0HPoIjbySRpk/3V6n3v7pHe8l2tnh4cGip9aGVGZkhYeFHhgUe+czaI29HVVFfWVFdaz8pkcovFIp2OjJ7d2FDf39+XpE3W679q07UyLuJ+nFVrs4ccOX602BG23RGzoiOjoiOjZxcVHpAO+vmphRC5m/PMZou/Wn329KmTJ45N1JSIG4+zMiNToVBaz7bpdNY1e0bgCwtTUmTuctu9tVwut1gsO1/fLoRYk7Vu0eJUu8XNyu2UHGGdHq7u2lVpY721YFvainTrJrv20iXpRFlpScqS1CRtsu0exp5TylyeR9wY0SPXXWlDYk229tKl9TkbpdNms9nTy5O5CZ7EcVIzAl9Yn7MxJjbu+zuRUdF39d/vTHQtzfGJ86xbGrPZbJ9lm20JxmxD0nC9LmdTrsGgl7nLFUql9Q5l6ZFD+VsKdrzxpmXQrNEEnT19inERt5PZv29vTGzcC0FBDx48uHqlVnrAWwhhNBp3vbUzdWmah4dH2YclPBRI3M66fo/0TE35uTPMhz03QNwAcYO4AeIGiBsgboC4AeIGcQPEDRA3QNwAcQPEDeIGiBsgboC4AeIGiBvEDRA3QNwAcQPEDRA3QNwgboC4AeIGiBsgboC4QdwAcQPEDRA3QNwAcUPwJquwh5jYuLQV6Wc+OiW94apKpcp6ZYOPUiGEaGyoP3niGCNi5XZWGZlrNJogLy9vqez8LQVCiKqKisaG+kWLU7NzNjEiVm6ntCZrnWXQbD0blzDPX63e9dZO6axCoQwIDGRKrNzOJzgkNC4+oezDEuuRNl3r7/a/x2RYuZ/AqrXZQ44cP1o88cv2z9fdaKhv07Xaxm09rVKp5sYnXvikfAKnRNx4nJUZmQqF0iZfXU11pbQhkbnLi4sKR/rC/C0FupZm7lAS9w9whHXalkqleilpQVHhgZE+IS9/qxCi9MihiZ1S5vI84saIHrn0vrziZ3K5fHPeL61H1udsXJiS8s7uXVLZvn7++97dYzQaGSBxO5niokLbDcmeve8fLjpo3a5QNnELl3xCJ2VJqqm3J/fVfOtB6/M7IG7nc7joYNPNBiFEZ8ftw0UHh3y0s+M2IyJuZyVtSIQQRqPRehqCJ3EA4gaIG8QNEDdA3ABxA8QNEDeIGyBugLgB4gaIGyBuEDdA3ABxA8QNEDdA3CBugLgB4gaIGyBugLgB4gZxA8QNEDdA3ABxA8QN4gaIGyBugLgBwVv1CSd9Y9W0Fem276SaujQtPnGeEKKv11R9sZJ3WGXldlYZmWs0miAvL2/pbJI2edXqtW2trVUVFUKInE25KpWKKRG381mTtc4yaLY9EhwS0t5+q6y0pKa6cv++vXK5PGJWNIMibicTHBIaF59Q9mGJ7UGLxSJzl0unpTV7YKCfWbHnHtGqtdlDjhw/Wjzxy/bP191oqG/TtdoePF9+NjJq9taCbfcMhuCQsIbrdXbbcw+fEnHjcVZmZCoUSuvZNp1Oenf3NVnrZO7y4qLC4V/SbbgbqNHIZDK5XNbXZ2KGrhl3f3ent++MH38hjrBO21KpVC8lLSgqPPCI5XN1lo9SsfP17dKnvbbjV9afh/E2fErL4rM91T4/8mK/1vcR9yP0dXf8+Lh7796ewG/h5Iljww++vOJncrl8c94vrUfW52xcmJLyzu5d0/x8uzo6pINGo9Fg0AeHhNgn7uEG7pp+fNz9d3qJ+xE++8N76X8fN9ld9tSX8M2g5fOT/+5ovxyLiwptNyR79r5/uOigVHBfrykgMNC6wPv5qRsb6ifqel47XLUkYq2bzO2pL+Fby7f1R6sdZ/JuPoqpDnJVLF/33f7iE4Xv83IvpduUJ0vc3GfUt16tPPhWj77dwTeCy9Mzrtdd6+i4LYQwGu8laRdqF6a8pNUu+clPjffv/ccHE/bDOThg7qpt8/GfKvORPTflyVY9S+8D40197ftnTV/dd5xRTwoInMk9D3tK0iY33WwwGo22RwJmzGhuusnTk8QNCJ7EAXEDxA0QN0DcAHEDxA0QN4gbIG6AuAHiBohbPNErh8TExnHDPws3x2R7/lPP2LlxPkqFxWJpa2155B+tiMe+LkJwaKgQ4p6h+/gfSm3/yegTSVuRLoSQ/nFpkjY5OCTE+iGTqbe66sJTX7LDSl2a9vXA10P+wOdZuDns9McKKzMyM/88y2wxd3V0THabnLQgefr0gKufXx7ll2/bviNiVlT7rVs9940Rs2al/GTpldpPHzx48BTXZEHyIiFEddUFIcSixUvmaxd+J77zUSh8FIr4hBfna5P1d+7c1d8RLvFiEivSM15ZvyE2LmFgoP963RePvDk8vbxefCnJJW8OO63cixantrQ07d3zjnQ2O2fTfO3C4POhQ17qYKQfDI0myPqnWdIf0ma9smH/vr1jct3e2b1L/OkPvQq2bU9bke4CfzSQpE1en7PR1Nuja22NS0gU//8Plp+Rm2Oyff78+4vPL7fpdMLmNQ/maxeq1c+PZprBoWGm3h7rb1Wj0ahraQ7UaJ7o98aMGZrBwcHLtZ8+5tOMRuPwFJyUXv/V8T8cLT93RgixJ+F92w9FzIqWy+W1ly65/M1hj7iNRuOQl+yQtlZ6/Vej+XKZTNZr6rXdQYaEhcvl8tH/DtVogtrbbwkhcjblCiEMBv1InxwSGnpXr3eBuNt0rSOVWlNdOWT/Pc13mhj1i1050c0x2c53jb28vINDQuZrF169cnk068QQf/lXeXEJiXf1+lFOU/odWnG+vKy0RLoC0kBtZedskk5ERc8WQpw4VvZMPV6hUqnmJy1ob7/1FL/9HfzmmDyGd1+StAuHLRJVtgWnrUjXaIKEEKbensf/SnrkbZC/pUAul/1u/3tzYmL91epRXavQMFNvjzRK6V758HVCenEFmbtcoZza3n6rv79POMn9xR8c+GhkvbLBXSYv+3C/690cYxa3t7eP9SU4bA8Ov68QHBKanfMXOZty397161E+0KNUKF/b8auOjtv73j1gNBrnxMSO8loN+R36+Hsw0hXL3ZwnvQSUgxvNwH9QXv7W6Dkxh4sOPtGPhLPcHGMWd921q6P8vdamaz1xrGxz3i+1CxeN8uFVhXLqpeqqR77W3tjuU2uqK1etXpukTZ6ol30aj4E/ZpMQPSfm7OlTT/rNOsvN8Zx9ttrbtu9I0iZbj3R23BZCyGSj2qj19ZpMvT22o/TxUZh6e0bztRaLRWnzypSwLXvZy+lnT5960qdvnOjmsEfcnR23/fzU8+bPtx5ZkrpMCNHcdHP4xLcWbBvyfGxLS5NCOdX6s6FSqULCwm+M7mXH2lpbFMqpKzMyrT9mfn7qx+5ik81mc9PNBuHqLwy07OX0ivPljy/b2W8OOz0UeOGT8mUvp+94482uzo5pfr4aTdAjX4t6blyiv1p9z2Cw/VD5uTNhYRHrczbGzo0bHByMjJ5t6u09/dEfxehemTIyevayl9Mjo2cLIR45ym3bd0gnNJogs9lcVHjA9Z6BH2L12p8LIYJDQ63fuxDinqH79x/sd6Wbw05Pvzc33bzZeMPb21v9/PR7hu7z5R8f+0Pp8E+b4j7FbfLkzy7VDHnG9XLtp25ubgqF0sPLs7GhvvTIodF/w9VVFzw9vTy9vHrv91RWfGIw6LsNBumXhre3z8BAf5/JJP135fJnR48U3/qyzcVS/rM/U7XpdNKrE0r8/Pw7O9qt37j03/3794b8LnX2m4OXU4Pgn7wCxA0QN0DcAHEDxA3iBogbIG6AuAHiBogbxA0QN0DcwIT4XyTIqYy48s4tAAAAAElFTkSuQmCC">
+<figcaption>The Mid bar has fallen to −12 dBFS. The thin marker sits at −9 dBFS and the highest peak so far was −3.0 dBFS.</figcaption>
+</figure>
 <p>Click the number to reset it before playing the loudest passage.
 It keeps the highest peak until you click again and stands out above 0 dBFS.</p>
 <h2 id="recipes">Recipes</h2>
 <h3 id="make-the-bass-mono">Make the bass mono</h3>
 <ol>
-<li>Loop a passage where the bass plays several notes against the kick.
-Set the lowest crossover between 100 and 150 Hz.</li>
+<li>Loop a passage with low-frequency detail. Try the lowest crossover between 100 and 150 Hz.</li>
 <li>Centre <strong>Pan</strong> on <strong>Low</strong> and set its <strong>Width</strong> to 0.00.
-Listen as the bass line climbs. The next band still overlaps near the crossover, so higher notes may spread out.</li>
+Listen near the crossover. The next band overlaps there, so you may still hear some stereo width.</li>
 <li>If the bass loses body, try raising <strong>Recover</strong> on <strong>Low</strong> to 50% and then towards 100%.
-Compare in mono and stereo. Listen for the weight of each note as well as the attack of the kick.</li>
+Compare in mono and stereo. Check that the low end still sounds full without overpowering the rest.</li>
 </ol>
 <h3 id="widen-the-highs-safely">Widen the highs safely</h3>
 <ol>
 <li>Start with <strong>Width</strong> at 1.10 on <strong>High</strong> and try moving towards 1.40.
-Listen for cymbal tails spreading out while the vocal stays focused.</li>
+Listen for a wider image at the top without shifting the centre of the mix.</li>
 <li>Watch the band's correlation meter. Back off Width if the reading stays below 0.</li>
-<li>Press <strong>Mono</strong> and check that the cymbals and vocal hold their level.
+<li>Press <strong>Mono</strong> and check whether any high-frequency detail disappears.
 Return to stereo and compare with <strong>Bypass</strong> at the same loudness.</li>
 </ol>
 <h3 id="fix-a-sound-that-disappears-in-mono">Fix a sound that disappears in mono</h3>
 <ol>
 <li>Choose <strong>Colour: Phase coherence</strong> and look for red where you hear the problem.</li>
 <li>Solo that band and switch <strong>Mono</strong> on and off. If the sound nearly vanishes, try <strong>Invert R</strong> in that band.</li>
-<li>Clear Solo. Compare the kick, bass and centre image in stereo and mono, including notes near the crossover.
+<li>Clear Solo. Compare stereo and mono again, listening for any new dips near the crossover.
 Keep the inversion only if it helps the whole mix. Reversing polarity won't correct a timing offset.</li>
 <li>If you're hearing diffuse ambience rather than a wiring error, undo the inversion.
 Try <strong>Width</strong> at 0.70 and <strong>Recover</strong> at 50%. Narrowing alone won't bring back missing Mid.</li>
 </ol>
 <p>If the same polarity error affects the whole recording, correct it at the source or with MS Control's input switches.
-If the high percussion simply sits on the wrong side, use <strong>Swap</strong> instead.</p>
+If the left and right channels are simply the wrong way round, use <strong>Swap</strong> instead.</p>
 <h3 id="move-a-sound-without-moving-the-rest">Move a sound without moving the rest</h3>
 <ol>
 <li>Solo the band containing the sound. Bring the crossovers in around it and listen for what else shares the band.</li>
 <li>Clear <strong>Solo</strong> and move the band's <strong>Pan</strong> a little at a time.
-If the snare moves with the hi-hat, try raising the crossover between them.</li>
+If another sound moves with it, adjust the nearest crossover to leave more of that sound outside the band.</li>
 </ol>
 <p>Pan moves everything in the band. At a hard pan, the peak in the destination channel can rise by up to 6 dB.
 Check the channel meters in your host.</p>
 <h3 id="hear-what-you-changed">Hear what you changed</h3>
 <p>Set <strong>Output Gain</strong> to 0 dB and turn <strong>Mono</strong> off. Turn on <strong>Delta</strong>, then solo the band you edited.
-If you widened the highs for the cymbals, listen for how much of the vocal you hear in Delta too.</p>
+For example, after widening <strong>High</strong>, listen for lower frequencies in Delta. If you hear too much, raise the crossover.</p>
 <p>Delta subtracts the matching dry bands, not the entire mix. You'll also hear any change in level.
 Turn off Delta and Solo before judging the balance.</p>
 <h2 id="settings">Settings</h2>
@@ -979,10 +1034,10 @@ It saves JSON presets separately. The two formats aren't interchangeable.</p>
 </div>
 <h2 id="stereo-mid-side-and-phase">Stereo, Mid/Side, and phase</h2>
 <h3 id="mid-and-side">Mid and Side</h3>
-<p>Picture a singer in the centre of a room. Both microphones pick up the voice, but the echoes reach them differently.
-If you subtract one channel from the other, much of the direct voice disappears and you hear more of the room.
+<p>Imagine the same sound playing on both channels, with an echo only on the left.
+Subtract the right channel from the left and the original sound cancels, leaving the echo.
 That's the idea behind <strong>Side</strong>. <strong>Mid</strong> is what you hear when you average the two channels, as the Mono button does.
-Neither control isolates an instrument. A guitar playing only on the left contributes to both Mid and Side.</p>
+The echo contributes to both Mid and Side, so turning down Side won't remove it completely.</p>
 <p>At any instant, <math><mi>L</mi></math> and <math><mi>R</mi></math> are the left and right sample values. Mid <math><mi>M</mi></math> is their average.
 Side <math><mi>S</mi></math> is half the difference, with the right channel subtracted from the left:</p>
 <p><span class="formula"><math display="block"><mi>M</mi><mo>=</mo><mo stretchy="false">(</mo><mi>L</mi><mo>+</mo><mi>R</mi><mo stretchy="false">)</mo><mo lspace="0" rspace="0">/</mo><mn>2</mn><mo>,</mo><mspace width="2em"/><mi>S</mi><mo>=</mo><mo stretchy="false">(</mo><mi>L</mi><mo>−</mo><mi>R</mi><mo stretchy="false">)</mo><mo lspace="0" rspace="0">/</mo><mn>2</mn></math></span></p>
@@ -1105,8 +1160,8 @@ Add Side back to Mid for the left speaker and subtract it for the right:</p>
 </figure>
 <h3 id="correlation">Correlation</h3>
 <p>Do the left and right waveforms tend to rise and fall together? That's what the correlation meter tells you.
-If it spends much of a chorus below zero, press <strong>Mono</strong>. Listen for a backing vocal that fades away
-or a bass line that loses some notes. A brief dip on a wide cymbal hit may sound just fine.</p>
+If the reading stays below zero, press <strong>Mono</strong>. Listen for sounds that get thinner or disappear.
+A brief dip may sound just fine.</p>
 <div class="table"><table><thead><tr><th>Reading</th><th>What's happening</th><th>What to listen for</th></tr></thead><tbody>
 <tr><td>+1</td><td>Both channels follow the same shape.</td><td>One can still be louder, so the sound may sit off centre.</td></tr>
 <tr><td>Near 0</td><td>There's no consistent tendency to move together or apart.</td><td>Two different performances can give this reading, but so can two copies of a tone a quarter cycle apart.</td></tr>
@@ -1828,8 +1883,8 @@ For instance, if Side has half the amplitude of Mid, the meter reads 0.50 even w
 average those squares and take the square root. This counts both the peaks and the dips instead of letting them cancel.
 Here <math><msub><mi>σ</mi><mi>S</mi></msub></math> and <math><msub><mi>σ</mi><mi>M</mi></msub></math> are the RMS levels of Side and Mid after subtracting their averages:</p>
 <p><span class="formula"><math display="block"><mrow><mspace/><mi>width</mi></mrow><mo>=</mo><mfrac><msub><mi>σ</mi><mi>S</mi></msub><msub><mi>σ</mi><mi>M</mi></msub></mfrac></math></span></p>
-<p>Identical channels give zero width while sound is playing. A guitar only on the left gives 1,
-but so do two equally loud, unrelated signals. You can't tell where the guitar sits from that number alone.
+<p>Identical channels give zero width while sound is playing. A sound only on the left gives 1,
+but so do two equally loud, unrelated signals. The number alone can't tell you where a sound sits.
 With Side but no Mid there's no finite ratio. With silence on both channels there's nothing to compare.</p>
 <h3 id="correlation-and-measured-width">Correlation and measured width</h3>
 <p>The live meters give recent audio more influence than older audio.
@@ -1872,19 +1927,18 @@ A minus sign means the same sample with its polarity reversed.</p>
 <tr><td>Swap and invert both</td><td style="text-align: center"><math><mo lspace="0" rspace="0">−</mo><mi>R</mi></math></td><td style="text-align: center"><math><mo lspace="0" rspace="0">−</mo><mi>L</mi></math></td><td style="text-align: center"><math><mo lspace="0" rspace="0">−</mo><mi>M</mi></math></td><td style="text-align: center"><math><mi>S</mi></math></td></tr>
 </tbody></table>
 </div>
-<p>Flipping one channel trades Mid and Side. That can bring back a bass line that vanished in mono,
-but it can also make a centred kick disappear. Check both with <strong>Mono</strong>, then listen to the full mix again.
+<p>Flipping one channel trades Mid and Side. That can bring back a sound that vanished in mono,
+but it can also make a centred sound disappear. Check both with <strong>Mono</strong>, then listen to the full mix again.
 Flipping both channels of just one band can weaken notes near a crossover where the bands overlap.</p>
 <p>The table shows the result after the switch settles. To avoid an abrupt jump, the change takes 20 ms.
 During an inversion the affected channel briefly passes through zero.</p>
 <h2 id="width-and-recover">Width and Recover</h2>
 <h3 id="what-doubling-side-means">What doubling Side means</h3>
-<p>Loop a few words sung in a large room. Leave Recover off, the gains at 0 dB and Pan in the centre.
-As you lower Width to 0.50, listen to the space around the singer.
-The difference between the channels shrinks by half, but their average stays the same.
-The voice may seem closer as the room fades away.</p>
+<p>Try a centred sound with a wide stereo effect. Leave Recover off, the gains at 0 dB and Pan in the centre.
+As you lower Width to 0.50, listen to how the effect moves closer to the centre.
+The difference between the channels shrinks by half, but their average stays the same.</p>
 <p>Now try Width 2.00. Each Side sample doubles in amplitude, a gain of about 6 dB.
-The room may sound more prominent, but the track won't necessarily sound twice as wide or twice as loud.
+The effect may sound more prominent, but the track won't necessarily sound twice as wide or twice as loud.
 If the channels match after the polarity switches, there's no difference to turn up.</p>
 <div class="table"><table><thead><tr><th style="text-align: right">Width</th><th style="text-align: right">Side level (% of original amplitude)</th><th style="text-align: right">Change (dB)</th></tr></thead><tbody>
 <tr><td style="text-align: right">0.00</td><td style="text-align: right">0%</td><td style="text-align: right">Off</td></tr>
@@ -1916,7 +1970,7 @@ If the peaks get too high, turn down <strong>Output Gain</strong>.
 At the other extreme, Width 0.00 makes the two channels equal, but Pan can still move that sound to one side.</p>
 <h3 id="bringing-detail-into-mono">Bringing detail into mono</h3>
 <p>Solo a band with a long reverb tail. Set Width to zero and slowly raise Recover.
-Listen to the gap after the singer stops. Some of the room sound comes back, this time <strong>in the centre</strong>.
+Listen as the reverb fades. Some of the detail you lost may come back, this time <strong>in the centre</strong>.
 Recover takes some of the Side that narrowing would throw away, shifts its phase and mixes it into Mid.
 It can't bring back the original stereo placement or anything that was missing from the recording.</p>
 <p>Think of Recover as a percentage of <strong>what you removed</strong>.
@@ -2039,6 +2093,13 @@ turning Recover on can change how the track sounds alongside an unprocessed copy
 If the two together sound hollow, try Linear phase.</p>
 <h2 id="how-imagecontrol-combines-the-bands">How ImageControl combines the bands</h2>
 <h3 id="band-gains-and-full-band-width">Band gains and full band Width</h3>
+<p>ImageControl adjusts width at two points in the signal path.
+Within each band, narrowing the sound reduces Side and gives <strong>Recover</strong> some signal to bring back into Mid.
+After Pan and the band mix, full band <strong>Width</strong> scales all the Side that's present at that point,
+including differences between the channels that Pan created.
+It leaves Mid alone, so it can't undo what Recover added earlier.</p>
+<p>The controls express gain in decibels and recovery as a percentage.
+The first step is to turn both into factors that can multiply the audio samples directly.</p>
 <p>For one band, let <math><mi>m</mi></math> and <math><mi>s</mi></math> be the Mid and Side settings in dB,
 <math><mi>w</mi></math> the Width multiplier and <math><mi>r</mi></math> the Recover setting in percent.
 ImageControl converts these settings to linear Mid and Side gains <math><msub><mi>G</mi><mi>M</mi></msub><mo>,</mo><msub><mi>G</mi><mi>S</mi></msub></math>
@@ -2049,23 +2110,33 @@ ImageControl then pans each band, adds the audible bands together and applies th
 <p>Let <math><msub><mi>M</mi><mi>t</mi></msub><mo>,</mo><msub><mi>S</mi><mi>t</mi></msub></math> be the Mid and Side of that sum, <math><msub><mi>g</mi><mi>M</mi></msub><mo>,</mo><msub><mi>g</mi><mi>S</mi></msub></math> the linear full band gains converted as above,
 and <math><mi>W</mi></math> the full band Width. The signals <math><msub><mi>M</mi><mi>o</mi></msub><mo>,</mo><msub><mi>S</mi><mi>o</mi></msub></math> just before Output Gain are</p>
 <p><span class="formula"><math display="block"><msub><mi>M</mi><mi>o</mi></msub><mo>=</mo><msub><mi>g</mi><mi>M</mi></msub><msub><mi>M</mi><mi>t</mi></msub><mo>,</mo><mspace width="2em"/><msub><mi>S</mi><mi>o</mi></msub><mo>=</mo><msub><mi>g</mi><mi>S</mi></msub><mi>W</mi><msub><mi>S</mi><mi>t</mi></msub></math></span></p>
-<p>To hear why the order matters, centre the pans, set the gains to 0 dB and try a band with audible Side and Recover on.
-Set the band's Width to 0.80 and full band Width to 1.25.
-The original Side level returns, but the recovered sound stays in Mid.
-Reverse the two Width settings and you get the same Side level without recovery.</p>
 <h3 id="band-pan">Band Pan</h3>
+<p>Pan moves part of one channel into the other. Whatever comes out of the left channel goes into the right,
+or vice versa. That keeps the mono sum unchanged, even though the peak level in either channel can change.</p>
 <p>Let <math><mi>L</mi><mo>,</mo><mi>R</mi></math> be the band's left and right samples after Width and Recover, and <math><msup><mi>L</mi><mo>′</mo></msup><mo>,</mo><msup><mi>R</mi><mo>′</mo></msup></math> the panned samples.
 For a rightward pan amount <math><mi>p</mi></math> from 0 (centre) to 1 (hard right),</p>
 <p><span class="formula"><math display="block"><msup><mi>L</mi><mo>′</mo></msup><mo>=</mo><mo stretchy="false">(</mo><mn>1</mn><mo>−</mo><mi>p</mi><mo stretchy="false">)</mo><mi>L</mi><mo>,</mo><mspace width="2em"/><msup><mi>R</mi><mo>′</mo></msup><mo>=</mo><mi>R</mi><mo>+</mo><mi>p</mi><mi>L</mi></math></span></p>
 <p>For a leftward pan, exchange left and right throughout and use the positive distance from centre.
-Pan keeps the sum constant.
-At hard right, two identical inputs double in the right channel, while opposite inputs cancel.</p>
-<h3 id="spectrogram-analysis">Spectrogram analysis</h3>
-<p>Play a kick and a hi-hat together. The bright click can appear first, followed by the low thump.
-A low note takes longer to complete each cycle, so ImageControl looks farther back in time to tell bass notes apart.
+At hard right, two identical inputs double in the right channel, while equal and opposite inputs cancel.</p>
+<h2 id="spectrogram-analysis">Spectrogram analysis</h2>
+<p>The spectrogram estimates how much sound each channel carries at each frequency and how the two channels relate.
+It needs enough audio to tell nearby frequencies apart, but the more audio it includes in each reading,
+the harder it is to tell exactly when a change happened.</p>
+<p>ImageControl uses six frequency ranges to balance those two needs.
+It looks further back for bass detail and uses shorter stretches of audio to follow quick changes in the highs.
+These ranges are independent of the four processing bands, so moving a crossover doesn't change the timing of the display.</p>
+<h3 id="why-the-bass-appears-later">Why the bass appears later</h3>
+<p>In 20 ms, a 60 Hz tone completes just over one cycle. An 8 kHz tone completes 160.
+That short stretch of audio contains very little information to distinguish 60 Hz from, say, 62 Hz.
+A longer stretch gives the two waves time to drift apart.
 <strong>Only the picture takes longer. The analyser doesn't delay the sound.</strong></p>
-<p>A <strong>window</strong> is the stretch of recent audio the analyser reads. A <strong>bin</strong> is one frequency it checks.
-All the bins in a row below use the same timing. These numbers are for <strong>48 kHz</strong> audio, rounded for display.</p>
+<p>Each reading covers a stretch of recent audio called a <strong>window</strong>.
+A fast Fourier transform (FFT) measures the signal at evenly spaced frequencies called <strong>bins</strong>.
+<strong>Bin spacing</strong> is the distance between those frequencies within one range.</p>
+<p>Successive windows overlap, so the analyser can update often even when it needs a long history.
+<strong>Update every</strong> tells you how often it takes a new reading.
+<strong>Centre delay</strong> tells you how far back the middle of the window falls, where the audio has the most influence.
+The table shows rounded values for <strong>48 kHz</strong> audio.</p>
 <div class="table"><table><thead><tr><th style="text-align: right">Frequency (Hz)</th><th style="text-align: right">Bin spacing (Hz)</th><th style="text-align: right">Window (ms)</th><th style="text-align: right">Approx. centre delay (ms)</th><th style="text-align: right">Update every (ms)</th></tr></thead><tbody>
 <tr><td style="text-align: right">20–80</td><td style="text-align: right">0.73</td><td style="text-align: right">682.7</td><td style="text-align: right">341.3</td><td style="text-align: right">42.7</td></tr>
 <tr><td style="text-align: right">80–160</td><td style="text-align: right">1.46</td><td style="text-align: right">341.3</td><td style="text-align: right">170.7</td><td style="text-align: right">21.3</td></tr>
@@ -2081,7 +2152,7 @@ This way of fading the edges is called a <em>Hann window</em>. A short hit tends
 At <strong>8 kHz</strong>, that point is only <strong>10.7 ms</strong> behind the sound.</p>
 <p>These aren't fixed waits before the first dot appears. The analyser starts with silence for any missing history.
 A hit can show up early and grow brighter. Waiting for the next reading can add up to one update interval,
-and the screen refresh takes time too. The six ranges are independent of the four bands you adjust.</p>
+and the screen refresh takes time too.</p>
 <p><strong>Other sample rates.</strong> At 44.1 kHz the same samples cover more time.
 The lowest range spans 743.0 ms, with a centre delay of about 371.5 ms and an update every 46.4 ms.
 At 88.2 and 96 kHz the analyser doubles the sample counts, so the timings match 44.1 and 48 kHz respectively.</p>
@@ -2099,8 +2170,15 @@ so the spacing between bins is <math><msub><mi>f</mi><mi>s</mi></msub><mo lspace
 This gives more points to draw without adding audio history.
 It doesn't mean two notes one bin apart are easy to separate.</p>
 <h3 id="how-the-spectrogram-places-and-colours-a-sound">How the spectrogram places and colours a sound</h3>
-<p>The display can estimate a tone's frequency between bins.
-Each bin keeps its own power for brightness, but position and phase colour use a 1/32-octave neighbourhood.
+<p>Position and phase colour answer different questions. Which channel is louder at this frequency?
+And when the channels play together, do their waves reinforce each other or cancel?
+Two equally loud signals always appear in the centre, but their phase colour can span the whole scale.</p>
+<p>A tone rarely falls exactly on a bin, so its energy can spread across several nearby bins.
+The display can estimate the tone's frequency between bins and uses each bin's own power for brightness.
+For position and phase colour it considers a narrow range of frequencies together, spanning 1/32 of an octave.</p>
+<p>The ratio of the two channels' powers gives the level difference.
+For phase colour, the analyser measures how much the waves reinforce or oppose each other.
+It scales that measurement by the levels of both channels so turning them up together doesn't change the colour.
 Let <math><msub><mi>P</mi><mi>L</mi></msub><mo>,</mo><msub><mi>P</mi><mi>R</mi></msub></math> be the summed left and right spectral powers in that neighbourhood.
 To get <math><mi>K</mi></math>, multiply each left spectrum value by the conjugate of its right counterpart and sum the real parts.
 For two nonzero powers, the absolute level difference <math><mi>d</mi></math> in dB and signed coherence <math><mi>C</mi></math> are</p>
@@ -2116,29 +2194,16 @@ Its phase colour uses +1 as a fallback, not a measured correlation.</p>
 <p>Particle brightness uses a tilt of 3 dB/octave around 1 kHz and a range of 36 dB below an adaptive reference.
 A dim haze extends up to another 24 dB below that range.
 Before applying the tilt, the display discards bins below −90 dB relative to a full-scale sine in one channel.</p>
-<h2 id="glossary">Glossary</h2>
-<div class="table"><table><thead><tr><th>Term</th><th>What it means while you're listening</th></tr></thead><tbody>
-<tr><td>Band</td><td>A slice of the sound, such as the bass. Neighbouring bands share some notes near the crossover.</td></tr>
-<tr><td>Bin</td><td>One frequency the analyser checks. A fast Fourier transform (FFT) checks many of them at once to build a picture of the sound.</td></tr>
-<tr><td>Complex conjugate</td><td>A way to compare two waves. It keeps one wave's level but reverses its phase angle. Multiplying the other wave's spectrum value by this one gives you the difference between their angles rather than the sum.</td></tr>
-<tr><td>dB</td><td>Decibels compare two levels. A gain of 0 dB leaves the sound alone. About +6 dB doubles the wave's amplitude, not necessarily how loud it sounds.</td></tr>
-<tr><td>dBFS</td><td>Decibels measured against digital full scale. A sample peak of −3 dBFS leaves 3 dB before full scale, regardless of your speaker volume.</td></tr>
-<tr><td>dB/oct</td><td>How quickly a filter turns down sound as you move an octave farther into the range it cuts. For a low band at 24 dB/oct, doubling the frequency well above the crossover makes a tone about 24 dB quieter.</td></tr>
-<tr><td>DC</td><td>A steady offset. If a waveform sits mostly above or below the zero line, it can leave less room for peaks.</td></tr>
-<tr><td>Headroom</td><td>How much louder you can go before you hit a limit. A peak at −6 dBFS has 6 dB of headroom below full scale.</td></tr>
-<tr><td>Hz</td><td>Hertz counts cycles per second. A tone at 1 kHz completes 1000 cycles each second.</td></tr>
-<tr><td>Latency</td><td>The wait between audio entering the plugin and coming out. A millisecond (ms) is a thousandth of a second.</td></tr>
-<tr><td>Quadrature</td><td>Two waves of the same frequency a quarter cycle apart. When one reaches its peak, the other crosses zero.</td></tr>
-<tr><td>RMS</td><td>Root mean square. Unlike a peak reading, this measures amplitude over time. A sustained chord can have a higher RMS level than a short, sharp hit with the same peak.</td></tr>
-<tr><td>Unity</td><td>No level change. A gain of 0 dB or a multiplier of 1 leaves the amplitude unchanged.</td></tr>
-</tbody></table>
-</div>
 <h2 id="crossover-design">Crossover design</h2>
+<p>A crossover has two jobs. It separates frequencies so you can process each band independently,
+then lets the bands add back together without a dip or a boost at the split.
+The tricky part is the overlap. Both bands carry some of the same sound there,
+so the result depends on how their waves line up as well as how loud each one is.</p>
 <h3 id="how-the-bands-fit-back-together">How the bands fit back together</h3>
-<p>Set a crossover to 500 Hz. A steady 500 Hz tone comes through <strong>both</strong> bands, even if you solo them one at a time.
-In Minimum mode each band carries half the tone's amplitude at the split, about 6 dB below the original.
-The two halves rise and fall together, so you get the full level back when you listen to both.
-Invert both channels of just one band and the halves now work against each other. You'll hear a dip around 500 Hz.</p>
+<p>Consider a two-way split at 500 Hz in <strong>Minimum</strong> mode.
+Each band carries half the amplitude of a 500 Hz tone, about 6 dB below the original.
+The two halves rise and fall together, so their peaks add up to the original level.
+Reversing the polarity of one band turns its peaks into dips. The same two halves now cancel at 500 Hz.</p>
 <p>With all bands at their original levels and polarity, the filters together keep each frequency at its original level,
 apart from rounding. That doesn't mean the waveform stays the same.
 The first graph shows how far the combined signal shifts within each cycle once you account for the common delay.
@@ -2236,7 +2301,12 @@ The second shows how much of each frequency you hear in the low band alone.</p>
 <figcaption>Follow the lines to the right of 500 Hz. The steeper the line, the less treble you hear in the low band.</figcaption>
 </figure>
 <h3 id="linear-phase-crossovers">Linear-phase crossovers</h3>
-<p>The low band fades out across roughly one octave. At a 500 Hz crossover, the intended fade starts near 354 Hz,
+<p><strong>Linear</strong> delays every frequency by the same amount. That makes it possible to build a pair of bands by subtraction:
+filter out the highs to get the low band, then subtract that band from a delayed copy of the input to get the highs.
+Whatever the low band leaves out goes into the high band, so the two always add back to the delayed input
+before any band processing.</p>
+<p>The design sets the width of the transition in octaves rather than using the <strong>Slope</strong> setting.
+The low band fades out across roughly one octave. At a 500 Hz crossover, the intended fade starts near 354 Hz,
 reaches half amplitude at 500 Hz and ends near 707 Hz. Real filters have a limited number of samples to work with,
 so the curve is an approximation, especially in the lowest bass.</p>
 <p>Here's how to find a point on that curve. Compare the tone's frequency <math><mi>f</mi></math> with the crossover frequency <math><msub><mi>f</mi><mi>c</mi></msub></math>,
@@ -2257,7 +2327,9 @@ The same idea gives all four bands <math><msub><mi>B</mi><mn>1</mn></msub></math
 <p>Add the bands back together and every filtered signal appears once with a plus sign and once with a minus sign.
 Only the delayed input remains.
 With fewer bands, the top band is the delayed input minus the last low-pass signal in use.</p>
-<p><strong>Where the delay comes from.</strong> A symmetric filter uses the same weights on either side of its middle sample.
+<p><strong>Where the delay comes from.</strong> The filter gives equal weight to samples equally far before and after its centre.
+That symmetry keeps the delay the same at every frequency.
+To calculate the output for the centre sample, the plugin has to wait for the second half of the samples to arrive.
 For <math><mi>N</mi></math> weights, also called taps, the middle sits <math><mo stretchy="false">(</mo><mi>N</mi><mo>−</mo><mn>1</mn><mo stretchy="false">)</mo><mo lspace="0" rspace="0">/</mo><mn>2</mn></math> samples from the start.
 Processing in blocks adds another <math><mi>P</mi></math> samples.
 Divide the total by the sample rate <math><msub><mi>f</mi><mi>s</mi></msub></math> in Hz for the delay <math><mi>T</mi></math> in seconds:</p>
@@ -2265,9 +2337,14 @@ Divide the total by the sample rate <math><msub><mi>f</mi><mi>s</mi></msub></mat
 <p>At 48 kHz, 8193 taps put the middle at 4096 samples. Add a 256-sample processing block and you get 4352 samples,
 or about 90.7 ms. The filter grows in steps at higher sample rates.</p>
 <h3 id="minimum-phase-crossovers">Minimum-phase crossovers</h3>
+<p><strong>Minimum</strong> uses only the current sample and earlier ones, so it can produce output without waiting for future audio.
+The trade-off is that different frequencies shift by different amounts within their cycles.
+The key to a smooth crossover is keeping the two bands in step with each other,
+even where both have shifted relative to the input.</p>
 <p>A <strong>Linkwitz–Riley</strong> crossover sends the same sound down two paths.
 One keeps the lows, the other the highs. Each path runs through its own Butterworth filter twice.
-The two paths shift phase by the same amount, so the parts they share add together rather than cancelling.</p>
+At each frequency, the two paths have the same phase. A steeper <strong>Slope</strong> narrows the overlap
+and changes how far both paths shift in phase, but each still carries half the amplitude at the split.</p>
 <p>To calculate how each path treats a tone, use its frequency <math><mi>f</mi></math>,
 the crossover <math><msub><mi>f</mi><mi>c</mi></msub></math> and the sample rate <math><msub><mi>f</mi><mi>s</mi></msub></math>, all in Hz.
 Both frequencies must be above zero and below half the sample rate.
@@ -2284,6 +2361,21 @@ The levels at the split are the same, but the phase shift reaches 360° there wh
 That's a full turn at this frequency, not a full turn at every frequency.</p>
 <p>Each further crossover splits the upper band again. The lower bands pass through a matching <strong>allpass</strong> filter.
 It changes their phase without changing their levels, so they still line up when the bands rejoin.</p>
+<h2 id="glossary">Glossary</h2>
+<div class="table"><table><thead><tr><th>Term</th><th>What it means while you're listening</th></tr></thead><tbody>
+<tr><td>Band</td><td>A slice of the sound, such as the bass. Neighbouring bands share some notes near the crossover.</td></tr>
+<tr><td>Bin</td><td>One frequency the analyser checks. A fast Fourier transform (FFT) checks many of them at once to build a picture of the sound.</td></tr>
+<tr><td>Complex conjugate</td><td>A way to compare two waves. It keeps one wave's level but reverses its phase angle. Multiplying the other wave's spectrum value by this one gives you the difference between their angles rather than the sum.</td></tr>
+<tr><td>dB</td><td>Decibels compare two levels. A gain of 0 dB leaves the sound alone. About +6 dB doubles the wave's amplitude, not necessarily how loud it sounds.</td></tr>
+<tr><td>dBFS</td><td>Decibels measured against digital full scale. A sample peak of −3 dBFS leaves 3 dB before full scale, regardless of your speaker volume.</td></tr>
+<tr><td>dB/oct</td><td>How quickly a filter turns down sound as you move an octave farther into the range it cuts. For a low band at 24 dB/oct, doubling the frequency well above the crossover makes a tone about 24 dB quieter.</td></tr>
+<tr><td>DC</td><td>A steady offset. If a waveform sits mostly above or below the zero line, it can leave less room for peaks.</td></tr>
+<tr><td>Headroom</td><td>How much louder you can go before you hit a limit. A peak at −6 dBFS has 6 dB of headroom below full scale.</td></tr>
+<tr><td>Quadrature</td><td>Two waves of the same frequency a quarter cycle apart. When one reaches its peak, the other crosses zero.</td></tr>
+<tr><td>RMS</td><td>Root mean square. Unlike a peak reading, this measures amplitude over time. A sustained chord can have a higher RMS level than a short, sharp hit with the same peak.</td></tr>
+<tr><td>Unity</td><td>No level change. A gain of 0 dB or a multiplier of 1 leaves the amplitude unchanged.</td></tr>
+</tbody></table>
+</div>
 </main>
 </body>
 </html>

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 221" role="img" aria-label="Example spatial spectrogram in Frequency colours. A 100 Hz tone is centred, 1 kHz is towards the left and 8 kHz towards the right. The narrow blue profile sits at the far left." style="max-width:34rem;margin:auto" font-family="system-ui,sans-serif" font-size="16">
+  <defs>
+    <radialGradient id="plot-low"><stop stop-color="#fff7b3"/><stop offset=".23" stop-color="#ffc11a"/><stop offset="1" stop-color="#ff9412" stop-opacity="0"/></radialGradient>
+    <radialGradient id="plot-mid"><stop stop-color="#d9ffd0"/><stop offset=".27" stop-color="#42ff37"/><stop offset="1" stop-color="#31ed25" stop-opacity="0"/></radialGradient>
+    <radialGradient id="plot-high"><stop stop-color="#badcff"/><stop offset=".28" stop-color="#428dff"/><stop offset="1" stop-color="#3373ff" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect x="65" y="10" width="420" height="180" rx="6" fill="#050608"/>
+  <g stroke="#aab0b9" stroke-opacity=".25" fill="none">
+    <path d="M65 55H485M65 145H485M173 10V190M309 10V190M431 10V190" stroke-dasharray="3 5"/>
+    <path d="M65 100H485" stroke-opacity=".5"/>
+  </g>
+  <path d="M65 19Q66 43 76 49T81 57Q65 65 69 82Q70 91 84 96T83 104Q64 110 68 132Q70 140 73 143T70 149Q65 154 65 181" fill="#76a8da" fill-opacity=".3" stroke="#76a8da" stroke-width="1.7"/>
+  <g fill="currentColor" text-anchor="end">
+    <text x="56" y="25">Left</text><text x="56" y="105">Centre</text><text x="56" y="189">Right</text>
+  </g>
+  <g fill="currentColor" text-anchor="middle">
+    <text x="74" y="213">16 Hz</text><text x="173" y="213">100 Hz</text><text x="309" y="213">1 kHz</text><text x="431" y="213">8 kHz</text>
+  </g>
+  <text x="103" y="36" fill="#a6d1ff">Profile</text>
+  <path d="M96 31H78L72 42" stroke="#a6d1ff" fill="none"/>
+  <ellipse cx="173" cy="100" rx="34" ry="17" fill="url(#plot-low)"/>
+  <ellipse cx="309" cy="55" rx="25" ry="13" fill="url(#plot-mid)"/>
+  <ellipse cx="431" cy="145" rx="17" ry="9" fill="url(#plot-high)"/>
+  <g fill="#dce0e5" text-anchor="middle">
+    <text x="173" y="82">Centred</text><text x="309" y="35">Towards left</text><text x="421" y="127">Towards right</text>
+  </g>
+</svg>

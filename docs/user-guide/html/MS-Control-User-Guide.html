@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
 <title>MS Control User Guide</title>
 <style>
 /* Match the editors' window, panel, text, secondary text, control and accent roles. */
@@ -353,6 +353,7 @@ math {
 <li class="section"><a href="#listening">Listening</a></li>
 <li class="section"><a href="#editing">Editing</a></li>
 <li class="chapter"><a href="#filter-phase">Filter phase</a></li>
+<li class="section"><a href="#linear-phase-latency">Linear phase latency</a></li>
 <li class="section"><a href="#how-much-should-neighbouring-bands-overlap">How much should neighbouring bands overlap?</a></li>
 <li class="section"><a href="#when-ms-control-uses-the-crossovers">When MS Control uses the crossovers</a></li>
 <li class="chapter"><a href="#meters">Meters</a></li>
@@ -390,11 +391,11 @@ math {
 <li class="section"><a href="#main-settings-and-band-trims">Main settings and band trims</a></li>
 <li class="section"><a href="#pan-laws">Pan laws</a></li>
 <li class="section"><a href="#scope-coordinates">Scope coordinates</a></li>
-<li class="chapter"><a href="#glossary">Glossary</a></li>
 <li class="chapter"><a href="#crossover-design">Crossover design</a></li>
 <li class="section"><a href="#how-the-bands-fit-back-together">How the bands fit back together</a></li>
 <li class="section"><a href="#linear-phase-crossovers">Linear-phase crossovers</a></li>
 <li class="section"><a href="#minimum-phase-crossovers">Minimum-phase crossovers</a></li>
+<li class="chapter"><a href="#glossary">Glossary</a></li>
 </ul>
 </nav>
 <main>
@@ -496,10 +497,15 @@ Then clear Solo to hear how the notes on either side of the split fit together.<
 The host lists them as <strong>Band 1: Mid</strong> and so on.
 Mid and Side trims add to the main settings in dB, while Width settings multiply.
 For example, a main Width of 1.20 and a band Width of 0.75 give 0.90, so Recover can work in that band.
+To narrow the whole track except for one band, set the main Width to 0.80 and that band's Width to 1.25.
+Together they give 1.00, so that band keeps its original width and Recover adds nothing to it.
 <strong>Pan</strong> moves the bands together after they rejoin.</p>
-<p>On stereo input, each band also has three switches.
-Look for opposing arrows and two slashed circles marked <strong>L</strong> and <strong>R</strong>.
-After the split, <strong>Swap</strong> exchanges that band's channels.
+<p>On stereo input, each band also has three switches.</p>
+<figure>
+<img alt="" style="display:block;margin:auto;max-width:100%;max-height:20rem" src="data:image/png;base64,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">
+<figcaption>From left to right: Swap L/R, Invert Left and Invert Right.</figcaption>
+</figure>
+<p>After the split, <strong>Swap</strong> exchanges that band's channels.
 <strong>Invert L</strong> and <strong>Invert R</strong> then reverse the polarity of the resulting channels before Mid, Side, Width and Recover.
 These switches are unavailable on mono input.</p>
 <p>Reducing the band count hides the unused bands but keeps their trims and switches.
@@ -525,19 +531,16 @@ edit B, then switch between them as the same passage plays.
 Each holds a complete sound. The arrow copies one sound over the other.
 Use the preset menu to load, save, rename, delete, import or export sounds.</p>
 <h2 id="filter-phase">Filter phase</h2>
-<p>A good way to choose <strong>Phase</strong> is to loop a kick drum with a little silence before each hit.
-Open <strong>Settings</strong> and try <strong>Minimum</strong> and <strong>Linear</strong>. Switch between takes, as the sound fades out and back in.
-Listen for when the kick arrives and how cleanly it starts.</p>
+<p>To compare the two <strong>Phase</strong> settings, choose a sound with a clear start and a little silence before it.
+Try <strong>Minimum</strong> and <strong>Linear</strong> in <strong>Settings</strong>. Let the sound fade out and back in after each switch,
+then replay the same section. Listen for when the sound arrives and how cleanly it starts.</p>
 <div class="table"><table><thead><tr><th>What you're doing</th><th>Try first</th><th>Why</th></tr></thead><tbody>
 <tr><td>Recording or playing live</td><td><strong>Minimum</strong></td><td>You hear each note as you play it, without an extra delay from the plugin.</td></tr>
 <tr><td>Mixing or mastering</td><td><strong>Linear</strong></td><td>It delays the bass and treble by the same amount, so their timing stays intact.</td></tr>
 <tr><td>Mixing the processed track with the original</td><td><strong>Linear</strong></td><td>With delay compensation on, the two copies line up. If the bass sounds thinner together than apart, check that setting in your host.</td></tr>
-<tr><td>Shaping drums or bass</td><td><strong>Compare both</strong></td><td>Turn one band down and listen just before the hit. If you hear a faint swell there, try Minimum.</td></tr>
+<tr><td>Shaping sharp attacks</td><td><strong>Compare both</strong></td><td>Turn one band down and listen just before the hit. If you hear a faint swell there, try Minimum.</td></tr>
 </tbody></table>
 </div>
-<p><strong>Linear</strong> needs about 91 ms of audio at 48 kHz, even when you press the plugin's Bypass button.
-Your recording software can line up the other tracks during playback. It can't play a note you haven't played yet.
-That's why a mix can sound in time on playback but feel late while you're recording.</p>
 <p><strong>Minimum</strong> doesn't need to look ahead. It can shift the timing of some frequencies more than others,
 especially near the point where two bands meet. You may not notice this until you mix in an unprocessed copy.
 Both modes can leave a faint sound after a hit. Only Linear can also produce one before it, called <strong>pre-ringing</strong>.</p>
@@ -558,14 +561,27 @@ Both modes can leave a faint sound after a hit. Only Linear can also produce one
 </svg>
 <figcaption>The same hit with the bass below 200 Hz turned down by 12 dB. Look just to the left of the main peak to see pre-ringing.</figcaption>
 </figure>
+<h3 id="linear-phase-latency">Linear phase latency</h3>
+<p><strong>Linear</strong> delays the whole signal by the same amount, including when you use the plugin's <strong>Bypass</strong> button.
+The table shows the delay the plugin reports to your host. It doesn't include your audio interface or other effects.</p>
+<div class="table"><table><thead><tr><th style="text-align: right">Sample rate (kHz)</th><th style="text-align: right">Delay (samples)</th><th style="text-align: right">Delay (ms)</th></tr></thead><tbody>
+<tr><td style="text-align: right">44.1</td><td style="text-align: right">4352</td><td style="text-align: right">98.68</td></tr>
+<tr><td style="text-align: right">48</td><td style="text-align: right">4352</td><td style="text-align: right">90.67</td></tr>
+<tr><td style="text-align: right">88.2</td><td style="text-align: right">8448</td><td style="text-align: right">95.78</td></tr>
+<tr><td style="text-align: right">96</td><td style="text-align: right">8448</td><td style="text-align: right">88.00</td></tr>
+</tbody></table>
+</div>
+<p>Your host can line up the tracks during playback, but it can't compensate for the wait while you're monitoring live.
+Choose <strong>Minimum</strong> for live input. It adds 0 samples (0 ms) at all four rates.</p>
 <h3 id="how-much-should-neighbouring-bands-overlap">How much should neighbouring bands overlap?</h3>
 <p>A crossover doesn't cut the sound in two at a single frequency.
 If you set it to 100 Hz and solo the low band, you'll still hear some notes above 100 Hz.
 <strong>Slope</strong> controls how quickly those higher notes fade out of the low band.</p>
-<p>Start with <strong>24 dB/oct</strong> in Minimum mode. If narrowing the bass also narrows too much of the guitar, try <strong>48 dB/oct</strong>.
-Solo the bass to hear which parts of the guitar still come through, then clear Solo and listen to the whole mix.
+<p>Start with <strong>24 dB/oct</strong> in Minimum mode. If narrowing the low band also narrows too much of the range above it,
+try <strong>48 dB/oct</strong>. Solo the low band to hear the difference, then clear Solo and listen to the whole mix.
 A steeper slope separates the bands more sharply but also shifts phase more near the crossover.
-<strong>Slope</strong> doesn't change Linear mode.</p>
+In <strong>Linear</strong> mode, <strong>Slope</strong> has no effect. To keep more of the sound above the split out of the low band,
+move the crossover down instead.</p>
 <p>One octave up means twice the frequency.
 Well above a 100 Hz crossover,
 the low band passes a 400 Hz tone about 24 dB more quietly than an equally loud 200 Hz tone at <strong>24 dB/oct</strong>.
@@ -588,10 +604,18 @@ Linear adds about 91 ms at 48 kHz even with neutral bands.</p>
 <tr><td><strong>Width</strong></td><td>Compares the typical levels of Side and Mid using their root mean square (RMS) ratio. At 0 there's no Side. Above 1, Side is stronger than Mid.</td></tr>
 </tbody></table>
 </div>
+<figure>
+<img alt="" style="display:block;margin:auto;max-width:100%;max-height:20rem" src="data:image/png;base64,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">
+<figcaption>Mid and Side have both peaked at −3.5 dBFS. The white lines mark 0 dBFS.</figcaption>
+</figure>
 <p>The Width meter measures the sound, not the slider position.
 One channel playing alone gives a width of 1 and no correlation reading.
 If correlation stays below 0, press <strong>Mono</strong> and listen for notes that fade or disappear.
 See <a href="#correlation">Correlation</a> for more on the scale.</p>
+<figure>
+<img alt="" style="display:block;margin:auto;max-width:100%;max-height:20rem" src="data:image/png;base64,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">
+<figcaption>With both channels playing, a width of 1.00 means Mid and Side are equally strong. Here the correlation reads +0.00.</figcaption>
+</figure>
 <p>A mono output has no stereo readings.
 With <strong>Listen: Side</strong> on a stereo output, both speakers play the same sound, so the meters show Mid.
 The scope deliberately draws Side sideways to help you recognise it.</p>
@@ -797,7 +821,7 @@ Polar level uses the power at each frequency instead. The scale is in decibels r
 </svg>
 <figcaption>Level colours.</figcaption>
 </figure>
-<p>Choose <strong>Frequency</strong> to see whether the bass spreads as far as the cymbals.
+<p>Choose <strong>Frequency</strong> to see whether low and high frequencies spread equally far.
 The sample plots separate lows, mids and highs at 250 Hz and 4 kHz, regardless of your audio crossover settings.
 Polar level colours each frequency individually.</p>
 <figure>
@@ -1053,6 +1077,8 @@ Only Pan law, Phase and Slope in this menu change the sound.</p>
 <tr><td><strong>Slope</strong></td><td>24 or 48 dB/oct</td><td>Choose how quickly the level falls per octave. Try 48 dB/oct for less overlap between bands.</td></tr>
 </tbody></table>
 </div>
+<p>To compare the pan laws, pan hard right with a sound that plays only on the left.
+With <strong>Transfer</strong> you'll hear it on the right. With <strong>Balance</strong> it disappears.</p>
 <p>You can't automate Pan law, band count, Phase or Slope in the host.</p>
 <h3 id="stereo-scope-settings">Stereo scope settings</h3>
 <p>For a quiet track, raise scope <strong>Gain</strong> rather than Output Gain.
@@ -1135,10 +1161,10 @@ The RS version saves JSON presets. The two formats aren't interchangeable.</p>
 </div>
 <h2 id="stereo-mid-side-and-phase">Stereo, Mid/Side, and phase</h2>
 <h3 id="mid-and-side">Mid and Side</h3>
-<p>Picture a singer in the centre of a room. Both microphones pick up the voice, but the echoes reach them differently.
-If you subtract one channel from the other, much of the direct voice disappears and you hear more of the room.
+<p>Imagine the same sound playing on both channels, with an echo only on the left.
+Subtract the right channel from the left and the original sound cancels, leaving the echo.
 That's the idea behind <strong>Side</strong>. <strong>Mid</strong> is what you hear when you average the two channels, as the Mono button does.
-Neither control isolates an instrument. A guitar playing only on the left contributes to both Mid and Side.</p>
+The echo contributes to both Mid and Side, so turning down Side won't remove it completely.</p>
 <p>At any instant, <math><mi>L</mi></math> and <math><mi>R</mi></math> are the left and right sample values. Mid <math><mi>M</mi></math> is their average.
 Side <math><mi>S</mi></math> is half the difference, with the right channel subtracted from the left:</p>
 <p><span class="formula"><math display="block"><mi>M</mi><mo>=</mo><mo stretchy="false">(</mo><mi>L</mi><mo>+</mo><mi>R</mi><mo stretchy="false">)</mo><mo lspace="0" rspace="0">/</mo><mn>2</mn><mo>,</mo><mspace width="2em"/><mi>S</mi><mo>=</mo><mo stretchy="false">(</mo><mi>L</mi><mo>−</mo><mi>R</mi><mo stretchy="false">)</mo><mo lspace="0" rspace="0">/</mo><mn>2</mn></math></span></p>
@@ -1261,8 +1287,8 @@ Add Side back to Mid for the left speaker and subtract it for the right:</p>
 </figure>
 <h3 id="correlation">Correlation</h3>
 <p>Do the left and right waveforms tend to rise and fall together? That's what the correlation meter tells you.
-If it spends much of a chorus below zero, press <strong>Mono</strong>. Listen for a backing vocal that fades away
-or a bass line that loses some notes. A brief dip on a wide cymbal hit may sound just fine.</p>
+If the reading stays below zero, press <strong>Mono</strong>. Listen for sounds that get thinner or disappear.
+A brief dip may sound just fine.</p>
 <div class="table"><table><thead><tr><th>Reading</th><th>What's happening</th><th>What to listen for</th></tr></thead><tbody>
 <tr><td>+1</td><td>Both channels follow the same shape.</td><td>One can still be louder, so the sound may sit off centre.</td></tr>
 <tr><td>Near 0</td><td>There's no consistent tendency to move together or apart.</td><td>Two different performances can give this reading, but so can two copies of a tone a quarter cycle apart.</td></tr>
@@ -1984,8 +2010,8 @@ For instance, if Side has half the amplitude of Mid, the meter reads 0.50 even w
 average those squares and take the square root. This counts both the peaks and the dips instead of letting them cancel.
 Here <math><msub><mi>σ</mi><mi>S</mi></msub></math> and <math><msub><mi>σ</mi><mi>M</mi></msub></math> are the RMS levels of Side and Mid after subtracting their averages:</p>
 <p><span class="formula"><math display="block"><mrow><mspace/><mi>width</mi></mrow><mo>=</mo><mfrac><msub><mi>σ</mi><mi>S</mi></msub><msub><mi>σ</mi><mi>M</mi></msub></mfrac></math></span></p>
-<p>Identical channels give zero width while sound is playing. A guitar only on the left gives 1,
-but so do two equally loud, unrelated signals. You can't tell where the guitar sits from that number alone.
+<p>Identical channels give zero width while sound is playing. A sound only on the left gives 1,
+but so do two equally loud, unrelated signals. The number alone can't tell you where a sound sits.
 With Side but no Mid there's no finite ratio. With silence on both channels there's nothing to compare.</p>
 <h3 id="correlation-and-measured-width">Correlation and measured width</h3>
 <p>The live meters give recent audio more influence than older audio.
@@ -2028,19 +2054,18 @@ A minus sign means the same sample with its polarity reversed.</p>
 <tr><td>Swap and invert both</td><td style="text-align: center"><math><mo lspace="0" rspace="0">−</mo><mi>R</mi></math></td><td style="text-align: center"><math><mo lspace="0" rspace="0">−</mo><mi>L</mi></math></td><td style="text-align: center"><math><mo lspace="0" rspace="0">−</mo><mi>M</mi></math></td><td style="text-align: center"><math><mi>S</mi></math></td></tr>
 </tbody></table>
 </div>
-<p>Flipping one channel trades Mid and Side. That can bring back a bass line that vanished in mono,
-but it can also make a centred kick disappear. Check both with <strong>Mono</strong>, then listen to the full mix again.
+<p>Flipping one channel trades Mid and Side. That can bring back a sound that vanished in mono,
+but it can also make a centred sound disappear. Check both with <strong>Mono</strong>, then listen to the full mix again.
 Flipping both channels of just one band can weaken notes near a crossover where the bands overlap.</p>
 <p>The table shows the result after the switch settles. To avoid an abrupt jump, the change takes 20 ms.
 During an inversion the affected channel briefly passes through zero.</p>
 <h2 id="width-and-recover">Width and Recover</h2>
 <h3 id="what-doubling-side-means">What doubling Side means</h3>
-<p>Loop a few words sung in a large room. Leave Recover off, the gains at 0 dB and Pan in the centre.
-As you lower Width to 0.50, listen to the space around the singer.
-The difference between the channels shrinks by half, but their average stays the same.
-The voice may seem closer as the room fades away.</p>
+<p>Try a centred sound with a wide stereo effect. Leave Recover off, the gains at 0 dB and Pan in the centre.
+As you lower Width to 0.50, listen to how the effect moves closer to the centre.
+The difference between the channels shrinks by half, but their average stays the same.</p>
 <p>Now try Width 2.00. Each Side sample doubles in amplitude, a gain of about 6 dB.
-The room may sound more prominent, but the track won't necessarily sound twice as wide or twice as loud.
+The effect may sound more prominent, but the track won't necessarily sound twice as wide or twice as loud.
 If the channels match after the polarity switches, there's no difference to turn up.</p>
 <div class="table"><table><thead><tr><th style="text-align: right">Width</th><th style="text-align: right">Side level (% of original amplitude)</th><th style="text-align: right">Change (dB)</th></tr></thead><tbody>
 <tr><td style="text-align: right">0.00</td><td style="text-align: right">0%</td><td style="text-align: right">Off</td></tr>
@@ -2072,7 +2097,7 @@ If the peaks get too high, turn down <strong>Output Gain</strong>.
 At the other extreme, Width 0.00 makes the two channels equal, but Pan can still move that sound to one side.</p>
 <h3 id="bringing-detail-into-mono">Bringing detail into mono</h3>
 <p>Solo a band with a long reverb tail. Set Width to zero and slowly raise Recover.
-Listen to the gap after the singer stops. Some of the room sound comes back, this time <strong>in the centre</strong>.
+Listen as the reverb fades. Some of the detail you lost may come back, this time <strong>in the centre</strong>.
 Recover takes some of the Side that narrowing would throw away, shifts its phase and mixes it into Mid.
 It can't bring back the original stereo placement or anything that was missing from the recording.</p>
 <p>Think of Recover as a percentage of <strong>what you removed</strong>.
@@ -2195,28 +2220,32 @@ turning Recover on can change how the track sounds alongside an unprocessed copy
 If the two together sound hollow, try Linear phase.</p>
 <h2 id="how-ms-control-combines-the-bands">How MS Control combines the bands</h2>
 <h3 id="main-settings-and-band-trims">Main settings and band trims</h3>
-<p>To find the settings a band actually uses, add the gains in dB and multiply the Width settings.
+<p>MS Control combines the main settings with each band's trims before processing that band.
+This matters for <strong>Recover</strong>: it responds to how much narrower the band becomes overall,
+even when the main control widens the sound and the trim narrows it.</p>
+<p>The gain controls use decibels, so their values add. Width already describes a proportion of the Side signal,
+so the two Width settings multiply.
 For one active band, let <math><mi>m</mi><mo>,</mo><mi>s</mi></math> be the main Mid and Side gains in dB and <math><msub><mi>m</mi><mi>b</mi></msub><mo>,</mo><msub><mi>s</mi><mi>b</mi></msub></math> the matching trims in dB.
 Let <math><msub><mi>w</mi><mn>0</mn></msub><mo>,</mo><msub><mi>w</mi><mi>b</mi></msub></math> be the main and band Width multipliers.
 The effective linear gains <math><msub><mi>G</mi><mi>M</mi></msub><mo>,</mo><msub><mi>G</mi><mi>S</mi></msub></math> and Width <math><mi>w</mi></math> used in <a href="#width-and-recover">Width and Recover</a> are</p>
 <p><span class="formula"><math display="block"><msub><mi>G</mi><mi>M</mi></msub><mo>=</mo><msup><mn>10</mn><mrow><mo stretchy="false">(</mo><mi>m</mi><mo lspace="0" rspace="0">+</mo><msub><mi>m</mi><mi>b</mi></msub><mo stretchy="false">)</mo><mo lspace="0" rspace="0">/</mo><mn>20</mn></mrow></msup><mo>,</mo><mspace width="2em"/><msub><mi>G</mi><mi>S</mi></msub><mo>=</mo><msup><mn>10</mn><mrow><mo stretchy="false">(</mo><mi>s</mi><mo lspace="0" rspace="0">+</mo><msub><mi>s</mi><mi>b</mi></msub><mo stretchy="false">)</mo><mo lspace="0" rspace="0">/</mo><mn>20</mn></mrow></msup><mo>,</mo><mspace width="2em"/><mi>w</mi><mo>=</mo><msub><mi>w</mi><mn>0</mn></msub><msub><mi>w</mi><mi>b</mi></msub></math></span></p>
 <p>Off at either gain stage sets the corresponding gain to zero.
-Both Width controls range from 0 to 2, so their product can reach 4.
-For example, a main Width of 0.80 and a band Width of 1.25 give 1.00.
-That band hasn't narrowed, so it contributes no recovered sound.</p>
+Both Width controls range from 0 to 2, so their product can reach 4.</p>
 <p>Unlike ImageControl's full band Width, MS Control's main Width enters each band's recovery calculation
 before the bands rejoin.
 Every band uses the same Recover percentage. There's no second Width stage after Pan.</p>
 <h3 id="pan-laws">Pan laws</h3>
 <p>Both pan laws turn down the channel you're moving away from.
-Transfer adds that amount to the other channel. Balance leaves it out.</p>
+<strong>Transfer</strong> adds that amount to the other channel. <strong>Balance</strong> leaves it out.
+That difference determines what happens in mono. Transfer preserves the sum of the two channels,
+while Balance can change the level and even which sounds remain in the mix.</p>
 <p>Let <math><mi>L</mi><mo>,</mo><mi>R</mi></math> be the left and right samples after the bands rejoin and <math><msup><mi>L</mi><mo>′</mo></msup><mo>,</mo><msup><mi>R</mi><mo>′</mo></msup></math> the panned samples before Output Gain.
 For a pan to the right, <math><mi>p</mi></math> runs from 0 at centre to 1 at hard right.
 Let <math><mi>k</mi></math> be 1 for Transfer and 0 for Balance:</p>
 <p><span class="formula"><math display="block"><msup><mi>L</mi><mo>′</mo></msup><mo>=</mo><mo stretchy="false">(</mo><mn>1</mn><mo>−</mo><mi>p</mi><mo stretchy="false">)</mo><mi>L</mi><mo>,</mo><mspace width="2em"/><msup><mi>R</mi><mo>′</mo></msup><mo>=</mo><mi>R</mi><mo>+</mo><mi>k</mi><mi>p</mi><mi>L</mi></math></span></p>
 <p>To pan left, exchange left and right throughout and use the positive distance from centre.
-Transfer preserves the sum of the channels, not their power.
-At hard right, identical inputs double in amplitude on the right and equal but opposite inputs cancel.
+Keeping the sum constant doesn't guarantee constant power.
+With Transfer at hard right, identical inputs double in amplitude on the right and equal but opposite inputs cancel.
 Balance leaves the right channel unchanged, so a duplicated mono input loses 6.02 dB
 when you pan hard right and listen in mono.</p>
 <h3 id="scope-coordinates">Scope coordinates</h3>
@@ -2246,29 +2275,16 @@ it draws the sound on both horizontal edges so it doesn't jump between them.</p>
 <p>The position histogram groups power by the difference in channel levels instead.
 That's why equally loud channels with opposite polarity still appear in the centre of the histogram even
 though they cancel in mono.</p>
-<h2 id="glossary">Glossary</h2>
-<div class="table"><table><thead><tr><th>Term</th><th>What it means while you're listening</th></tr></thead><tbody>
-<tr><td>Band</td><td>A slice of the sound, such as the bass. Neighbouring bands share some notes near the crossover.</td></tr>
-<tr><td>Bin</td><td>One frequency the analyser checks. A fast Fourier transform (FFT) checks many of them at once to build a picture of the sound.</td></tr>
-<tr><td>Complex conjugate</td><td>A way to compare two waves. It keeps one wave's level but reverses its phase angle. Multiplying the other wave's spectrum value by this one gives you the difference between their angles rather than the sum.</td></tr>
-<tr><td>dB</td><td>Decibels compare two levels. A gain of 0 dB leaves the sound alone. About +6 dB doubles the wave's amplitude, not necessarily how loud it sounds.</td></tr>
-<tr><td>dBFS</td><td>Decibels measured against digital full scale. A sample peak of −3 dBFS leaves 3 dB before full scale, regardless of your speaker volume.</td></tr>
-<tr><td>dB/oct</td><td>How quickly a filter turns down sound as you move an octave farther into the range it cuts. For a low band at 24 dB/oct, doubling the frequency well above the crossover makes a tone about 24 dB quieter.</td></tr>
-<tr><td>DC</td><td>A steady offset. If a waveform sits mostly above or below the zero line, it can leave less room for peaks.</td></tr>
-<tr><td>Headroom</td><td>How much louder you can go before you hit a limit. A peak at −6 dBFS has 6 dB of headroom below full scale.</td></tr>
-<tr><td>Hz</td><td>Hertz counts cycles per second. A tone at 1 kHz completes 1000 cycles each second.</td></tr>
-<tr><td>Latency</td><td>The wait between audio entering the plugin and coming out. A millisecond (ms) is a thousandth of a second.</td></tr>
-<tr><td>Quadrature</td><td>Two waves of the same frequency a quarter cycle apart. When one reaches its peak, the other crosses zero.</td></tr>
-<tr><td>RMS</td><td>Root mean square. Unlike a peak reading, this measures amplitude over time. A sustained chord can have a higher RMS level than a short, sharp hit with the same peak.</td></tr>
-<tr><td>Unity</td><td>No level change. A gain of 0 dB or a multiplier of 1 leaves the amplitude unchanged.</td></tr>
-</tbody></table>
-</div>
 <h2 id="crossover-design">Crossover design</h2>
+<p>A crossover has two jobs. It separates frequencies so you can process each band independently,
+then lets the bands add back together without a dip or a boost at the split.
+The tricky part is the overlap. Both bands carry some of the same sound there,
+so the result depends on how their waves line up as well as how loud each one is.</p>
 <h3 id="how-the-bands-fit-back-together">How the bands fit back together</h3>
-<p>Set a crossover to 500 Hz. A steady 500 Hz tone comes through <strong>both</strong> bands, even if you solo them one at a time.
-In Minimum mode each band carries half the tone's amplitude at the split, about 6 dB below the original.
-The two halves rise and fall together, so you get the full level back when you listen to both.
-Invert both channels of just one band and the halves now work against each other. You'll hear a dip around 500 Hz.</p>
+<p>Consider a two-way split at 500 Hz in <strong>Minimum</strong> mode.
+Each band carries half the amplitude of a 500 Hz tone, about 6 dB below the original.
+The two halves rise and fall together, so their peaks add up to the original level.
+Reversing the polarity of one band turns its peaks into dips. The same two halves now cancel at 500 Hz.</p>
 <p>With all bands at their original levels and polarity, the filters together keep each frequency at its original level,
 apart from rounding. That doesn't mean the waveform stays the same.
 The first graph shows how far the combined signal shifts within each cycle once you account for the common delay.
@@ -2366,7 +2382,12 @@ The second shows how much of each frequency you hear in the low band alone.</p>
 <figcaption>Follow the lines to the right of 500 Hz. The steeper the line, the less treble you hear in the low band.</figcaption>
 </figure>
 <h3 id="linear-phase-crossovers">Linear-phase crossovers</h3>
-<p>The low band fades out across roughly one octave. At a 500 Hz crossover, the intended fade starts near 354 Hz,
+<p><strong>Linear</strong> delays every frequency by the same amount. That makes it possible to build a pair of bands by subtraction:
+filter out the highs to get the low band, then subtract that band from a delayed copy of the input to get the highs.
+Whatever the low band leaves out goes into the high band, so the two always add back to the delayed input
+before any band processing.</p>
+<p>The design sets the width of the transition in octaves rather than using the <strong>Slope</strong> setting.
+The low band fades out across roughly one octave. At a 500 Hz crossover, the intended fade starts near 354 Hz,
 reaches half amplitude at 500 Hz and ends near 707 Hz. Real filters have a limited number of samples to work with,
 so the curve is an approximation, especially in the lowest bass.</p>
 <p>Here's how to find a point on that curve. Compare the tone's frequency <math><mi>f</mi></math> with the crossover frequency <math><msub><mi>f</mi><mi>c</mi></msub></math>,
@@ -2387,7 +2408,9 @@ The same idea gives all four bands <math><msub><mi>B</mi><mn>1</mn></msub></math
 <p>Add the bands back together and every filtered signal appears once with a plus sign and once with a minus sign.
 Only the delayed input remains.
 With fewer bands, the top band is the delayed input minus the last low-pass signal in use.</p>
-<p><strong>Where the delay comes from.</strong> A symmetric filter uses the same weights on either side of its middle sample.
+<p><strong>Where the delay comes from.</strong> The filter gives equal weight to samples equally far before and after its centre.
+That symmetry keeps the delay the same at every frequency.
+To calculate the output for the centre sample, the plugin has to wait for the second half of the samples to arrive.
 For <math><mi>N</mi></math> weights, also called taps, the middle sits <math><mo stretchy="false">(</mo><mi>N</mi><mo>−</mo><mn>1</mn><mo stretchy="false">)</mo><mo lspace="0" rspace="0">/</mo><mn>2</mn></math> samples from the start.
 Processing in blocks adds another <math><mi>P</mi></math> samples.
 Divide the total by the sample rate <math><msub><mi>f</mi><mi>s</mi></msub></math> in Hz for the delay <math><mi>T</mi></math> in seconds:</p>
@@ -2395,9 +2418,14 @@ Divide the total by the sample rate <math><msub><mi>f</mi><mi>s</mi></msub></mat
 <p>At 48 kHz, 8193 taps put the middle at 4096 samples. Add a 256-sample processing block and you get 4352 samples,
 or about 90.7 ms. The filter grows in steps at higher sample rates.</p>
 <h3 id="minimum-phase-crossovers">Minimum-phase crossovers</h3>
+<p><strong>Minimum</strong> uses only the current sample and earlier ones, so it can produce output without waiting for future audio.
+The trade-off is that different frequencies shift by different amounts within their cycles.
+The key to a smooth crossover is keeping the two bands in step with each other,
+even where both have shifted relative to the input.</p>
 <p>A <strong>Linkwitz–Riley</strong> crossover sends the same sound down two paths.
 One keeps the lows, the other the highs. Each path runs through its own Butterworth filter twice.
-The two paths shift phase by the same amount, so the parts they share add together rather than cancelling.</p>
+At each frequency, the two paths have the same phase. A steeper <strong>Slope</strong> narrows the overlap
+and changes how far both paths shift in phase, but each still carries half the amplitude at the split.</p>
 <p>To calculate how each path treats a tone, use its frequency <math><mi>f</mi></math>,
 the crossover <math><msub><mi>f</mi><mi>c</mi></msub></math> and the sample rate <math><msub><mi>f</mi><mi>s</mi></msub></math>, all in Hz.
 Both frequencies must be above zero and below half the sample rate.
@@ -2414,6 +2442,21 @@ The levels at the split are the same, but the phase shift reaches 360° there wh
 That's a full turn at this frequency, not a full turn at every frequency.</p>
 <p>Each further crossover splits the upper band again. The lower bands pass through a matching <strong>allpass</strong> filter.
 It changes their phase without changing their levels, so they still line up when the bands rejoin.</p>
+<h2 id="glossary">Glossary</h2>
+<div class="table"><table><thead><tr><th>Term</th><th>What it means while you're listening</th></tr></thead><tbody>
+<tr><td>Band</td><td>A slice of the sound, such as the bass. Neighbouring bands share some notes near the crossover.</td></tr>
+<tr><td>Bin</td><td>One frequency the analyser checks. A fast Fourier transform (FFT) checks many of them at once to build a picture of the sound.</td></tr>
+<tr><td>Complex conjugate</td><td>A way to compare two waves. It keeps one wave's level but reverses its phase angle. Multiplying the other wave's spectrum value by this one gives you the difference between their angles rather than the sum.</td></tr>
+<tr><td>dB</td><td>Decibels compare two levels. A gain of 0 dB leaves the sound alone. About +6 dB doubles the wave's amplitude, not necessarily how loud it sounds.</td></tr>
+<tr><td>dBFS</td><td>Decibels measured against digital full scale. A sample peak of −3 dBFS leaves 3 dB before full scale, regardless of your speaker volume.</td></tr>
+<tr><td>dB/oct</td><td>How quickly a filter turns down sound as you move an octave farther into the range it cuts. For a low band at 24 dB/oct, doubling the frequency well above the crossover makes a tone about 24 dB quieter.</td></tr>
+<tr><td>DC</td><td>A steady offset. If a waveform sits mostly above or below the zero line, it can leave less room for peaks.</td></tr>
+<tr><td>Headroom</td><td>How much louder you can go before you hit a limit. A peak at −6 dBFS has 6 dB of headroom below full scale.</td></tr>
+<tr><td>Quadrature</td><td>Two waves of the same frequency a quarter cycle apart. When one reaches its peak, the other crosses zero.</td></tr>
+<tr><td>RMS</td><td>Root mean square. Unlike a peak reading, this measures amplitude over time. A sustained chord can have a higher RMS level than a short, sharp hit with the same peak.</td></tr>
+<tr><td>Unity</td><td>No level change. A gain of 0 dB or a multiplier of 1 leaves the amplitude unchanged.</td></tr>
+</tbody></table>
+</div>
 </main>
 </body>
 </html>

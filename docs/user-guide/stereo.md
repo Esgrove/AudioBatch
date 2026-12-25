@@ -2,10 +2,10 @@
 
 ### Mid and Side
 
-Picture a singer in the centre of a room. Both microphones pick up the voice, but the echoes reach them differently.
-If you subtract one channel from the other, much of the direct voice disappears and you hear more of the room.
+Imagine the same sound playing on both channels, with an echo only on the left.
+Subtract the right channel from the left and the original sound cancels, leaving the echo.
 That's the idea behind **Side**. **Mid** is what you hear when you average the two channels, as the Mono button does.
-Neither control isolates an instrument. A guitar playing only on the left contributes to both Mid and Side.
+The echo contributes to both Mid and Side, so turning down Side won't remove it completely.
 
 At any instant, $L$ and $R$ are the left and right sample values. Mid $M$ is their average.
 Side $S$ is half the difference, with the right channel subtracted from the left:
@@ -25,8 +25,8 @@ That's why listening to the left speaker alone isn't a mono check. You still hea
 ### Correlation
 
 Do the left and right waveforms tend to rise and fall together? That's what the correlation meter tells you.
-If it spends much of a chorus below zero, press **Mono**. Listen for a backing vocal that fades away
-or a bass line that loses some notes. A brief dip on a wide cymbal hit may sound just fine.
+If the reading stays below zero, press **Mono**. Listen for sounds that get thinner or disappear.
+A brief dip may sound just fine.
 
 | Reading | What's happening                                          | What to listen for                                                                                       |
 | ------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
@@ -62,8 +62,8 @@ Here $\sigma_S$ and $\sigma_M$ are the RMS levels of Side and Mid after subtract
 
 $$\mathrm{width} = \frac{\sigma_S}{\sigma_M}$$
 
-Identical channels give zero width while sound is playing. A guitar only on the left gives 1,
-but so do two equally loud, unrelated signals. You can't tell where the guitar sits from that number alone.
+Identical channels give zero width while sound is playing. A sound only on the left gives 1,
+but so do two equally loud, unrelated signals. The number alone can't tell you where a sound sits.
 With Side but no Mid there's no finite ratio. With silence on both channels there's nothing to compare.
 
 ### Correlation and measured width
@@ -118,8 +118,8 @@ A minus sign means the same sample with its polarity reversed.
 | Swap and invert right | $R$  | $-L$  | $-S$ | $M$  |
 | Swap and invert both  | $-R$ | $-L$  | $-M$ | $S$  |
 
-Flipping one channel trades Mid and Side. That can bring back a bass line that vanished in mono,
-but it can also make a centred kick disappear. Check both with **Mono**, then listen to the full mix again.
+Flipping one channel trades Mid and Side. That can bring back a sound that vanished in mono,
+but it can also make a centred sound disappear. Check both with **Mono**, then listen to the full mix again.
 Flipping both channels of just one band can weaken notes near a crossover where the bands overlap.
 
 The table shows the result after the switch settles. To avoid an abrupt jump, the change takes 20 ms.

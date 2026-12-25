@@ -2,13 +2,12 @@
 
 ### What doubling Side means
 
-Loop a few words sung in a large room. Leave Recover off, the gains at 0 dB and Pan in the centre.
-As you lower Width to 0.50, listen to the space around the singer.
+Try a centred sound with a wide stereo effect. Leave Recover off, the gains at 0 dB and Pan in the centre.
+As you lower Width to 0.50, listen to how the effect moves closer to the centre.
 The difference between the channels shrinks by half, but their average stays the same.
-The voice may seem closer as the room fades away.
 
 Now try Width 2.00. Each Side sample doubles in amplitude, a gain of about 6 dB.
-The room may sound more prominent, but the track won't necessarily sound twice as wide or twice as loud.
+The effect may sound more prominent, but the track won't necessarily sound twice as wide or twice as loud.
 If the channels match after the polarity switches, there's no difference to turn up.
 
 | Width | Side level (% of original amplitude) | Change (dB) |
@@ -45,7 +44,7 @@ At the other extreme, Width 0.00 makes the two channels equal, but Pan can still
 ### Bringing detail into mono
 
 Solo a band with a long reverb tail. Set Width to zero and slowly raise Recover.
-Listen to the gap after the singer stops. Some of the room sound comes back, this time **in the centre**.
+Listen as the reverb fades. Some of the detail you lost may come back, this time **in the centre**.
 Recover takes some of the Side that narrowing would throw away, shifts its phase and mixes it into Mid.
 It can't bring back the original stereo placement or anything that was missing from the recording.
 

@@ -1,31 +1,23 @@
 # ImageControl User Guide
 
-You can bring the bass to the centre and spread the cymbals out to the sides without widening the vocal in between.
-ImageControl splits the sound into four frequency bands so you can adjust the width and position of each one.
-The spatial spectrogram shows you where each frequency sits in the stereo image.
+ImageControl lets you adjust how wide a sound feels and where it sits between the left and right speakers.
+Use it on a single track, a group of tracks or a full mix, from sound design through mixing and mastering.
 
-Use ImageControl on an individual stereo track, on the stereo bus or when mastering.
-This guide covers ImageControl and ImageControl RS. Both versions have the same controls and sound.
+You can shape the whole stereo image or work on one frequency range at a time.
+Three adjustable crossovers divide the sound into four bands.
+For example, you can bring the lowest frequencies to the centre while leaving the rest of the stereo image intact.
+Each band has its own width, pan and Mid/Side levels.
+You can also swap channels or reverse either channel's polarity in just that band.
 
-## Quick start
+The spatial spectrogram shows where different frequencies sit in the stereo image, before or after processing.
+The correlation meters help you spot areas that might lose level in mono.
+You can listen to a band on its own, check the mono mix or hear just what your changes add or remove.
 
-1. Insert ImageControl on a stereo track or the stereo bus, before the limiter.
-2. Loop a loud passage where the bass, lead and cymbals play together.
-   Listen for the position of the lead and how far the cymbals spread around it.
-3. Solo **Low** and move the first crossover until you hear the bass notes you want to narrow.
-   Clear Solo, centre the band's **Pan** and turn **Width** down towards 0.00.
-   Stop when the bass sits where you want it.
-4. Try **Width** around 1.20 on **High**. Listen for more space around the cymbals without pulling the vocal apart.
-5. Press **Mono**. Can you still follow the bass line and hear the ends of the cymbal hits?
-   Press **Mono** again to return to stereo.
-6. Switch **Bypass** on and off and adjust **Output Gain** until both versions sound equally loud.
-   Check the left and right peaks in your host before rendering.
+ImageControl starts in **Linear** phase mode. At the default settings, the samples pass through unchanged,
+but you hear them a little later. For live monitoring, **Minimum** adds no delay.
+See [Linear phase latency](#linear-phase-latency) for the delay at your sample rate.
 
-At the default settings, the output matches the input bit for bit, apart from the delay.
-
-> Recording or playing live? Choose **Phase: Minimum** in Settings.
-> The default **Linear** setting adds about 90 ms of latency.
-> See [Filter phase](#filter-phase) for help choosing between them.
+This guide covers ImageControl and ImageControl RS.
 
 ![Signal flow for stereo input.](diagrams/image-control-flow.svg)
 
@@ -38,7 +30,7 @@ Solo a band to hear what falls inside it, then listen to the whole mix as you ad
 
 | Control     |                   Range | What to listen for                                                                                 |
 | ----------- | ----------------------: | -------------------------------------------------------------------------------------------------- |
-| **Mid**     |      Off, −60 to +12 dB | Turn up what you'd hear in mono. Listen for the lead vocal coming forward.                         |
+| **Mid**     |      Off, −60 to +12 dB | Adjust the part you hear when the left and right channels are averaged to mono.                    |
 | **Side**    |      Off, −60 to +12 dB | Adjust the difference between channels. Off removes Side before Recover and Pan.                   |
 | **Width**   |            0.00 to 2.00 | Try 0.00 for mono before Pan, 1.00 to leave Side alone or 2.00 to double its amplitude (+6.02 dB). |
 | **Recover** |               0 to 200% | Bring some of the room sound back into the centre after narrowing the band.                        |
@@ -49,7 +41,7 @@ Solo a band to hear what falls inside it, then listen to the whole mix as you ad
 Use **Side** when you want a level change in dB.
 If you want to narrow a band but keep some ambience in mono, lower **Width** instead.
 Start with **Recover** at 0% and bring it up while listening in mono.
-Try a gap between vocal lines where you can hear the reverb tail on its own.
+Listen for detail that fades away as you narrow the band, then check how much of it returns.
 
 Recover adds no signal at Width 1.00 or above, with Side off or when the band has no Side content.
 In Minimum mode, a nonzero Recover setting can still change phase across the mix.
@@ -59,11 +51,11 @@ On stereo input, three switches let you correct the channels in just one band.
 You'll find them above the Mid, Side, Width and Pan values even when the strip is compact.
 Expand the strip for Recover and Link, and in ImageControl RS for the band's Solo button too.
 
-| Switch           | Icon                        | What it changes                                             |
-| ---------------- | --------------------------- | ----------------------------------------------------------- |
-| **Swap L/R**     | Opposing arrows             | Exchanges the left and right channels after the band split. |
-| **Invert Left**  | Slashed circle marked **L** | Reverses the polarity of the left channel after Swap.       |
-| **Invert Right** | Slashed circle marked **R** | Reverses the polarity of the right channel after Swap.      |
+![From left to right: Swap L/R, Invert Left and Invert Right.](diagrams/channel-switches.png)
+
+**Swap L/R** exchanges the two channels first.
+**Invert Left** and **Invert Right** then reverse the polarity of the selected channel,
+turning peaks into dips and vice versa.
 
 For example, with **Swap** and **Invert L** on, you hear the original right channel on the left with its polarity reversed.
 All three switches act before the Mid and Side gains, Width and Recover.
@@ -82,8 +74,8 @@ The last two columns show the names you'll see when you automate a crossover in 
 | Low Mid and High Mid |  500 Hz | Mid Crossover  | Crossover 2 |
 | High Mid and High    |   5 kHz | High Crossover | Crossover 3 |
 
-If widening the cymbals also spreads the singer's S sounds, solo **High** and move the top crossover up.
-Listen for the point where you hear less of the voice but still hear the shimmer of the cymbals.
+If widening **High** affects more of the sound than you intended, solo it and move the top crossover up.
+You'll hear the lower frequencies drop out of that band. Clear Solo to check the result in context.
 
 ### Full band controls
 
@@ -99,6 +91,11 @@ Hiding the panel leaves its settings in effect.
 
 If none of the band pans seem to move the sound, check full band **Side** and **Width** first.
 Turning Side off or setting Width to 0.00 removes the differences you just created.
+
+To hear how the two Width controls interact, solo a band with audible Side, centre its Pan and set the gains to 0 dB.
+Turn on **Recover**. Set the band's Width to 0.80 and full band Width to 1.25.
+The original Side level returns, but the recovered sound stays in Mid.
+Reverse the two Width settings and you get the same Side level without recovery.
 
 ### Header
 
@@ -121,14 +118,17 @@ Turning Side off or setting Width to 0.00 removes the differences you just creat
 
 ### Spatial spectrogram
 
-Follow a familiar sound through the plot. A centred kick usually lights up near the left end, halfway up the display.
-A hi-hat panned left appears higher up and farther to the right.
+The plot uses height for stereo position and horizontal distance for pitch.
+For example, a centred 100 Hz tone appears near the left edge, halfway up.
+Pan it left and it moves up. Raise its frequency and it moves right.
 
-| Read the plot | What it shows                                                                          |
-| ------------- | -------------------------------------------------------------------------------------- |
-| Left to right | Frequency, from 16 Hz to 20 kHz. Analysis starts at 20 Hz.                             |
-| Top to bottom | Stereo position, from the left channel through the centre to the right channel.        |
-| Brightness    | Relative level. Brightness adapts to the music, so use the meters for absolute levels. |
+| Read the plot | What it shows                                                                           |
+| ------------- | --------------------------------------------------------------------------------------- |
+| Left to right | Frequency, from 16 Hz to 20 kHz. Analysis starts at 20 Hz.                              |
+| Top to bottom | Stereo position, from the left channel through the centre to the right channel.         |
+| Brightness    | Relative level. Brightness adapts to the signal, so use the meters for absolute levels. |
+
+![The 100 Hz tone sits in the centre. The 1 kHz tone leans left and the 8 kHz tone leans right.](diagrams/spatial-spectrogram.svg)
 
 Position depends only on the level difference between channels.
 A sound that's equally loud in both channels sits in the centre even if the channels are opposite in polarity.
@@ -145,21 +145,27 @@ If you see red near the centre, press **Mono** and listen for a note dropping in
 
 ![Phase coherence colours. Red warns of cancellation, especially at equal channel levels.](diagrams/phase-colours.svg)
 
-If the kick and hi-hat sound together but the bass appears later, trust your ears.
+Low and high frequencies can start together even if the lows appear later on the display.
 The display needs a longer stretch of audio to resolve low notes.
+If you're following a fast pan in the bass, loop the passage and watch the same frequency on each pass.
 See [Spectrogram analysis](#spectrogram-analysis) for the timing table
 and how the display calculates position and colour.
 
 ### Position profile
 
 Turn on **Show position profile** in Settings to see where the mix carries the most energy.
-The curve occupies the 16 to 24 Hz strip at the left of the plot, but it covers the whole frequency range.
-Read its height just like the spectrogram: left at the top, right at the bottom.
+The blue strip at the left edge of the spectrogram combines all frequencies at each stereo position.
+Read it from top to bottom just like the plot: left, centre, right.
+Inside the strip, the further the curve reaches to the right, the louder that position is.
 
-The curve extends furthest at the loudest position. The lines mark steps of 12 or 24 dB below that level.
+![Follow the three tones from the spectrogram example. The 1 kHz tone peaks near L, 100 Hz at C and 8 kHz near R. The centre reaches furthest.](diagrams/position-profile.png)
+
+Here, 0 dB means the loudest position in the mix, not the clipping point.
+The vertical lines mark steps of 12 or 24 dB below that level.
+On the logarithmic scale the strip spans 16 to 24 Hz. On the Mel scale it stays the same width as you resize the plot.
 Increase **Profile range** to see quieter positions.
-Try switching between **Pre** and **Post** during a chorus.
-If the curve grows on one side, listen for which instrument is pulling the mix that way.
+Compare **Pre** and **Post** over the same passage.
+If the curve grows on one side, solo each band in turn to find which range shifted the balance.
 
 ### Correlation meters
 
@@ -169,27 +175,31 @@ That's why pressing **Mono** doesn't necessarily send the meters to +1.
 
 | Indicator        | How to read it                                                                                  |
 | ---------------- | ----------------------------------------------------------------------------------------------- |
-| Line             | Current correlation                                                                             |
+| Line             | Current correlation. The line turns from blue to orange below zero.                             |
 | Yellow highlight | Recent trend. The number follows this trend unless you turn off **Smooth correlation numbers**. |
 | Trail            | Range of recent readings                                                                        |
 
+![The orange line has dipped to −0.25, left of the white zero mark. The number still follows the yellow trend at +0.38.](diagrams/correlation-meter.png)
+
 If the line dips below zero, replay that passage in mono.
-Listen for a thinning snare or a bass note that drops out, especially if the yellow highlight stays negative.
+Listen for sounds that get thinner or disappear, especially if the yellow highlight stays negative.
 A blank reading can mean either channel is too quiet to measure. It doesn't mean zero correlation.
 See [Correlation](#correlation) for help interpreting the numbers.
 
 ### History
 
 Turn on **Show correlation and width history** to follow a passage in the graph below the meters.
-The newest reading is on the right. Try comparing the last bar of a verse with the first bar of the chorus.
+The newest reading is on the right. Look for changes in width as one section fades into the next.
 
 | Trace                                              | Bottom |       Top |
 | -------------------------------------------------- | -----: | --------: |
 | Yellow: correlation                                |     −1 |        +1 |
 | Blue: measured width (Side RMS divided by Mid RMS) |      0 | 2 or more |
 
+![The centre line marks 1 for width and 0 for correlation. Replay the part where blue rises above it and yellow dips below, this time in mono.](diagrams/stereo-history.png)
+
 The blue trace measures the sound, not the Width setting.
-It can rise when a pair of backing vocals comes in even if you haven't touched a control.
+It can rise as the left and right channels become more different, even if you haven't touched a control.
 
 ### Peak meters
 
@@ -202,6 +212,8 @@ Check your host's output meters too, especially after panning a band hard to one
 | Bar              |      None |   24 dB/s |
 | Thin peak marker |       1 s |   12 dB/s |
 
+![The Mid bar has fallen to −12 dBFS. The thin marker sits at −9 dBFS and the highest peak so far was −3.0 dBFS.](diagrams/peak-meters.png)
+
 Click the number to reset it before playing the loudest passage.
 It keeps the highest peak until you click again and stands out above 0 dBFS.
 
@@ -209,38 +221,37 @@ It keeps the highest peak until you click again and stands out above 0 dBFS.
 
 ### Make the bass mono
 
-1. Loop a passage where the bass plays several notes against the kick.
-   Set the lowest crossover between 100 and 150 Hz.
+1. Loop a passage with low-frequency detail. Try the lowest crossover between 100 and 150 Hz.
 2. Centre **Pan** on **Low** and set its **Width** to 0.00.
-   Listen as the bass line climbs. The next band still overlaps near the crossover, so higher notes may spread out.
+   Listen near the crossover. The next band overlaps there, so you may still hear some stereo width.
 3. If the bass loses body, try raising **Recover** on **Low** to 50% and then towards 100%.
-   Compare in mono and stereo. Listen for the weight of each note as well as the attack of the kick.
+   Compare in mono and stereo. Check that the low end still sounds full without overpowering the rest.
 
 ### Widen the highs safely
 
 1. Start with **Width** at 1.10 on **High** and try moving towards 1.40.
-   Listen for cymbal tails spreading out while the vocal stays focused.
+   Listen for a wider image at the top without shifting the centre of the mix.
 2. Watch the band's correlation meter. Back off Width if the reading stays below 0.
-3. Press **Mono** and check that the cymbals and vocal hold their level.
+3. Press **Mono** and check whether any high-frequency detail disappears.
    Return to stereo and compare with **Bypass** at the same loudness.
 
 ### Fix a sound that disappears in mono
 
 1. Choose **Colour: Phase coherence** and look for red where you hear the problem.
 2. Solo that band and switch **Mono** on and off. If the sound nearly vanishes, try **Invert R** in that band.
-3. Clear Solo. Compare the kick, bass and centre image in stereo and mono, including notes near the crossover.
+3. Clear Solo. Compare stereo and mono again, listening for any new dips near the crossover.
    Keep the inversion only if it helps the whole mix. Reversing polarity won't correct a timing offset.
 4. If you're hearing diffuse ambience rather than a wiring error, undo the inversion.
    Try **Width** at 0.70 and **Recover** at 50%. Narrowing alone won't bring back missing Mid.
 
 If the same polarity error affects the whole recording, correct it at the source or with MS Control's input switches.
-If the high percussion simply sits on the wrong side, use **Swap** instead.
+If the left and right channels are simply the wrong way round, use **Swap** instead.
 
 ### Move a sound without moving the rest
 
 1. Solo the band containing the sound. Bring the crossovers in around it and listen for what else shares the band.
 2. Clear **Solo** and move the band's **Pan** a little at a time.
-   If the snare moves with the hi-hat, try raising the crossover between them.
+   If another sound moves with it, adjust the nearest crossover to leave more of that sound outside the band.
 
 Pan moves everything in the band. At a hard pan, the peak in the destination channel can rise by up to 6 dB.
 Check the channel meters in your host.
@@ -248,7 +259,7 @@ Check the channel meters in your host.
 ### Hear what you changed
 
 Set **Output Gain** to 0 dB and turn **Mono** off. Turn on **Delta**, then solo the band you edited.
-If you widened the highs for the cymbals, listen for how much of the vocal you hear in Delta too.
+For example, after widening **High**, listen for lower frequencies in Delta. If you hear too much, raise the crossover.
 
 Delta subtracts the matching dry bands, not the entire mix. You'll also hear any change in level.
 Turn off Delta and Solo before judging the balance.
@@ -394,6 +405,15 @@ It saves JSON presets separately. The two formats aren't interchangeable.
 
 ### Band gains and full band Width
 
+ImageControl adjusts width at two points in the signal path.
+Within each band, narrowing the sound reduces Side and gives **Recover** some signal to bring back into Mid.
+After Pan and the band mix, full band **Width** scales all the Side that's present at that point,
+including differences between the channels that Pan created.
+It leaves Mid alone, so it can't undo what Recover added earlier.
+
+The controls express gain in decibels and recovery as a percentage.
+The first step is to turn both into factors that can multiply the audio samples directly.
+
 For one band, let $m$ and $s$ be the Mid and Side settings in dB,
 $w$ the Width multiplier and $r$ the Recover setting in percent.
 ImageControl converts these settings to linear Mid and Side gains $G_M,G_S$
@@ -409,12 +429,10 @@ and $W$ the full band Width. The signals $M_o,S_o$ just before Output Gain are
 
 $$M_o=g_M M_t, \qquad S_o=g_S W S_t$$
 
-To hear why the order matters, centre the pans, set the gains to 0 dB and try a band with audible Side and Recover on.
-Set the band's Width to 0.80 and full band Width to 1.25.
-The original Side level returns, but the recovered sound stays in Mid.
-Reverse the two Width settings and you get the same Side level without recovery.
-
 ### Band Pan
+
+Pan moves part of one channel into the other. Whatever comes out of the left channel goes into the right,
+or vice versa. That keeps the mono sum unchanged, even though the peak level in either channel can change.
 
 Let $L,R$ be the band's left and right samples after Width and Recover, and $L',R'$ the panned samples.
 For a rightward pan amount $p$ from 0 (centre) to 1 (hard right),
@@ -422,17 +440,33 @@ For a rightward pan amount $p$ from 0 (centre) to 1 (hard right),
 $$L'=(1-p)L, \qquad R'=R+pL$$
 
 For a leftward pan, exchange left and right throughout and use the positive distance from centre.
-Pan keeps the sum constant.
-At hard right, two identical inputs double in the right channel, while opposite inputs cancel.
+At hard right, two identical inputs double in the right channel, while equal and opposite inputs cancel.
 
-### Spectrogram analysis
+## Spectrogram analysis
 
-Play a kick and a hi-hat together. The bright click can appear first, followed by the low thump.
-A low note takes longer to complete each cycle, so ImageControl looks farther back in time to tell bass notes apart.
+The spectrogram estimates how much sound each channel carries at each frequency and how the two channels relate.
+It needs enough audio to tell nearby frequencies apart, but the more audio it includes in each reading,
+the harder it is to tell exactly when a change happened.
+
+ImageControl uses six frequency ranges to balance those two needs.
+It looks further back for bass detail and uses shorter stretches of audio to follow quick changes in the highs.
+These ranges are independent of the four processing bands, so moving a crossover doesn't change the timing of the display.
+
+### Why the bass appears later
+
+In 20 ms, a 60 Hz tone completes just over one cycle. An 8 kHz tone completes 160.
+That short stretch of audio contains very little information to distinguish 60 Hz from, say, 62 Hz.
+A longer stretch gives the two waves time to drift apart.
 **Only the picture takes longer. The analyser doesn't delay the sound.**
 
-A **window** is the stretch of recent audio the analyser reads. A **bin** is one frequency it checks.
-All the bins in a row below use the same timing. These numbers are for **48 kHz** audio, rounded for display.
+Each reading covers a stretch of recent audio called a **window**.
+A fast Fourier transform (FFT) measures the signal at evenly spaced frequencies called **bins**.
+**Bin spacing** is the distance between those frequencies within one range.
+
+Successive windows overlap, so the analyser can update often even when it needs a long history.
+**Update every** tells you how often it takes a new reading.
+**Centre delay** tells you how far back the middle of the window falls, where the audio has the most influence.
+The table shows rounded values for **48 kHz** audio.
 
 | Frequency (Hz) | Bin spacing (Hz) | Window (ms) | Approx. centre delay (ms) | Update every (ms) |
 | -------------: | ---------------: | ----------: | ------------------------: | ----------------: |
@@ -450,7 +484,7 @@ At **8 kHz**, that point is only **10.7 ms** behind the sound.
 
 These aren't fixed waits before the first dot appears. The analyser starts with silence for any missing history.
 A hit can show up early and grow brighter. Waiting for the next reading can add up to one update interval,
-and the screen refresh takes time too. The six ranges are independent of the four bands you adjust.
+and the screen refresh takes time too.
 
 **Other sample rates.** At 44.1 kHz the same samples cover more time.
 The lowest range spans 743.0 ms, with a centre delay of about 371.5 ms and an update every 46.4 ms.
@@ -475,8 +509,17 @@ It doesn't mean two notes one bin apart are easy to separate.
 
 ### How the spectrogram places and colours a sound
 
-The display can estimate a tone's frequency between bins.
-Each bin keeps its own power for brightness, but position and phase colour use a 1/32-octave neighbourhood.
+Position and phase colour answer different questions. Which channel is louder at this frequency?
+And when the channels play together, do their waves reinforce each other or cancel?
+Two equally loud signals always appear in the centre, but their phase colour can span the whole scale.
+
+A tone rarely falls exactly on a bin, so its energy can spread across several nearby bins.
+The display can estimate the tone's frequency between bins and uses each bin's own power for brightness.
+For position and phase colour it considers a narrow range of frequencies together, spanning 1/32 of an octave.
+
+The ratio of the two channels' powers gives the level difference.
+For phase colour, the analyser measures how much the waves reinforce or oppose each other.
+It scales that measurement by the levels of both channels so turning them up together doesn't change the colour.
 Let $P_L,P_R$ be the summed left and right spectral powers in that neighbourhood.
 To get $K$, multiply each left spectrum value by the conjugate of its right counterpart and sum the real parts.
 For two nonzero powers, the absolute level difference $d$ in dB and signed coherence $C$ are
@@ -498,8 +541,8 @@ Particle brightness uses a tilt of 3 dB/octave around 1 kHz and a range of 36 dB
 A dim haze extends up to another 24 dB below that range.
 Before applying the tilt, the display discards bins below −90 dB relative to a full-scale sine in one channel.
 
-<!-- include: glossary.md -->
-
 ## Crossover design
 
 <!-- include: crossover-design.md -->
+
+<!-- include: glossary.md -->
