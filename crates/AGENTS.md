@@ -176,7 +176,7 @@ and the coordinated `vst3` and Clack pins described below.
   The `editor` feature attaches VST3 views to the shared native windows,
   and `editor/plug_frame.rs` passes the size requests of a view to its window.
   `host_objects/` holds the host application, the attribute lists and messages, the component handler,
-  the parameter changes, and the memory stream, one file each.
+  the edit queue, the parameter changes, and the memory stream, one file each.
   `discovery.rs` finds bundles on disk, `module_info.rs` reads their `moduleinfo.json` without loading them,
   `platform_events.rs` re-exports the shared native event pump,
   `strings.rs` converts the fixed-size string fields of the VST3 structs, and `enums.rs` the enum constants.

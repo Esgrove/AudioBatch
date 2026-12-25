@@ -335,19 +335,27 @@ impl HostInstance {
         }
     }
 
-    /// Whether a CLAP plugin needs a bounded service call while transport is idle.
+    /// Whether the plugin needs a bounded service call while transport is idle.
+    /// A CLAP plugin asks for one with a request or an undelivered edit,
+    /// and an active VST3 plugin has edits that only a processing call gives to its component.
     #[must_use]
     pub fn needs_idle_service(&self) -> bool {
-        matches!(self, Self::Clap(instance) if instance.needs_idle_service())
+        match self {
+            Self::Vst3(instance) => instance.needs_idle_service(),
+            Self::Clap(instance) => instance.needs_idle_service(),
+        }
     }
 
-    /// Services CLAP requests after the playback insert has retired its processor lease.
+    /// Services the plugin on the UI thread after the playback insert has retired its processor lease.
+    /// CLAP requests are answered, and the queued edits of an active VST3 plugin reach its component,
+    /// so its processor and its saved state follow an editor while nothing plays.
     ///
     /// # Errors
-    /// Returns the native service failure without silently discarding the request.
+    /// Returns the native service failure without silently discarding the request or the edits.
     pub fn service_idle(&self, ui: &UiThread) -> Result<(), HostError> {
-        if let Self::Clap(instance) = self {
-            instance.service_idle(ui)?;
+        match self {
+            Self::Vst3(instance) => instance.service_idle(ui)?,
+            Self::Clap(instance) => instance.service_idle(ui)?,
         }
         Ok(())
     }
@@ -488,5 +496,94 @@ impl HostEditor {
             Self::Vst3(editor) => editor.show(ui),
             Self::Clap(editor) => editor.show(ui),
         }
+    }
+}
+
+#[cfg(test)]
+mod test_idle_service {
+    use audiobatch_test_plugin::{GAIN_PARAMETER, Kind};
+    use vst3_host::{ClassId, Module};
+
+    use super::*;
+    use crate::preview_chain::prepare_for_preview;
+    use crate::test_helpers::dispatcher;
+
+    /// What idle servicing reported and left behind for one fake VST3 plugin.
+    struct IdlePass {
+        /// Whether the instance asked for service after the edit.
+        needed: bool,
+        /// The result of the service call.
+        serviced: Result<(), String>,
+        /// Whether the instance still asked for service afterwards.
+        needed_afterwards: bool,
+        /// The component state a live capture gave while a processor handle existed, which delivers nothing itself.
+        component: Result<Vec<u8>, String>,
+    }
+
+    /// Edits the gain of a fake VST3 plugin while nothing processes, services it, and captures what its component has.
+    fn idle_pass(kind: Kind, prepared: bool) -> IdlePass {
+        dispatcher()
+            .call(
+                move |ui| {
+                    let module = Module::from_factory(ui, "test plugins", audiobatch_test_plugin::factory());
+                    let class_id = ClassId::from_tuid(&kind.class_id());
+                    let instance = vst3_host::PluginInstance::create(ui, &module, class_id, Some(dispatcher().clone()))
+                        .map_err(|error| error.to_string())?;
+                    let mut instance = HostInstance::from(instance);
+                    if prepared {
+                        prepare_for_preview(ui, &mut instance, 48_000.0, 256).map_err(|error| error.to_string())?;
+                    }
+                    instance
+                        .set_parameter(ui, GAIN_PARAMETER, 0.25)
+                        .map_err(|error| error.to_string())?;
+                    let needed = instance.needs_idle_service();
+                    let serviced = instance.service_idle(ui).map_err(|error| error.to_string());
+                    let needed_afterwards = instance.needs_idle_service();
+                    let component = instance
+                        .processor(ui)
+                        .and_then(|_processor| instance.live_state(ui))
+                        .map_err(|error| error.to_string())
+                        .map(|state| match state {
+                            HostState::Vst3(state) => state.component,
+                            HostState::Clap(state) => state,
+                        });
+                    Ok::<_, String>(IdlePass {
+                        needed,
+                        serviced,
+                        needed_afterwards,
+                        component,
+                    })
+                },
+                &|| false,
+            )
+            .expect("the test UI thread runs the job")
+            .expect("the fake plugin is created")
+    }
+
+    #[test]
+    fn idle_servicing_delivers_the_vst3_edits_made_while_nothing_processes() {
+        let pass = idle_pass(Kind::Gain, true);
+        assert!(pass.needed);
+        assert_eq!(pass.serviced, Ok(()));
+        assert!(!pass.needed_afterwards);
+        assert_eq!(pass.component, Ok(0.25_f64.to_le_bytes().to_vec()));
+    }
+
+    #[test]
+    fn idle_servicing_leaves_a_vst3_plugin_that_is_not_prepared_alone() {
+        let pass = idle_pass(Kind::Gain, false);
+        assert!(!pass.needed);
+        assert_eq!(pass.serviced, Ok(()));
+        assert!(!pass.needed_afterwards);
+        assert!(pass.component.is_err(), "{:?}", pass.component);
+    }
+
+    #[test]
+    fn a_vst3_plugin_that_refuses_an_idle_delivery_is_not_serviced_again_for_the_same_edits() {
+        let pass = idle_pass(Kind::FlushFailing, true);
+        assert!(pass.needed);
+        assert!(pass.serviced.is_err(), "{:?}", pass.serviced);
+        assert!(!pass.needed_afterwards);
+        assert_eq!(pass.component, Err(vst3_host::InstanceError::EditsPending.to_string()));
     }
 }

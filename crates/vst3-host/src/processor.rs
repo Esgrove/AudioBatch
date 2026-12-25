@@ -4,7 +4,8 @@
 //! and the parameter change objects passed to `process`.
 //! The caller either fills and reads the owned buffers or lends main channels to `process_in_place`.
 //! Auxiliary inputs get silence and auxiliary outputs are thrown away.
-//! Parameter edits from the plugin's controller are delivered at the start of each block.
+//! Parameter edits from the plugin's controller are delivered at the start of each block,
+//! and the last value of every parameter arrives however many edits were made since the block before.
 //! Nothing in `process` allocates or locks, so a handle can run inside an audio callback.
 
 #![expect(unsafe_code, reason = "builds the raw process data a plugin's process call reads")]
@@ -58,6 +59,7 @@ pub struct ProcessorHandle {
     /// Controller edits that did not fit into the parameter queues of a block, in the order they were made.
     /// They go first in the next block, so a newer edit of the same parameter is never applied before them.
     /// The capacity is reserved when the handle is created, so carrying edits never allocates.
+    /// While they fill it, the edit queue keeps the later edits.
     carried_edits: Vec<ParameterEdit>,
 }
 
@@ -283,15 +285,15 @@ impl ProcessorHandle {
             .retain(|edit| !input_changes.set(edit.id, edit.value));
         // A producer may keep editing during this block, so process only the finite entry snapshot.
         for _ in 0..self.core.edits().len().min(EDIT_QUEUE_CAPACITY) {
-            let Some(edit) = self.core.edits().pop() else { break };
-            if self.input_changes.set(edit.id, edit.value) {
-                continue;
-            }
+            // The carried edits are older than every queued one,
+            // so the queue keeps its edits in their order until the carry has room for one that does not fit.
             if self.carried_edits.len() == self.carried_edits.capacity() {
-                let _ = self.core.edits().push(edit);
                 break;
             }
-            self.carried_edits.push(edit);
+            let Some(edit) = self.core.edits().pop() else { break };
+            if !self.input_changes.set(edit.id, edit.value) {
+                self.carried_edits.push(edit);
+            }
         }
         self.core.set_carried_edits(self.carried_edits.len());
         let mut data = ProcessData {
@@ -341,11 +343,9 @@ impl Drop for ProcessorHandle {
     fn drop(&mut self) {
         if !self.carried_edits.is_empty() {
             // Retirement is not an audio callback operation. Preserve newer queued values after the older carry.
-            let newer: Vec<_> = (0..self.core.edits().len().min(EDIT_QUEUE_CAPACITY))
-                .filter_map(|_| self.core.edits().pop())
-                .collect();
+            let newer = self.core.edits().drain();
             for edit in self.carried_edits.drain(..).chain(newer) {
-                self.core.edits().force_push(edit);
+                self.core.edits().push(edit);
             }
             self.core.set_carried_edits(0);
         }

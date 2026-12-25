@@ -2,7 +2,7 @@
 //!
 //! A controller reports edits made in its editor through `performEdit`, usually on the UI thread,
 //! but some plugins call it from other threads too.
-//! Edits go into a lock-free queue that the processor handle drains into the next `process` call,
+//! Edits go into the lock-free `EditQueue` that the processor handle drains into the next `process` call,
 //! so the processor sees the same values as the controller.
 //! Restart requests are collected as flags for the owner of the instance to act on.
 
@@ -11,7 +11,6 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 
-use crossbeam_queue::ArrayQueue;
 use vst3::Class;
 use vst3::Steinberg::Vst::RestartFlags_;
 use vst3::Steinberg::Vst::{
@@ -19,18 +18,7 @@ use vst3::Steinberg::Vst::{
 };
 use vst3::Steinberg::{FIDString, TBool, kResultFalse, kResultOk, tresult};
 
-/// How many parameter edits can wait for the next `process` call.
-/// When the queue is full the oldest edit is dropped, because a newer value supersedes it.
-pub const EDIT_QUEUE_CAPACITY: usize = 1024;
-
-/// One parameter change made in a plugin's controller.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ParameterEdit {
-    /// Parameter id.
-    pub id: u32,
-    /// New normalized value between 0 and 1.
-    pub value: f64,
-}
+use super::edit_queue::{EditQueue, ParameterEdit};
 
 /// Restart requests a plugin made through `restartComponent`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -39,7 +27,7 @@ pub struct RestartFlags(pub i32);
 /// The component handler given to a plugin's controller.
 pub struct ComponentHandler {
     /// Edits waiting for the processor.
-    edits: Arc<ArrayQueue<ParameterEdit>>,
+    edits: Arc<EditQueue>,
     /// Restart flags requested since they were last taken.
     restart_flags: AtomicI32,
     /// Whether the plugin changed since this was last cleared.
@@ -116,7 +104,7 @@ impl Class for ComponentHandler {
 
 impl ComponentHandler {
     /// Creates a handler that queues edits into `edits`.
-    pub const fn new(edits: Arc<ArrayQueue<ParameterEdit>>) -> Self {
+    pub const fn new(edits: Arc<EditQueue>) -> Self {
         Self {
             edits,
             restart_flags: AtomicI32::new(0),
@@ -148,7 +136,7 @@ impl IComponentHandlerTrait for ComponentHandler {
     }
 
     unsafe fn performEdit(&self, id: ParamID, value_normalized: ParamValue) -> tresult {
-        self.edits.force_push(ParameterEdit {
+        self.edits.push(ParameterEdit {
             id,
             value: value_normalized,
         });
@@ -201,7 +189,7 @@ mod test_component_handler {
 
     #[test]
     fn edits_are_queued_and_mark_the_plugin_dirty() {
-        let edits = Arc::new(ArrayQueue::new(4));
+        let edits = Arc::new(EditQueue::new(4));
         let handler = ComponentHandler::new(Arc::clone(&edits));
         // SAFETY: the handler methods only read their plain arguments.
         unsafe {
@@ -215,17 +203,18 @@ mod test_component_handler {
     }
 
     #[test]
-    fn a_full_queue_drops_the_oldest_edit() {
-        let edits = Arc::new(ArrayQueue::new(2));
+    fn edits_of_one_parameter_beyond_the_capacity_keep_the_edit_of_another() {
+        let edits = Arc::new(EditQueue::new(2));
         let handler = ComponentHandler::new(Arc::clone(&edits));
         // SAFETY: the handler methods only read their plain arguments.
         unsafe {
             handler.performEdit(1, 0.1);
             handler.performEdit(2, 0.2);
-            handler.performEdit(3, 0.3);
+            handler.performEdit(2, 0.3);
+            handler.performEdit(2, 0.4);
         }
-        assert_eq!(edits.pop().map(|edit| edit.id), Some(2));
-        assert_eq!(edits.pop().map(|edit| edit.id), Some(3));
+        let edit = |id, value| ParameterEdit { id, value };
+        assert_eq!(edits.drain(), [edit(1, 0.1), edit(2, 0.2), edit(2, 0.4)]);
     }
 
     #[test]
@@ -248,7 +237,7 @@ mod test_component_handler {
 
     #[test]
     fn restart_flags_accumulate_until_taken() {
-        let handler = ComponentHandler::new(Arc::new(ArrayQueue::new(1)));
+        let handler = ComponentHandler::new(Arc::new(EditQueue::new(1)));
         // SAFETY: the handler methods only read their plain arguments.
         unsafe {
             handler.restartComponent(flag_bits(RestartFlags_::kLatencyChanged));

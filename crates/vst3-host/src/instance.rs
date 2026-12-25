@@ -16,9 +16,8 @@
 
 use std::mem::ManuallyDrop;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
-use crossbeam_queue::ArrayQueue;
 use plugin_host_core::compensated_latency;
 use thiserror::Error;
 use vst3::Steinberg::Vst::{
@@ -33,11 +32,19 @@ use vst3::{ComPtr, ComWrapper};
 use crate::enums::to_i32;
 use crate::factory::ClassId;
 use crate::host_objects::{
-    ComponentHandler, EDIT_QUEUE_CAPACITY, HostApplication, MemoryStream, ParameterChanges, ParameterEdit, RestartFlags,
+    ComponentHandler, EDIT_QUEUE_CAPACITY, EditQueue, HostApplication, MemoryStream, ParameterChanges, ParameterEdit,
+    RestartFlags,
 };
 use crate::module::{FactoryError, Module};
 use crate::processor::ProcessorHandle;
 use crate::thread::{UiDispatcher, UiThread};
+
+/// Sample rate of the processing setup that delivers queued edits to a plugin that was never set up.
+/// The delivery processes no audio, so the rate only has to be one that plugins accept.
+const EDIT_DELIVERY_SAMPLE_RATE: f64 = 44_100.0;
+
+/// Largest block of the processing setup that delivers queued edits to a plugin that was never set up.
+const EDIT_DELIVERY_BLOCK_FRAMES: i32 = 512;
 
 /// The audio buses of a plugin and their channel counts. Bus 0 in each direction is the main bus.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -84,8 +91,8 @@ pub(crate) struct ProcessingSetup {
 pub(crate) struct InstanceCore {
     /// The COM objects, taken out for teardown when the core is dropped.
     parts: ManuallyDrop<InstanceParts>,
-    /// Queue of parameter edits from the controller, drained into `process`.
-    edits: Arc<ArrayQueue<ParameterEdit>>,
+    /// Queue of parameter edits from the controller and the host, drained into `process`.
+    edits: Arc<EditQueue>,
     /// Runs the teardown on the UI thread when the core is dropped elsewhere.
     dispatcher: Option<UiDispatcher>,
     /// Whether `setActive(true)` is in effect.
@@ -97,6 +104,9 @@ pub(crate) struct InstanceCore {
     /// Number of edits a processor handle took from the queue but could not deliver yet.
     /// The handle stores it before its processing call ends, so `live_state` can tell that edits are in flight.
     carried_edits: AtomicUsize,
+    /// The revision of the edit queue at which the plugin last failed an idle delivery, zero before any failure.
+    /// Idle servicing waits for another edit after that, instead of failing again on every pass.
+    refused_revision: AtomicU64,
 }
 
 /// The COM objects of an instance.
@@ -278,7 +288,7 @@ impl PluginInstance {
         } else {
             None
         };
-        let edits = Arc::new(ArrayQueue::new(EDIT_QUEUE_CAPACITY));
+        let edits = Arc::new(EditQueue::new(EDIT_QUEUE_CAPACITY));
         let handler = ComWrapper::new(ComponentHandler::new(Arc::clone(&edits)));
         if let (Some(controller), Some(handler)) = (&controller, handler.to_com_ptr::<IComponentHandler>()) {
             // SAFETY: both objects are valid, and the controller takes its own reference to the handler.
@@ -303,6 +313,7 @@ impl PluginInstance {
                 live_processors: AtomicUsize::new(0),
                 processing: AtomicBool::new(false),
                 carried_edits: AtomicUsize::new(0),
+                refused_revision: AtomicU64::new(0),
             }),
             class_id,
             layout: None,
@@ -554,35 +565,23 @@ impl PluginInstance {
     /// A plugin that reports a failure, such as a stateless plugin that does not implement saving,
     /// gives whatever it wrote, often nothing, the way JUCE hosts treat it, so it can still be saved in a chain.
     ///
+    /// Queued edits are delivered to the component first, so the capture includes them.
+    /// An inactive plugin gets them through a temporary activation,
+    /// and one that was never set up through a processing setup made only for that delivery.
+    /// A plugin that refuses that setup or the activation is captured as it is, with its edits left queued,
+    /// so a plugin that cannot be prepared can still be saved, and gets the edits once it can be activated.
+    ///
     /// # Errors
     ///
-    /// Returns an error when queued edits cannot be completely delivered before capture.
+    /// Returns an error when the plugin fails the processing call that delivers the queued edits,
+    /// which leaves them queued.
     /// Processor handles must be retired first, so state capture cannot overlap audio processing.
     pub fn state(&self, ui: &UiThread) -> Result<PluginState, InstanceError> {
         self.ensure_no_processors()?;
         if self.is_active() {
             self.flush_parameter_edits(ui)?;
         } else if !self.core.edits.is_empty() {
-            // The controller already has these edits, but capture must wait until the component receives them.
-            if self.setup.is_none() {
-                return Err(InstanceError::SetupBeforeActivation);
-            }
-            // SAFETY: component is initialized, set up, and inactive on the UI thread.
-            let result = unsafe { self.core.parts.component.setActive(1) };
-            if result != kResultOk {
-                return Err(InstanceError::Activate { result });
-            }
-            // SAFETY: component activation succeeded above on the UI thread.
-            unsafe { self.core.parts.processor.setProcessing(1) };
-            self.core.active.store(true, Ordering::Release);
-            let flush_result = self.flush_parameter_edits(ui);
-            // SAFETY: stop processing before deactivating the temporary activation scope, even if delivery failed.
-            unsafe {
-                self.core.parts.processor.setProcessing(0);
-                self.core.parts.component.setActive(0);
-            }
-            self.core.active.store(false, Ordering::Release);
-            flush_result?;
+            self.deliver_inactive_edits(ui)?;
         }
         Ok(self.captured_state(ui))
     }
@@ -650,6 +649,7 @@ impl PluginInstance {
     /// The controller takes the value at once.
     /// The processor gets it with the next block of a processor handle,
     /// or with `flush_parameter_edits` while the plugin is active and no handle exists.
+    /// However many values are set before that, the processor gets the last one of every parameter.
     /// Values outside 0 to 1 are clamped.
     ///
     /// # Errors
@@ -670,7 +670,7 @@ impl PluginInstance {
         if result != kResultOk {
             return Err(InstanceError::SetParameter { id, value, result });
         }
-        self.core.edits.force_push(ParameterEdit { id, value });
+        self.core.edits.push(ParameterEdit { id, value });
         Ok(())
     }
 
@@ -696,6 +696,8 @@ impl PluginInstance {
     }
 
     /// Delivers a finite snapshot of queued edits through zero-length processing calls.
+    /// The snapshot holds every edit that waits when the call starts, in the order they were made,
+    /// with the newest value of each parameter that found the queue full last.
     /// Failed and undelivered batches remain queued for a later capture attempt.
     /// Edits produced during processing are left for the next capture rather than chased indefinitely.
     ///
@@ -713,9 +715,7 @@ impl PluginInstance {
         if !self.core.try_begin_processing() {
             return Err(InstanceError::InUse);
         }
-        let snapshot: Vec<_> = (0..self.core.edits.len().min(EDIT_QUEUE_CAPACITY))
-            .filter_map(|_| self.core.edits.pop())
-            .collect();
+        let snapshot = self.core.edits.drain();
         let changes = ParameterChanges::create();
         let mut start = 0;
         let result = (|| {
@@ -735,14 +735,47 @@ impl PluginInstance {
         })();
         if result.is_err() {
             // New edits stay newer than the failed snapshot, including repeated parameters.
-            let newer: Vec<_> = (0..self.core.edits.len().min(EDIT_QUEUE_CAPACITY))
-                .filter_map(|_| self.core.edits.pop())
-                .collect();
+            let newer = self.core.edits.drain();
             for edit in snapshot.into_iter().skip(start).chain(newer) {
-                self.core.edits.force_push(edit);
+                self.core.edits.push(edit);
             }
         }
         self.core.end_processing();
+        result
+    }
+
+    /// Returns true while the component of an active plugin has not received every queued edit,
+    /// and the plugin did not already fail to take the same edits.
+    /// The owner then calls `service_idle` once no audio callback delivers them, such as while playback is stopped.
+    #[must_use]
+    pub fn needs_idle_service(&self) -> bool {
+        self.is_active()
+            && !self.core.edits.is_empty()
+            && self.core.edits.revision() != self.core.refused_revision.load(Ordering::Acquire)
+    }
+
+    /// Delivers the queued edits to the component of an active plugin while no audio callback does,
+    /// so the processor and the component state follow an editor during stopped playback.
+    /// It runs on the UI thread after the owner retired every processor handle,
+    /// through the zero-length processing calls of `flush_parameter_edits`.
+    /// An inactive plugin keeps its edits for its next activation or capture.
+    ///
+    /// # Errors
+    ///
+    /// Returns `InUse` while a processor handle exists, and the failure of the plugin's processing call.
+    /// After such a failure `needs_idle_service` is false until another edit arrives,
+    /// so the owner does not repeat a delivery the plugin refuses, and the edits stay queued for a capture.
+    pub fn service_idle(&self, ui: &UiThread) -> Result<(), InstanceError> {
+        if !self.is_active() {
+            return Ok(());
+        }
+        let result = self.flush_parameter_edits(ui);
+        if matches!(result, Err(InstanceError::ParameterFlush { .. })) {
+            // The failed edits are queued again by now, so the revision covers them.
+            self.core
+                .refused_revision
+                .store(self.core.edits.revision(), Ordering::Release);
+        }
         result
     }
 
@@ -788,6 +821,60 @@ impl PluginInstance {
     )]
     pub(crate) const fn core(&self) -> &Arc<InstanceCore> {
         &self.core
+    }
+
+    /// Delivers the queued edits of an inactive plugin through a temporary activation, so a capture includes them.
+    ///
+    /// The controller already has these edits, and the component only takes them in a processing call.
+    /// A plugin that was never set up first gets a processing setup for the delivery alone,
+    /// which the owner replaces with its own before it activates the plugin.
+    /// When the plugin refuses that setup or the activation, the edits stay queued for its next activation,
+    /// and the caller captures the state without them.
+    /// An error would fail every capture of a plugin that cannot be prepared,
+    /// such as one whose editor is open although its preview preparation failed.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the plugin fails the processing call that delivers the edits, which stay queued.
+    fn deliver_inactive_edits(&self, ui: &UiThread) -> Result<(), InstanceError> {
+        if self.setup.is_none() && !self.set_up_for_edit_delivery(ui) {
+            return Ok(());
+        }
+        let parts = &self.core.parts;
+        // SAFETY: the component is initialized, set up, and inactive on the UI thread.
+        if unsafe { parts.component.setActive(1) } != kResultOk {
+            return Ok(());
+        }
+        // SAFETY: component activation succeeded above on the UI thread.
+        unsafe { parts.processor.setProcessing(1) };
+        self.core.active.store(true, Ordering::Release);
+        let result = self.flush_parameter_edits(ui);
+        // SAFETY: stop processing before deactivating the temporary activation scope, even if delivery failed.
+        unsafe {
+            parts.processor.setProcessing(0);
+            parts.component.setActive(0);
+        }
+        self.core.active.store(false, Ordering::Release);
+        result
+    }
+
+    /// Gives a plugin that was never set up a realtime processing setup that only delivers queued edits,
+    /// and returns false when the plugin refuses it.
+    /// The setup is not recorded, so activating and processing still need the owner's `setup`.
+    fn set_up_for_edit_delivery(&self, _ui: &UiThread) -> bool {
+        let processor = &self.core.parts.processor;
+        // SAFETY: the processor is valid.
+        if unsafe { processor.canProcessSampleSize(to_i32(SymbolicSampleSizes_::kSample32)) } != kResultTrue {
+            return false;
+        }
+        let mut setup = ProcessSetup {
+            processMode: process_mode_value(ProcessMode::Realtime),
+            symbolicSampleSize: to_i32(SymbolicSampleSizes_::kSample32),
+            maxSamplesPerBlock: EDIT_DELIVERY_BLOCK_FRAMES,
+            sampleRate: EDIT_DELIVERY_SAMPLE_RATE,
+        };
+        // SAFETY: the processor is valid and inactive, and the setup lives for the call.
+        unsafe { processor.setupProcessing(&raw mut setup) == kResultOk }
     }
 
     /// Delivers one preallocated parameter batch without audio buffers.
@@ -945,7 +1032,7 @@ impl InstanceCore {
     }
 
     /// Returns the queue of parameter edits.
-    pub(crate) const fn edits(&self) -> &Arc<ArrayQueue<ParameterEdit>> {
+    pub(crate) const fn edits(&self) -> &Arc<EditQueue> {
         &self.edits
     }
 
@@ -956,7 +1043,7 @@ impl InstanceCore {
 
     /// Returns the UI-thread dispatcher used for off-thread teardown, when configured.
     #[cfg_attr(
-        not(any(feature = "editor", test)),
+        not(feature = "editor"),
         expect(dead_code, reason = "only editor plug frames clone the UI dispatcher")
     )]
     pub(crate) fn dispatcher(&self) -> Option<UiDispatcher> {
@@ -995,6 +1082,7 @@ impl InstanceCore {
     /// Returns true when no queued or carried edit waits for a processor, and no processing call is delivering one.
     /// The queue is read first and the carried count last,
     /// so an edit a processing call took from the queue is seen either as processing or as carried.
+    /// The queue counts the edits that found it full too, which wait there for room.
     fn edits_delivered(&self) -> bool {
         self.edits.is_empty()
             && !self.processing.load(Ordering::SeqCst)
@@ -1555,117 +1643,7 @@ mod test_parameter_snapshots {
     use audiobatch_test_plugin::{BULK_PARAMETER_COUNT, BULK_PARAMETER_START, FLUSH_FAILURE_PARAMETER, Kind};
 
     use super::*;
-    use crate::test_helpers::{MAX_BLOCK, active_instance, class_id, on_ui, test_module};
-
-    #[test]
-    fn inactive_capture_preserves_edits_until_setup_and_activation() {
-        on_ui(|ui| {
-            let module = test_module(ui);
-            let mut instance = PluginInstance::create(ui, &module, class_id(Kind::Gain), None).expect("instance");
-            assert_eq!(instance.state(ui).expect("no edits").component, 1.0_f64.to_le_bytes());
-            instance.set_parameter(ui, 0, 0.25).expect("edit before setup");
-            for _ in 0..2 {
-                assert_eq!(instance.state(ui), Err(InstanceError::SetupBeforeActivation));
-                assert_eq!(instance.core.edits.len(), 1);
-                assert!(!instance.is_active());
-            }
-            instance.configure_main_buses(ui, 2).expect("buses");
-            instance
-                .setup(ui, ProcessMode::Realtime, 48_000.0, MAX_BLOCK)
-                .expect("setup");
-            instance.activate(ui).expect("activate");
-            assert_eq!(
-                instance.state(ui).expect("delivered snapshot").component,
-                0.25_f64.to_le_bytes()
-            );
-            assert!(instance.core.edits.is_empty());
-        });
-    }
-
-    #[test]
-    fn temporary_capture_activation_leaves_the_instance_inactive() {
-        on_ui(|ui| {
-            let mut instance = active_instance(ui, Kind::Gain, 2).expect("instance");
-            instance.deactivate(ui).expect("inactive");
-            instance.set_parameter(ui, 0, 0.25).expect("inactive edit");
-            assert_eq!(
-                instance.state(ui).expect("temporary activation").component,
-                0.25_f64.to_le_bytes()
-            );
-            assert!(!instance.is_active());
-            assert!(instance.core.edits.is_empty());
-            instance
-                .setup(ui, ProcessMode::Realtime, 48_000.0, MAX_BLOCK)
-                .expect("still reconfigurable");
-        });
-    }
-
-    #[test]
-    fn rejected_temporary_activation_preserves_edits_for_retry() {
-        on_ui(|ui| {
-            let module = test_module(ui);
-            let mut instance =
-                PluginInstance::create(ui, &module, class_id(Kind::ActivationRetry), None).expect("instance");
-            instance.configure_main_buses(ui, 2).expect("buses");
-            instance
-                .setup(ui, ProcessMode::Realtime, 48_000.0, MAX_BLOCK)
-                .expect("setup");
-            instance.set_parameter(ui, 0, 0.25).expect("inactive edit");
-            assert_eq!(
-                instance.state(ui),
-                Err(InstanceError::Activate {
-                    result: vst3::Steinberg::kResultFalse
-                })
-            );
-            assert!(!instance.is_active());
-            assert_eq!(instance.core.edits.len(), 1);
-            assert_eq!(
-                instance.state(ui).expect("activation retry").component,
-                0.25_f64.to_le_bytes()
-            );
-            assert!(!instance.is_active());
-            assert!(instance.core.edits.is_empty());
-        });
-    }
-
-    #[test]
-    fn failed_temporary_flush_cleans_up_and_preserves_edits_for_recovery() {
-        on_ui(|ui| {
-            let mut instance = active_instance(ui, Kind::Gain, 2).expect("instance");
-            instance.deactivate(ui).expect("inactive");
-            instance.set_parameter(ui, 0, 0.25).expect("inactive edit");
-            instance
-                .set_parameter(ui, FLUSH_FAILURE_PARAMETER, 1.0)
-                .expect("inject failure");
-            assert!(matches!(instance.state(ui), Err(InstanceError::ParameterFlush { .. })));
-            assert!(!instance.is_active());
-            assert_eq!(instance.core.edits.len(), 2);
-            instance
-                .setup(ui, ProcessMode::Realtime, 48_000.0, MAX_BLOCK)
-                .expect("cleanup permits setup");
-            instance
-                .set_parameter(ui, FLUSH_FAILURE_PARAMETER, 0.0)
-                .expect("clear failure");
-            assert_eq!(
-                instance.state(ui).expect("recovered snapshot").component,
-                0.25_f64.to_le_bytes()
-            );
-            assert!(!instance.is_active());
-            assert!(instance.core.edits.is_empty());
-        });
-    }
-
-    /// Reads the bulk parameter array from its serialized component state.
-    fn values(state: &PluginState) -> Vec<f64> {
-        state
-            .component
-            .as_chunks::<8>()
-            .0
-            .iter()
-            .skip(1)
-            .map(|bytes| f64::from_le_bytes(*bytes))
-            .collect()
-    }
+    use crate::test_helpers::{active_instance, bulk_values as values, on_ui};
 
     #[test]
     fn capture_drains_more_than_one_batch_and_preserves_final_value_order() {
@@ -1864,6 +1842,378 @@ mod test_parameter_snapshots {
             drop(processor);
             let captured = values(&instance.state(ui).expect("retired snapshot"));
             assert!((captured.get(256).expect("parameter 256") - 0.75).abs() < f64::EPSILON);
+        });
+    }
+}
+
+#[cfg(test)]
+mod test_edit_overflow {
+    use audiobatch_test_plugin::{
+        BULK_PARAMETER_COUNT, BULK_PARAMETER_START, EDIT_TRIGGER_PARAMETER, GAIN_PARAMETER, Kind,
+    };
+
+    use super::*;
+    use crate::test_helpers::{active_instance, bulk_values, gain_value, on_ui};
+
+    /// How many parameters one block delivers, which is the number of queues of the parameter changes.
+    const BLOCK_PARAMETERS: usize = 256;
+
+    /// First id of the parameters that the plugin does not have, which only take room in a block.
+    const UNKNOWN_PARAMETER_START: u32 = 100_000;
+
+    /// Most blocks a test processes before every queued edit must have arrived.
+    const MAXIMUM_BLOCKS: usize = 16;
+
+    /// Queues an edit of each of `count` parameters that the plugin ignores, from `start` on.
+    fn queue_unknown_parameters(instance: &PluginInstance, start: u32, count: usize) {
+        for offset in 0..u32::try_from(count).expect("small count") {
+            instance.core.edits.push(ParameterEdit {
+                id: start + offset,
+                value: 0.5,
+            });
+        }
+    }
+
+    /// Processes blocks until the processor has every edit, and returns the state captured then.
+    fn state_after_delivery(ui: &UiThread, instance: &PluginInstance, processor: &mut ProcessorHandle) -> PluginState {
+        for _ in 0..MAXIMUM_BLOCKS {
+            match instance.live_state(ui) {
+                Err(InstanceError::EditsPending) => processor.process(1).expect("block"),
+                state => return state.expect("live snapshot"),
+            }
+        }
+        instance.live_state(ui).expect("every edit arrives within the blocks")
+    }
+
+    #[test]
+    fn overflowing_edits_of_one_parameter_keep_the_edit_of_another() {
+        on_ui(|ui| {
+            let instance = active_instance(ui, Kind::ManyParameters, 2).expect("instance");
+            instance
+                .set_parameter(ui, GAIN_PARAMETER, 0.25)
+                .expect("edit of the first parameter");
+            for step in 0..=EDIT_QUEUE_CAPACITY {
+                let value = if step % 2 == 0 { 0.75 } else { 0.5 };
+                instance
+                    .set_parameter(ui, BULK_PARAMETER_START, value)
+                    .expect("edit of the second parameter");
+            }
+            let state = instance.state(ui).expect("snapshot");
+            assert!(
+                (gain_value(&state) - 0.25).abs() < f64::EPSILON,
+                "{}",
+                gain_value(&state)
+            );
+            let second = bulk_values(&state).first().copied().expect("second parameter");
+            assert!((second - 0.75).abs() < f64::EPSILON, "{second}");
+            assert!(instance.core.edits.is_empty());
+        });
+    }
+
+    #[test]
+    fn overflowing_controller_edits_keep_the_host_edit_of_another_parameter() {
+        on_ui(|ui| {
+            let instance = active_instance(ui, Kind::ManyParameters, 2).expect("instance");
+            instance
+                .set_parameter(ui, BULK_PARAMETER_START + 3, 0.25)
+                .expect("edit of the first parameter");
+            let controller = instance.core.controller().expect("controller");
+            for step in 0..=EDIT_QUEUE_CAPACITY {
+                let value = if step % 2 == 0 { 0.75 } else { 0.5 };
+                // SAFETY: the controller is valid and this runs on the UI thread.
+                // The trigger makes it report an edit of the gain through `performEdit`.
+                unsafe { controller.setParamNormalized(EDIT_TRIGGER_PARAMETER, value) };
+            }
+            let state = instance.state(ui).expect("snapshot");
+            let first = bulk_values(&state).get(3).copied().expect("first parameter");
+            assert!((first - 0.25).abs() < f64::EPSILON, "{first}");
+            assert!(
+                (gain_value(&state) - 0.75).abs() < f64::EPSILON,
+                "{}",
+                gain_value(&state)
+            );
+        });
+    }
+
+    #[test]
+    fn a_processor_receives_the_last_value_of_every_parameter_after_an_overflow() {
+        on_ui(|ui| {
+            let instance = active_instance(ui, Kind::ManyParameters, 2).expect("instance");
+            let mut processor = instance.processor(ui).expect("processor");
+            instance
+                .set_parameter(ui, GAIN_PARAMETER, 0.25)
+                .expect("edit of the gain");
+            // Nothing processes meanwhile, as while playback is stopped.
+            for value in [0.25, 0.5, 0.75] {
+                for index in 0..BULK_PARAMETER_COUNT {
+                    instance
+                        .set_parameter(
+                            ui,
+                            BULK_PARAMETER_START + u32::try_from(index).expect("small id"),
+                            value,
+                        )
+                        .expect("edit");
+                }
+            }
+            let state = state_after_delivery(ui, &instance, &mut processor);
+            assert!(
+                (gain_value(&state) - 0.25).abs() < f64::EPSILON,
+                "{}",
+                gain_value(&state)
+            );
+            let captured = bulk_values(&state);
+            assert_eq!(captured.len(), BULK_PARAMETER_COUNT);
+            assert!(captured.iter().all(|value| (value - 0.75).abs() < f64::EPSILON));
+        });
+    }
+
+    #[test]
+    fn a_full_carry_keeps_a_later_value_of_the_same_parameter_last() {
+        on_ui(|ui| {
+            let instance = active_instance(ui, Kind::ManyParameters, 2).expect("instance");
+            let mut processor = instance.processor(ui).expect("processor");
+            // The first block delivers one batch of these and carries the rest.
+            queue_unknown_parameters(&instance, UNKNOWN_PARAMETER_START, EDIT_QUEUE_CAPACITY);
+            processor.process(1).expect("first block");
+            // The second block delivers another batch of the carried edits, and these fill the carry again.
+            let room = 2 * BLOCK_PARAMETERS;
+            queue_unknown_parameters(&instance, 2 * UNKNOWN_PARAMETER_START, room);
+            for value in [0.25, 0.75] {
+                instance
+                    .set_parameter(ui, GAIN_PARAMETER, value)
+                    .expect("edit of the gain");
+            }
+            let state = state_after_delivery(ui, &instance, &mut processor);
+            assert!(
+                (gain_value(&state) - 0.75).abs() < f64::EPSILON,
+                "{}",
+                gain_value(&state)
+            );
+        });
+    }
+}
+
+#[cfg(test)]
+mod test_inactive_capture {
+    use audiobatch_test_plugin::{EDIT_TRIGGER_PARAMETER, FLUSH_FAILURE_PARAMETER, GAIN_PARAMETER, Kind};
+
+    use super::*;
+    use crate::test_helpers::{MAX_BLOCK, active_instance, class_id, gain_value, on_ui, test_module};
+
+    #[test]
+    fn temporary_capture_activation_leaves_the_instance_inactive() {
+        on_ui(|ui| {
+            let mut instance = active_instance(ui, Kind::Gain, 2).expect("instance");
+            instance.deactivate(ui).expect("inactive");
+            instance.set_parameter(ui, 0, 0.25).expect("inactive edit");
+            assert_eq!(
+                instance.state(ui).expect("temporary activation").component,
+                0.25_f64.to_le_bytes()
+            );
+            assert!(!instance.is_active());
+            assert!(instance.core.edits.is_empty());
+            instance
+                .setup(ui, ProcessMode::Realtime, 48_000.0, MAX_BLOCK)
+                .expect("still reconfigurable");
+        });
+    }
+
+    #[test]
+    fn a_refused_temporary_activation_keeps_the_edits_for_the_next_capture() {
+        on_ui(|ui| {
+            let module = test_module(ui);
+            let mut instance =
+                PluginInstance::create(ui, &module, class_id(Kind::ActivationRetry), None).expect("instance");
+            instance.configure_main_buses(ui, 2).expect("buses");
+            instance
+                .setup(ui, ProcessMode::Realtime, 48_000.0, MAX_BLOCK)
+                .expect("setup");
+            instance.set_parameter(ui, GAIN_PARAMETER, 0.25).expect("inactive edit");
+            let state = instance.state(ui).expect("capture without the edit");
+            assert!(
+                (gain_value(&state) - 1.0).abs() < f64::EPSILON,
+                "{}",
+                gain_value(&state)
+            );
+            assert!(!instance.is_active());
+            assert_eq!(instance.core.edits.len(), 1);
+            let state = instance
+                .state(ui)
+                .expect("capture after the plugin accepts its activation");
+            assert!(
+                (gain_value(&state) - 0.25).abs() < f64::EPSILON,
+                "{}",
+                gain_value(&state)
+            );
+            assert!(!instance.is_active());
+            assert!(instance.core.edits.is_empty());
+        });
+    }
+
+    #[test]
+    fn failed_temporary_flush_cleans_up_and_preserves_edits_for_recovery() {
+        on_ui(|ui| {
+            let mut instance = active_instance(ui, Kind::Gain, 2).expect("instance");
+            instance.deactivate(ui).expect("inactive");
+            instance.set_parameter(ui, 0, 0.25).expect("inactive edit");
+            instance
+                .set_parameter(ui, FLUSH_FAILURE_PARAMETER, 1.0)
+                .expect("inject failure");
+            assert!(matches!(instance.state(ui), Err(InstanceError::ParameterFlush { .. })));
+            assert!(!instance.is_active());
+            assert_eq!(instance.core.edits.len(), 2);
+            instance
+                .setup(ui, ProcessMode::Realtime, 48_000.0, MAX_BLOCK)
+                .expect("cleanup permits setup");
+            instance
+                .set_parameter(ui, FLUSH_FAILURE_PARAMETER, 0.0)
+                .expect("clear failure");
+            assert_eq!(
+                instance.state(ui).expect("recovered snapshot").component,
+                0.25_f64.to_le_bytes()
+            );
+            assert!(!instance.is_active());
+            assert!(instance.core.edits.is_empty());
+        });
+    }
+
+    #[test]
+    fn a_capture_before_any_setup_delivers_the_queued_edits() {
+        on_ui(|ui| {
+            let module = test_module(ui);
+            let mut instance = PluginInstance::create(ui, &module, class_id(Kind::Gain), None).expect("instance");
+            let controller = instance.core.controller().expect("controller");
+            // SAFETY: the controller is valid and this runs on the UI thread.
+            // The trigger makes it report an edit of the gain through `performEdit`, as its editor does.
+            unsafe { controller.setParamNormalized(EDIT_TRIGGER_PARAMETER, 0.25) };
+            for _ in 0..2 {
+                let state = instance.state(ui).expect("capture of a plugin that was never set up");
+                assert!(
+                    (gain_value(&state) - 0.25).abs() < f64::EPSILON,
+                    "{}",
+                    gain_value(&state)
+                );
+                assert!(instance.core.edits.is_empty());
+                assert!(!instance.is_active());
+            }
+            // The setup of the delivery is not the owner's, which still has to set the plugin up.
+            assert_eq!(instance.activate(ui), Err(InstanceError::SetupBeforeActivation));
+            instance.configure_main_buses(ui, 2).expect("buses");
+            instance
+                .setup(ui, ProcessMode::Realtime, 48_000.0, MAX_BLOCK)
+                .expect("setup");
+            instance.activate(ui).expect("activate");
+            let state = instance.state(ui).expect("active snapshot");
+            assert!(
+                (gain_value(&state) - 0.25).abs() < f64::EPSILON,
+                "{}",
+                gain_value(&state)
+            );
+        });
+    }
+
+    #[test]
+    fn a_capture_before_any_setup_keeps_the_edits_a_refused_activation_could_not_deliver() {
+        on_ui(|ui| {
+            let module = test_module(ui);
+            let instance =
+                PluginInstance::create(ui, &module, class_id(Kind::ActivationRetry), None).expect("instance");
+            instance
+                .set_parameter(ui, GAIN_PARAMETER, 0.25)
+                .expect("edit before setup");
+            let state = instance.state(ui).expect("capture without the edit");
+            assert!(
+                (gain_value(&state) - 1.0).abs() < f64::EPSILON,
+                "{}",
+                gain_value(&state)
+            );
+            assert_eq!(instance.core.edits.len(), 1);
+            assert!(!instance.is_active());
+            let state = instance
+                .state(ui)
+                .expect("capture after the plugin accepts its activation");
+            assert!(
+                (gain_value(&state) - 0.25).abs() < f64::EPSILON,
+                "{}",
+                gain_value(&state)
+            );
+            assert!(instance.core.edits.is_empty());
+            assert!(!instance.is_active());
+        });
+    }
+}
+
+#[cfg(test)]
+mod test_idle_service {
+    use audiobatch_test_plugin::{GAIN_PARAMETER, Kind};
+
+    use super::*;
+    use crate::test_helpers::{active_instance, class_id, gain_value, on_ui, test_module};
+
+    #[test]
+    fn idle_service_delivers_the_edits_of_an_active_plugin() {
+        on_ui(|ui| {
+            let instance = active_instance(ui, Kind::Gain, 2).expect("instance");
+            assert!(!instance.needs_idle_service());
+            instance.service_idle(ui).expect("nothing to deliver");
+            instance.set_parameter(ui, GAIN_PARAMETER, 0.25).expect("edit");
+            assert!(instance.needs_idle_service());
+            instance.service_idle(ui).expect("idle delivery");
+            assert!(!instance.needs_idle_service());
+            assert!(instance.core.edits.is_empty());
+            // A live capture with a processor handle delivers nothing itself, so it shows what the component has.
+            let processor = instance.processor(ui).expect("processor");
+            let state = instance.live_state(ui).expect("nothing pending");
+            assert!(
+                (gain_value(&state) - 0.25).abs() < f64::EPSILON,
+                "{}",
+                gain_value(&state)
+            );
+            drop(processor);
+        });
+    }
+
+    #[test]
+    fn idle_service_leaves_the_edits_of_an_inactive_plugin_queued() {
+        on_ui(|ui| {
+            let module = test_module(ui);
+            let instance = PluginInstance::create(ui, &module, class_id(Kind::Gain), None).expect("instance");
+            instance.set_parameter(ui, GAIN_PARAMETER, 0.25).expect("edit");
+            assert!(!instance.needs_idle_service());
+            instance.service_idle(ui).expect("nothing to do while inactive");
+            assert_eq!(instance.core.edits.len(), 1);
+        });
+    }
+
+    #[test]
+    fn idle_service_waits_for_the_processor_handles_to_retire() {
+        on_ui(|ui| {
+            let instance = active_instance(ui, Kind::Gain, 2).expect("instance");
+            let processor = instance.processor(ui).expect("processor");
+            instance.set_parameter(ui, GAIN_PARAMETER, 0.25).expect("edit");
+            assert!(instance.needs_idle_service());
+            assert_eq!(instance.service_idle(ui), Err(InstanceError::InUse));
+            assert!(instance.needs_idle_service());
+            drop(processor);
+            instance.service_idle(ui).expect("idle delivery");
+            assert!(!instance.needs_idle_service());
+        });
+    }
+
+    #[test]
+    fn a_refused_idle_delivery_waits_for_another_edit() {
+        on_ui(|ui| {
+            let instance = active_instance(ui, Kind::FlushFailing, 2).expect("instance");
+            instance.set_parameter(ui, GAIN_PARAMETER, 0.25).expect("edit");
+            assert!(instance.needs_idle_service());
+            assert!(matches!(
+                instance.service_idle(ui),
+                Err(InstanceError::ParameterFlush { .. })
+            ));
+            assert!(!instance.needs_idle_service());
+            assert_eq!(instance.core.edits.len(), 1);
+            instance.set_parameter(ui, GAIN_PARAMETER, 0.5).expect("another edit");
+            assert!(instance.needs_idle_service());
         });
     }
 }

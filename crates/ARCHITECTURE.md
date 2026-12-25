@@ -797,7 +797,12 @@ Dropping the last reference tears the plugin down on the UI thread, posting the 
 `MemoryStream` carries state, `ComponentHandler` queues the controller's edits and collects restart requests
 except for a latency reported during activation, which is read right after it,
 and `ParameterChanges` delivers values to `process`.
-None of them lock or allocate in the calls a plugin makes from its processing thread.
+`EditQueue` holds the edits in between.
+When its ring of 1024 edits is full, because nothing processes while playback is stopped,
+later edits wait in an overflow that keeps the newest value of each parameter, so no parameter loses its last value.
+Idle servicing delivers the waiting edits of an active plugin once no processor handle is left.
+None of them lock in the calls a plugin makes from its processing thread,
+and an edit made there allocates only when more parameters than the ring holds wait in the overflow.
 
 **Editors.**
 `EditorWindow` in `vst3-host` attaches its view to a `plugin-host-core::NativeWindow`,

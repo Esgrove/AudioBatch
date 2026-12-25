@@ -423,7 +423,8 @@ impl LiveChain {
         self.modified = false;
     }
 
-    /// Whether a CLAP instance requested processing or parameter delivery while playback is idle.
+    /// Whether an instance has parameter edits to deliver, or a CLAP instance requested processing,
+    /// while playback is idle.
     #[must_use]
     pub fn needs_idle_service(&self) -> bool {
         self.slots
@@ -432,7 +433,8 @@ impl LiveChain {
             .any(HostInstance::needs_idle_service)
     }
 
-    /// Services pending CLAP audio work only after the owner retired the playback insert.
+    /// Delivers waiting parameter edits and services pending CLAP audio work,
+    /// only after the owner retired the playback insert.
     ///
     /// # Errors
     ///

@@ -11,7 +11,7 @@ use anyhow::Result;
 use audiobatch_test_plugin::Kind;
 
 use crate::factory::ClassId;
-use crate::instance::{PluginInstance, ProcessMode};
+use crate::instance::{PluginInstance, PluginState, ProcessMode};
 use crate::module::Module;
 use crate::processor::ProcessorHandle;
 use crate::thread::{UiDispatcher, UiThread};
@@ -74,4 +74,23 @@ pub fn active_instance(ui: &UiThread, kind: Kind, channels: usize) -> Result<Plu
     instance.setup(ui, ProcessMode::Offline, SAMPLE_RATE, MAX_BLOCK)?;
     instance.activate(ui)?;
     Ok(instance)
+}
+
+/// Reads the gain from the serialized component state of a fake plugin, which starts with it.
+pub fn gain_value(state: &PluginState) -> f64 {
+    let bytes = state.component.first_chunk::<8>().expect("gain in the component state");
+    f64::from_le_bytes(*bytes)
+}
+
+/// Reads the bulk parameter array from the serialized component state of the plugin with many parameters,
+/// which follows the gain.
+pub fn bulk_values(state: &PluginState) -> Vec<f64> {
+    state
+        .component
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .skip(1)
+        .map(|bytes| f64::from_le_bytes(*bytes))
+        .collect()
 }
