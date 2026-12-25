@@ -119,8 +119,8 @@ pub enum OutputError {
     /// The rendered data could not be synchronized to disk.
     #[error("Could not write the new audio to the disk")]
     Sync(#[source] std::io::Error),
-    /// Replacing the source failed without losing the source.
-    #[error("Could not replace the original file with the new audio")]
+    /// The source cannot be replaced, or replacing it failed, while the original still holds its path.
+    #[error("Could not replace the original file with the new audio. The original file was left unchanged.")]
     Replace(#[source] std::io::Error),
     /// Moving a converted file into place failed.
     #[error("Could not move the new audio file into place")]
@@ -128,6 +128,9 @@ pub enum OutputError {
     /// The converted source could not be disposed of.
     #[error("Could not move the original audio file to the system trash")]
     DisposeSource,
+    /// No copy of a source that is rewritten in place could be made and disposed of.
+    #[error("Could not move a copy of the original file to the system trash")]
+    DisposeCopy,
     /// Publication or rollback failed, but the completed render was retained for recovery.
     #[error("Could not publish the new audio. The new audio was kept as {}", .path.display())]
     Recovered {
@@ -388,6 +391,26 @@ pub fn dispose_of_copy(path: &Path, dispose: &FileDisposer) -> bool {
     fs::copy(path, &copy).is_ok() && copy.is_file() && dispose(&copy)
 }
 
+/// Disposes of a copy of a source before it is rewritten in place, once the source is known to be replaceable.
+///
+/// Windows refuses to replace a read-only file and one that another program has open without sharing it for deletion,
+/// so the copy of an original that stays in place would be disposed of for nothing.
+/// Other platforms replace such files, and only the copy is made there.
+///
+/// # Errors
+///
+/// Returns [`OutputError::Replace`] when the file cannot be replaced,
+/// and [`OutputError::DisposeCopy`] when its copy could not be made and disposed of.
+pub fn prepare_in_place_rewrite(source: &Path, dispose: &FileDisposer) -> Result<(), OutputError> {
+    #[cfg(windows)]
+    open_for_deletion(source).map(drop).map_err(OutputError::Replace)?;
+    if dispose_of_copy(source, dispose) {
+        Ok(())
+    } else {
+        Err(OutputError::DisposeCopy)
+    }
+}
+
 /// Commits only the source identity captured before rendering.
 ///
 /// For converted sources, publication and restoration never replace an occupied destination.
@@ -480,10 +503,15 @@ fn commit_with_hook(
     let rendered_identity = SourceIdentity::capture(temporary.path()).ok();
     if replacing_source {
         if let Err(error) = temporary.persist(output) {
+            // The original still holds its path, so the rendered audio is discarded with its temporary file
+            // and nothing is left beside the original.
+            if expected.validate(source).is_ok() {
+                return Err(OutputError::Replace(error.error));
+            }
             if error.file.path().is_file() {
                 return Err(keep_new_audio_after_lost_original(error.file, output, error.error));
             }
-            return Err(OutputError::Replace(error.error));
+            return Err(OutputError::RecoveryFailed(error.error));
         }
         return Ok(());
     }
@@ -752,6 +780,10 @@ mod test_commit_temporary_output {
 
     use super::*;
 
+    /// Share mode that lets other programs only read an open file, `FILE_SHARE_READ` in the Windows API.
+    #[cfg(windows)]
+    const SHARE_READ: u32 = 0x0000_0001;
+
     /// A disposer that deletes files and records their names, failing for names in `failing`.
     fn recording_disposer(disposed: Arc<Mutex<Vec<String>>>, failing: &'static [&'static str]) -> FileDisposer {
         Arc::new(move |path: &Path| {
@@ -762,6 +794,14 @@ mod test_commit_temporary_output {
             disposed.lock().expect("lock").push(name);
             fs::remove_file(path).is_ok() || !path.exists()
         })
+    }
+
+    /// Sets or clears the read-only attribute of a file.
+    #[cfg(windows)]
+    fn set_readonly(path: &Path, readonly: bool) {
+        let mut permissions = fs::metadata(path).expect("metadata").permissions();
+        permissions.set_readonly(readonly);
+        fs::set_permissions(path, permissions).expect("permissions");
     }
 
     /// Creates a temporary output with the given contents.
@@ -919,10 +959,52 @@ mod test_commit_temporary_output {
         assert!(matches!(error, OutputError::Replace(_)));
         assert_eq!(
             error.to_string(),
-            "Could not replace the original file with the new audio"
+            "Could not replace the original file with the new audio. The original file was left unchanged."
         );
         assert_eq!(fs::read(&source).expect("reads"), b"original");
         assert!(disposed.lock().expect("lock").is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_source_that_cannot_be_replaced_in_place_keeps_no_recovered_copy() {
+        for locked in [false, true] {
+            let directory = tempfile::tempdir().expect("creates directory");
+            let source = directory.path().join("song.aif");
+            fs::write(&source, b"original").expect("writes");
+            let disposed = Arc::new(Mutex::new(Vec::new()));
+            let dispose = recording_disposer(Arc::clone(&disposed), &[]);
+            let temporary = temporary_with(&source, b"new");
+            // Many players open a file without sharing it for deletion.
+            let lock = locked.then(|| {
+                fs::File::options()
+                    .read(true)
+                    .share_mode(SHARE_READ)
+                    .open(&source)
+                    .expect("opens")
+            });
+            if !locked {
+                set_readonly(&source, true);
+            }
+
+            let prepared = prepare_in_place_rewrite(&source, &dispose);
+            assert!(matches!(prepared, Err(OutputError::Replace(_))), "{prepared:?}");
+            assert!(disposed.lock().expect("lock").is_empty());
+            let error =
+                commit_temporary_output(temporary, &source, &source, false, &dispose).expect_err("commit fails");
+
+            assert!(matches!(error, OutputError::Replace(_)), "{error:?}");
+            drop(lock);
+            set_readonly(&source, false);
+            assert_eq!(fs::read(&source).expect("reads"), b"original");
+            let names: Vec<_> = fs::read_dir(directory.path())
+                .expect("lists")
+                .filter_map(|entry| entry.ok().map(|entry| entry.file_name()))
+                .collect();
+            assert_eq!(names, ["song.aif"]);
+            assert!(prepare_in_place_rewrite(&source, &dispose).is_ok());
+            assert_eq!(*disposed.lock().expect("lock"), ["song.aif"]);
+        }
     }
 
     #[test]

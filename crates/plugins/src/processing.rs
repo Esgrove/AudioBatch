@@ -23,7 +23,8 @@ use audiobatch_core::normalize::{NormalizationOptions, normalization_gain, norma
 use audiobatch_core::operation::{OperationOutcome, OperationResult, progress_range};
 use audiobatch_core::output_file::{
     FileDisposer, OutputError, OutputPathError, OutputValidationError, SourceIdentity, check_output_path,
-    commit_temporary_output_expected, create_temporary_output, dispose_of_copy, trash_disposer, validate_written_audio,
+    commit_temporary_output_expected, create_temporary_output, prepare_in_place_rewrite, trash_disposer,
+    validate_written_audio,
 };
 use audiobatch_core::record::{AnalysisError, AnalysisRecord, MeasurementProducer};
 
@@ -198,9 +199,6 @@ enum ProcessingError {
     /// The user cancelled before committing the output.
     #[error("Processing was cancelled")]
     Cancelled,
-    /// The original could not be preserved in the trash.
-    #[error("Could not move a copy of the original file to the system trash")]
-    DisposeOriginal,
 }
 
 impl Default for ProcessingOptions {
@@ -404,8 +402,8 @@ fn try_process_file(
         return Err(ProcessingError::Cancelled);
     }
     expected_source.validate(source)?;
-    if output == source && !dispose_of_copy(source, &options.dispose) {
-        return Err(ProcessingError::DisposeOriginal);
+    if output == source {
+        prepare_in_place_rewrite(source, &options.dispose)?;
     }
     commit_temporary_output_expected(
         temporary,

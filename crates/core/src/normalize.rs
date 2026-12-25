@@ -16,6 +16,8 @@ use std::fs::File;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 
+use tempfile::NamedTempFile;
+
 use crate::aiff::{AiffError, AiffWriter, SUPPORTED_BIT_DEPTHS};
 use crate::analysis::{analyze_file, record_from_meter};
 use crate::cache::path_spelling::composed;
@@ -25,8 +27,9 @@ use crate::metadata::copy_metadata;
 use crate::meter::{BlockMeter, MeterError, MeterOutput};
 use crate::operation::{OperationOutcome, OperationResult, progress_range};
 use crate::output_file::{
-    FileDisposer, OutputValidationError, SourceIdentity, check_output_path, commit_temporary_output_expected,
-    create_temporary_output, dispose_of_copy, trash_disposer, validate_written_audio,
+    FileDisposer, OutputError, OutputValidationError, SourceIdentity, check_output_path,
+    commit_temporary_output_expected, create_temporary_output, prepare_in_place_rewrite, trash_disposer,
+    validate_written_audio,
 };
 use crate::record::{AnalysisError, AnalysisRecord, AnalysisStatus, MeasurementProducer, NEGATIVE_INFINITY_LOUDNESS};
 
@@ -352,7 +355,7 @@ pub fn normalize_file(
     }
 
     let Ok(expected_source) = SourceIdentity::capture(source) else {
-        return fail(source, crate::output_file::OutputError::SourceChanged);
+        return fail(source, OutputError::SourceChanged);
     };
     let source_changed = !source_record.matches_file_on_disk();
     let needs_measurement = source_changed || source_record.measurement_producer != MeasurementProducer::Rust;
@@ -431,21 +434,35 @@ pub fn normalize_file(
     if let Err(error) = expected_source.validate(source) {
         return fail(source, error);
     }
-    if output == source && !dispose_of_copy(source, &options.dispose) {
-        return fail(source, "Could not move a copy of the original file to the system trash");
-    }
-    if let Err(error) = commit_temporary_output_expected(
-        temporary,
-        source,
-        &output,
-        options.overwrite_existing,
-        &options.dispose,
-        &expected_source,
-    ) {
+    if let Err(error) = commit_normalized_output(temporary, source, &output, &expected_source, options) {
         return fail(source, error);
     }
 
     complete_committed_output(source, &output, rendered, &rendered_identity, on_progress)
+}
+
+/// Moves the finished output into place, disposing of the files it replaces through the disposer of the options.
+///
+/// Normalizing again cannot restore the original exactly, because the output is quantized again,
+/// so an original rewritten in place keeps a copy in the trash like a converted original does.
+fn commit_normalized_output(
+    temporary: NamedTempFile,
+    source: &Path,
+    output: &Path,
+    expected_source: &SourceIdentity,
+    options: &NormalizationOptions,
+) -> Result<(), OutputError> {
+    if output == source {
+        prepare_in_place_rewrite(source, &options.dispose)?;
+    }
+    commit_temporary_output_expected(
+        temporary,
+        source,
+        output,
+        options.overwrite_existing,
+        &options.dispose,
+        expected_source,
+    )
 }
 
 /// Attaches render-time measurements only while the committed output is still the rendered file.

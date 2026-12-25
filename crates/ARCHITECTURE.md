@@ -621,7 +621,10 @@ When external changes or rollback failures prevent restoration, backups and comp
 The backup is disposed of last after a successful commit.
 An `.aif` source rewritten in place has a copy of it disposed of first,
 through the `FileDisposer`, which moves files to the system trash by default.
+`prepare_in_place_rewrite` checks first that the source can be replaced,
+so a read-only or locked source on Windows fails before its copy is disposed of.
 Its temporary output is then persisted over the validated source.
+When that fails and the original still holds its path, the rendered audio is discarded and nothing is left beside it.
 Identity checks narrow external-edit races but are not an atomic compare-and-swap of a directory entry.
 Conversions require a filesystem that supports hard links.
 On one without them, the commit fails, the source is kept, and the rendered audio is retained under a recovered name.
