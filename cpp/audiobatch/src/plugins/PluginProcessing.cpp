@@ -794,8 +794,13 @@ PluginProcessingResult processFileWithPlugins(
             file, "The source file changed while audio was being rendered. The original file was left unchanged."
         );
     }
-    if (outputFile == file && !utils::disposeOfCopy(file, options.disposeFile)) {
-        return fail(file, "Could not move a copy of the original file to the system trash");
+    if (outputFile == file) {
+        if (const auto replaceable = utils::checkSourceReplaceable(file); !replaceable) {
+            return fail(file, replaceable.error());
+        }
+        if (!utils::disposeOfCopy(file, options.disposeFile)) {
+            return fail(file, "Could not move a copy of the original file to the system trash");
+        }
     }
 
     if (const auto commit = utils::commitTemporaryOutput(

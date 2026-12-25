@@ -465,6 +465,14 @@ std::unexpected<juce::String> sourceChangedFailure()
     );
 }
 
+/// Reports a source that cannot be replaced by its rewritten audio, while it still holds its path.
+std::unexpected<juce::String> sourceNotReplacedFailure()
+{
+    return std::unexpected(
+        juce::String("Could not replace the original file with the new audio. The original file was left unchanged.")
+    );
+}
+
 /// Reports an existing output that could not make room for the new one.
 std::unexpected<juce::String> outputNotMovedFailure()
 {
@@ -941,6 +949,21 @@ bool disposeOfCopy(const juce::File file, const FileDisposer& disposeFile)
     return disposed;
 }
 
+/// Checks that a source can be replaced by its rewritten audio, before a copy of it is disposed of.
+/// Windows refuses to replace a read-only file and one that another program has open without sharing it for deletion,
+/// so the copy of an original that stays in place would be disposed of for nothing.
+/// Other platforms replace such files, and the check passes there.
+/// Returns the user-facing error when the file cannot be replaced.
+std::expected<void, juce::String> checkSourceReplaceable([[maybe_unused]] const juce::File& sourceFile)
+{
+#if JUCE_WINDOWS
+    if (!openForDeletion(sourceFile)) {
+        return sourceNotReplacedFailure();
+    }
+#endif
+    return {};
+}
+
 /// Checks that the output path can take the output of the given source,
 /// and returns the user-facing error when it cannot.
 /// A folder at the output path is never replaced, even with overwriteExisting,
@@ -1013,6 +1036,11 @@ std::expected<void, juce::String> commitTemporaryOutput(
     const bool published = replacingSource ? temporaryFile.getFile().replaceFileIn(outputFile)
                                            : linkWithoutReplacing(temporaryFile.getFile(), outputFile);
     if (!published) {
+        // The original still holds its path, so the rendered audio is discarded with its temporary file
+        // and nothing is left beside the original.
+        if (replacingSource && expectedSource.matches(sourceFile)) {
+            return sourceNotReplacedFailure();
+        }
         restoreOutputBackup(backup.file, backup.identity, outputFile);
         if (temporaryFile.getFile().existsAsFile()) {
             return std::unexpected(keepNewAudioAfterLostOriginal(temporaryFile, outputFile));

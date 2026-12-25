@@ -1085,6 +1085,43 @@ void UtilsTests::runOutputOwnershipTests()
         expectEquals(output.loadFileAsString(), juce::String("approved"));
         expectEquals(source.loadFileAsString(), juce::String("source"));
     }
+
+    beginTest("A source that cannot be replaced in place keeps no recovered copy");
+    for (const bool locked : {false, true}) {
+        const TemporaryDirectory directory;
+        const auto source = directory.getChildFile("song.aif");
+        expect(source.replaceWithText("original"));
+        const juce::String expectedError(
+            "Could not replace the original file with the new audio. The original file was left unchanged."
+        );
+        {
+            // The C runtime opens files without sharing them for deletion, as many players do.
+            std::ifstream lock;
+            if (locked) {
+                lock.open(source.getFullPathName().toWideCharPointer());
+                expect(lock.is_open());
+            } else {
+                expect(source.setReadOnly(true));
+            }
+            expectEquals(utils::checkSourceReplaceable(source).error_or({}), expectedError);
+            const utils::OutputTemporaryFile temporary(source);
+            expect(temporary.getFile().replaceWithText("rendered"));
+            const auto result = utils::commitTemporaryOutput(
+                temporary, source, source, false, utils::FileIdentity(source), [](const juce::File& file) {
+                    return file.deleteFile();
+                }
+            );
+            expectEquals(result.error_or({}), expectedError);
+        }
+        juce::StringArray remaining;
+        for (const auto& file : source.getParentDirectory().findChildFiles(juce::File::findFiles, false)) {
+            remaining.add(file.getFileName());
+        }
+        expect(remaining == juce::StringArray({"song.aif"}), remaining.joinIntoString(", "));
+        expect(source.setReadOnly(false));
+        expect(utils::checkSourceReplaceable(source).has_value());
+        expectEquals(source.loadFileAsString(), juce::String("original"));
+    }
 #endif
 }
 

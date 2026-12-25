@@ -471,10 +471,12 @@ A source in a format TagLib does not read is processed without tags.
 `validateWrittenAudio` opens the output and checks its channel count, sample rate, and length,
 without decoding its audio samples.
 After a last cancellation check, `disposeOfCopy` trashes a copy of an `.aif` source that is rewritten in place.
+`checkSourceReplaceable` runs first, so a read-only or locked source on Windows fails before its copy is disposed of.
 `commitTemporaryOutput` retains an approved existing output under a hidden hard-link backup before vacating its path.
 An output that cannot be removed, such as a read-only or locked file on Windows, stays in place without a backup.
 For conversions, it claims the output with a hard link that cannot replace a concurrent occupant,
 then disposes of the source. In-place writes use JUCE's `replaceFileIn`.
+When that fails and the original still holds its path, the rendered audio is discarded and nothing is left beside it.
 Rollback removes or restores only entries whose native identities still belong to the transaction.
 If recovery cannot restore the output, the rendered audio is retained and its location is reported.
 A backup that cannot be disposed of after successful publication is retained with a warning.

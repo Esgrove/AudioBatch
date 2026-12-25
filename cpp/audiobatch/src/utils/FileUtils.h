@@ -118,6 +118,7 @@ bool isRegularFile(const juce::File& file);
 bool isWavFile(const juce::File& file);
 bool trashFile(const juce::File& file);
 
+[[nodiscard]] std::expected<void, juce::String> checkSourceReplaceable(const juce::File& sourceFile);
 [[nodiscard]] std::expected<void, juce::String> checkOutputPath(
     const juce::File& sourceFile,
     const juce::File& outputFile,

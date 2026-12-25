@@ -133,8 +133,13 @@ std::expected<void, juce::String> commitNormalizedOutput(
             )
         );
     }
-    if (outputFile == file && !utils::disposeOfCopy(file, options.disposeFile)) {
-        return std::unexpected(juce::String("Could not move a copy of the original file to the system trash"));
+    if (outputFile == file) {
+        if (auto replaceable = utils::checkSourceReplaceable(file); !replaceable) {
+            return replaceable;
+        }
+        if (!utils::disposeOfCopy(file, options.disposeFile)) {
+            return std::unexpected(juce::String("Could not move a copy of the original file to the system trash"));
+        }
     }
 
     return utils::commitTemporaryOutput(
