@@ -50,6 +50,9 @@ Name: "shellcompletions"; Description: "Install PowerShell and Git Bash completi
 [InstallDelete]
 ; Removes the files of a component that an upgrade deselects.
 Type: files; Name: "{app}\{#GuiExeName}"; Components: not app
+; Its shortcuts from [Icons] would otherwise point to the deleted application.
+Type: files; Name: "{autoprograms}\{#ProductName}.lnk"; Components: not app
+Type: files; Name: "{autodesktop}\{#ProductName}.lnk"; Components: not app
 Type: filesandordirs; Name: "{app}\bin"; Components: not cli
 Type: filesandordirs; Name: "{app}\completions"; Components: not cli
 ; Removes the bin folder of an earlier install when the CLI moves to the user's .local\bin folder.
