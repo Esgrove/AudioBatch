@@ -597,6 +597,8 @@ flowchart TD
   which `gui/Main.cpp` and `cli/CliMain.cpp` check for before anything else.
   The worker loads the plugin on its message thread, because copy-protected plugins need it, and replies with XML.
 - A worker that crashes makes the scan return false, and `KnownPluginList` blacklists the plugin.
+  A worker that already replied for an earlier plugin may die from that plugin's late effects,
+  so the current plugin is scanned once more in a new worker, and only the death of that one blacklists it.
   A plugin that takes longer than 180 seconds is skipped without blacklisting, and its worker is dropped.
   Cancelling the scan drops the worker too.
 - A reply or a crash also drops the listed plugins of that file that the scan did not report,

@@ -60,10 +60,12 @@ public:
     void scanFinished() override;
 
 private:
+    [[nodiscard]] bool launchWorker();
+
     /// The list that the scan adds to, which owns this scanner.
     juce::KnownPluginList& knownPluginList;
     /// The worker process that loads the plugins, launched when a plugin needs one,
-    /// and dropped when a plugin crashes it or hangs, or the scan is cancelled.
+    /// kept only after it replied, and dropped when it dies or hangs, or the scan is cancelled.
     /// Keep the existing teardown order: the worker is destroyed after the scan callbacks and state.
     std::unique_ptr<PluginScanWorkerProcess> worker;
     /// The plugin files that took longer than the timeout and were skipped.

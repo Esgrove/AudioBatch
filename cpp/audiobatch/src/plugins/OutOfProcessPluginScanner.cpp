@@ -8,6 +8,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <utility>
@@ -17,11 +18,11 @@ namespace audiobatch
 namespace
 {
 /// Outcome of waiting for the reply to one scan request.
-enum class PluginScanResponseState : std::uint8_t { timeout, gotResult, connectionLost };
+enum class PluginScanResponseState : std::uint8_t { timeout, cancelled, gotResult, connectionLost };
 
 /// Reply to one scan request.
 struct PluginScanResponse {
-    /// Whether a reply arrived, the wait timed out, or the worker went away.
+    /// Whether a reply arrived, the wait timed out or was cancelled, or the worker went away.
     PluginScanResponseState state {PluginScanResponseState::timeout};
     /// The plugin descriptions the worker replied with, or null without a reply.
     std::unique_ptr<juce::XmlElement> xml;
@@ -79,16 +80,24 @@ public:
     PluginScanWorkerProcess(PluginScanWorkerProcess&&) = delete;
     PluginScanWorkerProcess& operator=(PluginScanWorkerProcess&&) = delete;
 
-    /// Waits a short while for the reply to the last request.
-    /// Returns a timeout response when nothing arrived yet, so the caller can check for cancellation.
+    /// Waits for the reply to the last request, until the deadline passes or the scan is cancelled.
+    /// It wakes at short intervals to check for cancellation.
     /// A reply wins over a lost connection that arrived with it,
     /// since the worker finished the plugin before it went away and the plugin must not be blacklisted.
-    PluginScanResponse waitForResponse()
+    PluginScanResponse waitForResponse(
+        const std::chrono::steady_clock::time_point deadline,
+        const std::function<bool()>& isCancelled
+    )
     {
         std::unique_lock lock(mutex);
 
-        if (!condition.wait_for(lock, RESPONSE_POLL_INTERVAL, [this] { return gotResult || connectionLost; })) {
-            return {};
+        while (!condition.wait_for(lock, RESPONSE_POLL_INTERVAL, [this] { return gotResult || connectionLost; })) {
+            if (isCancelled()) {
+                return {.state = PluginScanResponseState::cancelled, .xml = nullptr};
+            }
+            if (std::chrono::steady_clock::now() >= deadline) {
+                return {.state = PluginScanResponseState::timeout, .xml = nullptr};
+            }
         }
 
         PluginScanResponse response;
@@ -176,7 +185,11 @@ OutOfProcessPluginScanner::~OutOfProcessPluginScanner() = default;
 /// A worker that times out is dropped, since it may be stuck inside the plugin.
 /// A reply or a crash also removes the listed plugins of the file that it did not report,
 /// while a scan that was skipped, cancelled, or timed out leaves them in the list.
-/// Returns false only when the worker crashed, which makes KnownPluginList blacklist the plugin.
+/// A worker is kept for the next plugin after it replied, so its death during
+/// that plugin can be the late effect of the earlier one, such as a thread that the earlier plugin left running.
+/// The plugin is then scanned once more in a new worker, and only a death of that worker is its own.
+/// Returns false only when a worker that scanned nothing before crashed,
+/// which makes KnownPluginList blacklist the plugin.
 bool OutOfProcessPluginScanner::findPluginTypesFor(
     juce::AudioPluginFormat& format,
     juce::OwnedArray<juce::PluginDescription>& result,
@@ -197,59 +210,64 @@ bool OutOfProcessPluginScanner::findPluginTypesFor(
         return true;
     }
 
-    if (worker == nullptr) {
-        worker = std::make_unique<PluginScanWorkerProcess>();
-
-        if (!worker->isRunning()) {
-            // Without a worker there is nothing to isolate the plugin with.
-            // Skip it instead of blacklisting, so a later scan can try again.
-            utils::logErrorAlways("Could not launch the plugin scan worker process");
-            worker.reset();
-            return true;
-        }
-    }
-
-    if (!worker->sendRequest(createScanRequest(format.getName(), fileOrIdentifier))) {
-        utils::logWarn("Plugin scan worker is not reachable, skipping {}", fileOrIdentifier.quoted());
-        worker.reset();
-        return true;
-    }
-
-    const auto deadline = std::chrono::steady_clock::now() + PLUGIN_SCAN_TIMEOUT;
+    const auto request = createScanRequest(format.getName(), fileOrIdentifier);
 
     for (;;) {
-        if (shouldExit()) {
-            // The scan was cancelled. Drop the worker, which may be stuck inside the plugin.
-            worker.reset();
+        // A worker is only kept after a reply, so an existing one has answered an earlier request.
+        const bool answeredEarlierRequest = worker != nullptr;
+        if (!answeredEarlierRequest && !launchWorker()) {
+            // Without a worker there is nothing to isolate the plugin with.
+            // Skip it instead of blacklisting, so a later scan can try again.
             return true;
         }
 
-        auto [state, xml] = worker->waitForResponse();
-
-        switch (state) {
-            case PluginScanResponseState::timeout:
-                if (std::chrono::steady_clock::now() >= deadline) {
-                    // Skipped instead of blacklisted, so a plugin that was only slow is scanned again next time.
-                    utils::logWarn(
-                        "Plugin scan timed out after {} seconds, skipping {}",
-                        PLUGIN_SCAN_TIMEOUT.count(),
-                        fileOrIdentifier.quoted()
-                    );
-                    timedOutFiles.addIfNotAlreadyThere(fileOrIdentifier);
-                    worker.reset();
-                    return true;
-                }
+        if (!worker->sendRequest(request)) {
+            worker.reset();
+            if (answeredEarlierRequest) {
                 continue;
+            }
+            // A new worker that takes no request has loaded no plugin, so the plugin is skipped, not blacklisted.
+            utils::logWarn("Plugin scan worker is not reachable, skipping {}", fileOrIdentifier.quoted());
+            return true;
+        }
+
+        const auto response = worker->waitForResponse(std::chrono::steady_clock::now() + PLUGIN_SCAN_TIMEOUT, [this] {
+            return shouldExit();
+        });
+
+        switch (response.state) {
+            case PluginScanResponseState::cancelled:
+                // Drop the worker, which may be stuck inside the plugin.
+                worker.reset();
+                return true;
+
+            case PluginScanResponseState::timeout:
+                // Skipped instead of blacklisted, so a plugin that was only slow is scanned again next time.
+                utils::logWarn(
+                    "Plugin scan timed out after {} seconds, skipping {}",
+                    PLUGIN_SCAN_TIMEOUT.count(),
+                    fileOrIdentifier.quoted()
+                );
+                timedOutFiles.addIfNotAlreadyThere(fileOrIdentifier);
+                worker.reset();
+                return true;
 
             case PluginScanResponseState::connectionLost:
+                worker.reset();
+                if (answeredEarlierRequest) {
+                    utils::logWarn(
+                        "Plugin scan worker went away after an earlier plugin, scanning {} again in a new one",
+                        fileOrIdentifier.quoted()
+                    );
+                    continue;
+                }
                 utils::logWarn("Plugin scan worker crashed while scanning {}", fileOrIdentifier.quoted());
                 removeUnreportedPlugins(knownPluginList, format.getName(), fileOrIdentifier, result);
-                worker.reset();
                 return false;
 
             case PluginScanResponseState::gotResult:
-                if (xml != nullptr) {
-                    addDescriptions(*xml, result);
+                if (response.xml != nullptr) {
+                    addDescriptions(*response.xml, result);
                     removeUnreportedPlugins(knownPluginList, format.getName(), fileOrIdentifier, result);
                 }
                 // A worker that went away after replying is relaunched for the next plugin.
@@ -259,6 +277,19 @@ bool OutOfProcessPluginScanner::findPluginTypesFor(
                 return true;
         }
     }
+}
+
+/// Launches a new worker process for the next request.
+/// Returns false, and keeps no worker, when the process could not be launched.
+bool OutOfProcessPluginScanner::launchWorker()
+{
+    worker = std::make_unique<PluginScanWorkerProcess>();
+    if (!worker->isRunning()) {
+        utils::logErrorAlways("Could not launch the plugin scan worker process");
+        worker.reset();
+        return false;
+    }
+    return true;
 }
 
 /// Stops the worker process once the scan has finished and invokes the scan-finished callback.

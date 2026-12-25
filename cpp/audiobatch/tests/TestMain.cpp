@@ -24,6 +24,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <optional>
 #include <span>
@@ -79,6 +80,54 @@ private:
     }
 
     juce::UnitTest& suite;
+};
+
+/// Scan worker that loads no plugin, for the tests of how a scan treats a worker that dies.
+/// It answers a set number of requests with one plugin named after the requested file,
+/// and exits without a reply on the request after them, as a worker does that a plugin damaged earlier.
+/// A request for a path with SCRIPTED_SCAN_WORKER_CRASH_MARKER exits without a reply at once,
+/// as a plugin does that crashes the worker while it loads.
+class ScriptedScanWorker final : juce::ChildProcessWorker
+{
+public:
+    explicit ScriptedScanWorker(const int requestsToAnswer) : remainingAnswers(requestsToAnswer) {}
+
+    /// Connects to the scan that launched this process. Returns false when the command line names no scan.
+    bool connect(const juce::String& commandLine)
+    {
+        return initialiseFromCommandLine(commandLine, PLUGIN_SCAN_WORKER_PROCESS_UID);
+    }
+
+private:
+    /// Ends the process when the scan goes away.
+    void handleConnectionLost() override
+    {
+        std::_Exit(0);
+    }
+
+    /// Answers the request, or ends the process without a reply. Called on the connection thread.
+    void handleMessageFromCoordinator(const juce::MemoryBlock& message) override
+    {
+        juce::MemoryInputStream stream(message, false);
+        const auto formatName = stream.readString();
+        const auto fileOrIdentifier = stream.readString();
+        if (remainingAnswers <= 0 || fileOrIdentifier.contains(SCRIPTED_SCAN_WORKER_CRASH_MARKER)) {
+            std::_Exit(1);
+        }
+        --remainingAnswers;
+        juce::PluginDescription description;
+        description.name = juce::File(fileOrIdentifier).getFileNameWithoutExtension();
+        description.pluginFormatName = formatName;
+        description.fileOrIdentifier = fileOrIdentifier;
+        description.uniqueId = fileOrIdentifier.hashCode();
+        juce::XmlElement reply("PLUGINS");
+        reply.addChildElement(description.createXml().release());
+        const auto text = reply.toString();
+        sendMessageToCoordinator({text.toRawUTF8(), text.getNumBytesAsUTF8()});
+    }
+
+    /// Requests left to answer before the worker exits on the next one.
+    int remainingAnswers;
 };
 
 /// Measures repeated cache-only reads for an explicit directory of interoperability fixtures.
@@ -211,12 +260,23 @@ std::optional<int> runSharedCacheHelper(const juce::StringArray& arguments)
 }
 
 /// Runs this process as the scan worker of a test that scans plugins, until that test disconnects.
+/// The worker is a scripted one when SCRIPTED_SCAN_WORKER_VARIABLE is set.
 /// Returns no value for a command line that does not launch a worker.
 std::optional<int> runPluginScanWorker(const juce::StringArray& arguments)
 {
     const auto commandLine = arguments.joinIntoString(" ");
     if (!isPluginScanWorkerCommandLine(commandLine)) {
         return std::nullopt;
+    }
+    if (const auto script = juce::SystemStats::getEnvironmentVariable(SCRIPTED_SCAN_WORKER_VARIABLE, {});
+        script.isNotEmpty())
+    {
+        ScriptedScanWorker worker(script.getIntValue());
+        if (!worker.connect(commandLine)) {
+            return 1;
+        }
+        juce::MessageManager::getInstance()->runDispatchLoop();
+        return 0;
     }
     PluginScanWorker worker([] { juce::MessageManager::getInstance()->stopDispatchLoop(); });
     if (!worker.initialiseFromCommandLine(commandLine)) {

@@ -18,6 +18,11 @@
 #include <memory>
 #include <utility>
 
+// setenv and unsetenv, which the Windows runtime has under other names in a header that is always included.
+#ifndef _WIN32
+#include <cstdlib>
+#endif
+
 namespace audiobatch::tests
 {
 namespace
@@ -152,6 +157,38 @@ juce::String makeModuleInfo(const juce::StringArray& classNames)
     );
 }
 
+/// Sets an environment variable of this process, which the processes it starts inherit, and removes it again.
+class ScopedEnvironmentVariable final
+{
+public:
+    ScopedEnvironmentVariable(const char* variableName, const juce::String& value) : variable(variableName)
+    {
+#if JUCE_WINDOWS
+        _putenv_s(variable, value.toRawUTF8());
+#else
+        setenv(variable, value.toRawUTF8(), 1);
+#endif
+    }
+
+    ~ScopedEnvironmentVariable()
+    {
+#if JUCE_WINDOWS
+        _putenv_s(variable, "");
+#else
+        unsetenv(variable);
+#endif
+    }
+
+    ScopedEnvironmentVariable(const ScopedEnvironmentVariable&) = delete;
+    ScopedEnvironmentVariable& operator=(const ScopedEnvironmentVariable&) = delete;
+    ScopedEnvironmentVariable(ScopedEnvironmentVariable&&) = delete;
+    ScopedEnvironmentVariable& operator=(ScopedEnvironmentVariable&&) = delete;
+
+private:
+    /// Name of the variable, a literal that outlives the object.
+    const char* variable;
+};
+
 /// Returns the names of the types in a known-plugins list, sorted.
 juce::StringArray namesOf(const juce::KnownPluginList& knownPluginList)
 {
@@ -190,6 +227,7 @@ private:
     void testScanLock();
     void testUpdatedBundle();
     void testWorkerCommandLine();
+    void testWorkerCrashes();
 };
 
 /// Runs the plugin scanning and listing checks.
@@ -200,6 +238,7 @@ void PluginScanTests::runTest()
     testKnownPluginListFile();
     testListFiltering();
     testUpdatedBundle();
+    testWorkerCrashes();
     testPluginListCli();
 }
 
@@ -601,6 +640,48 @@ void PluginScanTests::testUpdatedBundle()
     expect(scan());
     expect(namesOf(knownPluginList) == juce::StringArray("Elsewhere"), namesOf(knownPluginList).joinIntoString(", "));
     expect(knownPluginList.getBlacklistedFiles().isEmpty());
+}
+
+/// Checks which plugin a scan blames when its worker process dies, with the scripted worker of the test executable.
+/// A worker that has already scanned a plugin is kept for the next one,
+/// so its death there can be the late effect of the earlier plugin.
+void PluginScanTests::testWorkerCrashes()
+{
+    const TemporaryDirectory directory;
+    juce::VST3PluginFormat format;
+    const auto scan = [&](const juce::String& script, const juce::StringArray& bundleNames) {
+        const ScopedEnvironmentVariable scripted(SCRIPTED_SCAN_WORKER_VARIABLE, script);
+        juce::KnownPluginList knownPluginList;
+        knownPluginList.setCustomScanner(std::make_unique<OutOfProcessPluginScanner>(knownPluginList));
+        juce::StringArray files;
+        for (const auto& bundleName : bundleNames) {
+            files.add(directory.getChildFile(bundleName + ".vst3").getFullPathName());
+        }
+        juce::PluginDirectoryScanner scanner(knownPluginList, format, {}, false, juce::File(), false);
+        scanner.setFilesOrIdentifiersToScan(files);
+        juce::String pluginBeingScanned;
+        while (scanner.scanNextFile(true, pluginBeingScanned)) {
+        }
+        juce::StringArray blacklisted;
+        for (const auto& file : knownPluginList.getBlacklistedFiles()) {
+            blacklisted.add(juce::File(file).getFileNameWithoutExtension());
+        }
+        return std::pair {namesOf(knownPluginList), blacklisted};
+    };
+
+    beginTest("A worker that dies after it answered a request does not blame the next plugin");
+    {
+        const auto [listed, blacklisted] = scan("1", {"First", "Second", "Third"});
+        expect(listed == juce::StringArray({"First", "Second", "Third"}), listed.joinIntoString(", "));
+        expect(blacklisted.isEmpty(), blacklisted.joinIntoString(", "));
+    }
+
+    beginTest("A plugin that brings down a reused worker and a new one is still blacklisted");
+    {
+        const auto [listed, blacklisted] = scan("10", {"A-Good", "B-Crash", "C-Good"});
+        expect(listed == juce::StringArray({"A-Good", "C-Good"}), listed.joinIntoString(", "));
+        expect(blacklisted == juce::StringArray({"B-Crash"}), blacklisted.joinIntoString(", "));
+    }
 }
 
 /// Checks which command lines launch the executable as a scan worker.

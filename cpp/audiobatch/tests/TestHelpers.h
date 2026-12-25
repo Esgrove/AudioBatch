@@ -51,6 +51,11 @@ constexpr auto MESSAGE_LOOP_HELPER_ARGUMENT {"--message-loop-helper"};
 constexpr auto SCAN_LOCK_HELPER_ARGUMENT {"--scan-lock-helper"};
 /// Line a scan lock helper prints once it holds the lock.
 constexpr auto SCAN_LOCK_HELD_LINE {"held"};
+/// Environment variable that makes the scan worker of the test executable a scripted one.
+/// Its value is the number of scan requests the worker answers before it exits on the next one without a reply.
+constexpr auto SCRIPTED_SCAN_WORKER_VARIABLE {"AUDIOBATCH_TEST_SCRIPTED_SCAN_WORKER"};
+/// Part of a plugin path that makes a scripted scan worker exit without a reply, as a plugin that crashes it does.
+constexpr auto SCRIPTED_SCAN_WORKER_CRASH_MARKER {"Crash"};
 
 /// Sample format of one file in a null test, as its reader reports it.
 struct NullTestFormat {
