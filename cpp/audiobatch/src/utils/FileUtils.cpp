@@ -971,7 +971,8 @@ std::expected<void, juce::String> checkHardLinkSupport(
     }
     const auto probe
         = outputFile.getSiblingFile(utils::format("{}{}", HARD_LINK_PROBE_PREFIX, juce::Uuid().toDashedString()));
-    const auto linked = probe.withFileExtension("link");
+    // The name of the probe starts with its only dot, so replacing its extension would leave every link the same name.
+    const auto linked = probe.getSiblingFile(probe.getFileName() + ".link");
     if (!probe.create()) {
         return std::unexpected(juce::String("Could not create temporary output file"));
     }

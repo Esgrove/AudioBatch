@@ -1120,6 +1120,21 @@ void UtilsTests::runOutputOwnershipTests()
         expect(utils::checkHardLinkSupport(source, output).has_value());
         expect(fileNames() == juce::StringArray({"song.wav"}), fileNames().joinIntoString(", "));
 
+        // Workers that convert files of one folder at the same time each link a name of their own.
+        juce::StringArray probes;
+        juce::StringArray links;
+        const auto record = [&probes, &links](const juce::File& original, const juce::File& link) {
+            probes.add(original.getFileName());
+            links.add(link.getFileName());
+            return true;
+        };
+        expect(utils::checkHardLinkSupport(source, output, record).has_value());
+        expect(utils::checkHardLinkSupport(source, output, record).has_value());
+        expectEquals(links.size(), 2);
+        expect(links[0] != links[1], links.joinIntoString(", "));
+        expectEquals(links[0], probes[0] + ".link");
+        expectEquals(links[1], probes[1] + ".link");
+
         // A source rewritten in place is replaced without a link, so nothing is probed.
         expect(utils::checkHardLinkSupport(output, output, [&attempts](const juce::File&, const juce::File&) {
                    ++attempts;
