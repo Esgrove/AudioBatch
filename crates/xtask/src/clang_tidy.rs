@@ -36,6 +36,9 @@ const GRAPHICS_APIS: [&str; 2] = ["Direct3D", "Metal"];
 /// Tests of the particle picture and its window, which only the Metal backend compiles.
 const METAL_TESTS: [&str; 2] = ["ParticlePictureTests.cpp", "ParticlePresenterTests.cpp"];
 
+/// Tests of the application with a native implementation per platform, which only the Windows build compiles.
+const WINDOWS_TESTS: [&str; 1] = ["cpp/audiobatch/tests/MessagePump.cpp"];
+
 /// One source with its compile database.
 #[derive(Debug)]
 struct Source {
@@ -67,6 +70,8 @@ enum Kind {
     Harness,
     /// Only the builds that draw the particles of the plugins with one graphics API.
     Graphics,
+    /// Only the builds on Windows.
+    Windows,
 }
 
 impl Kind {
@@ -78,6 +83,8 @@ impl Kind {
             Self::Realtime
         } else if project_of(file) == Some(CppProject::Plugins) && uses_one_graphics_api(file) {
             Self::Graphics
+        } else if WINDOWS_TESTS.contains(&file) {
+            Self::Windows
         } else {
             Self::Ordinary
         }
@@ -199,7 +206,7 @@ fn with_databases(
             let in_database = if session.executes() {
                 compiled.contains(&normalized(&project.root.join(file)))
             } else {
-                matches!(Kind::of(file), Kind::Ordinary | Kind::Graphics)
+                matches!(Kind::of(file), Kind::Ordinary | Kind::Graphics | Kind::Windows)
             };
             let selected = match (databases, Kind::of(file)) {
                 (Databases::Fuzz, Kind::Harness) | (Databases::Realtime | Databases::Debug, _) if in_database => &build,
@@ -218,6 +225,10 @@ fn with_databases(
                     session.note(&format!(
                         "Skipped {file}, which this build does not draw the particles with"
                     ))?;
+                    continue;
+                }
+                (Databases::Debug, Kind::Windows) => {
+                    session.note(&format!("Skipped {file}, which only the Windows build compiles"))?;
                     continue;
                 }
                 (Databases::Debug, Kind::Harness | Kind::Realtime) => {
@@ -420,6 +431,7 @@ mod test_kinds {
         ] {
             assert_eq!(Kind::of(file), Kind::Ordinary, "{file}");
         }
+        assert_eq!(Kind::of("cpp/audiobatch/tests/MessagePump.cpp"), Kind::Windows);
         assert_eq!(Kind::of("cpp/ms-control/tests/RealtimeTests.cpp"), Kind::Realtime);
         assert_eq!(Kind::of("cpp/ms-control/tests/fuzz/Fuzzer.cpp"), Kind::Harness);
     }
