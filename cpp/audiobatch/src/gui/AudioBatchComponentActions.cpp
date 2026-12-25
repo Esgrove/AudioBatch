@@ -578,8 +578,8 @@ void AudioBatchComponent::removeRecordsByPath(const juce::StringArray& removedPa
         }
     }
 
-    const auto previewFile = preview.getFile();
-    const auto currentFileRemoved = previewFile.exists() && removedPathSet.contains(previewFile.getFullPathName());
+    // The previewed row may be removed because its file is gone from the disk, so the file need not exist.
+    const auto currentFileRemoved = removedPathSet.contains(preview.getFile().getFullPathName());
 
     int removedPendingCount = 0;
 
