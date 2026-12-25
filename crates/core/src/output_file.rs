@@ -605,7 +605,10 @@ fn ensure_hard_links(output: &Path, link: &dyn Fn(&Path, &Path) -> std::io::Resu
         .prefix(HARD_LINK_PROBE_PREFIX)
         .tempfile_in(directory.unwrap_or_else(|| Path::new(".")))
         .map_err(OutputError::Temporary)?;
-    let linked = probe.path().with_extension("link");
+    // Appended, because the name of the probe starts with its only dot and its random part could hold another.
+    let mut linked = probe.path().as_os_str().to_owned();
+    linked.push(".link");
+    let linked = PathBuf::from(linked);
     link(probe.path(), &linked).map_err(OutputError::HardLinks)?;
     if let Err(error) = fs::remove_file(&linked) {
         tracing::warn!("Could not remove the hard link probe {}: {error}", linked.display());
@@ -1079,6 +1082,27 @@ mod test_commit_temporary_output {
         assert_eq!(names().len(), 2);
         drop(temporary);
         assert_eq!(names(), ["song.wav"]);
+    }
+
+    #[test]
+    fn every_hard_link_probe_links_a_name_of_its_own() {
+        let directory = tempfile::tempdir().expect("creates directory");
+        let output = directory.path().join("song.aif");
+        let links = Mutex::new(Vec::new());
+        let record = |original: &Path, link: &Path| {
+            let mut expected = original.as_os_str().to_owned();
+            expected.push(".link");
+            assert_eq!(link.as_os_str(), expected);
+            links.lock().expect("locks").push(link.to_path_buf());
+            fs::hard_link(original, link)
+        };
+        // Workers that convert files of one folder at the same time each run a probe.
+        ensure_hard_links(&output, &record).expect("links are supported");
+        ensure_hard_links(&output, &record).expect("links are supported");
+        let links = links.into_inner().expect("locks");
+        assert_eq!(links.len(), 2);
+        assert_ne!(links[0], links[1]);
+        assert_eq!(fs::read_dir(directory.path()).expect("lists").count(), 0);
     }
 
     #[test]
