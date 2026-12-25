@@ -627,7 +627,9 @@ The detailed rules are in `../.agents/rules/code-organization.md` at the reposit
   Drive workflows through it, and call view handlers directly only for observation or for setup that has no control.
   Popup menus open in separate windows that macOS closes while the test process is in the background,
   so tests check a menu through its builder and the handler its items reach, not through the menu window.
-  `StorageIsolation` and `CancelAndClearRejectStaleCallbacks` deliberately run without a window.
+  `StorageIsolation`, `CancelAndClearRejectStaleCallbacks`, `RescanAfterDeletingPreviewedFileClearsPreview`,
+  and `UndecodablePreviewFileReportsOnce` deliberately run without a window,
+  and `RowMenuEnablesOperationsOnlyWhenEverySelectedRowIsReady` builds a main window that it never shows.
   The driven cases share the desktop pointer and focus, so CTest runs the integration tier serially.
   `cargo xtask test --scope cpp --tier gui --visible [delay-ms]` shows the window on screen and pauses
   after each action, logging it as `[gui] click`,

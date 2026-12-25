@@ -16,10 +16,12 @@
 #include "gui/GuiControlIds.h"
 #include "gui/GuiLayout.h"
 #include "gui/MainWindow.h"
+#include "gui/PreviewController.h"
 #include "gui/Theme.h"
 #include "GuiDriver.h"
 #include "MessagePump.h"
 #include "normalization/AudioNormalization.h"
+#include "plugins/PluginChainPresets.h"
 #include "plugins/PluginScanner.h"
 #include "utils/AppInfo.h"
 #include "utils/FileUtils.h"
@@ -38,6 +40,7 @@
 #include <optional>
 #include <stdexcept>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace audiobatch
@@ -60,10 +63,21 @@ enum class IntegrationWorkflow : std::uint8_t {
     normalizeOptions,
     disabledControls,
     wheelGain,
+    rescanDeletedPreview,
+    rowMenu,
+    undecodablePreview,
+    pressBecomesDrag,
+    dragMultiSelection,
 };
 
 /// Horizontal offset of row clicks from the left edge of a row, inside its first visible cell.
 constexpr int ROW_CLICK_INSET {8};
+/// Horizontal distance of a row drag, past JUCE's drag threshold and inside the first visible cell.
+constexpr int ROW_DRAG_DISTANCE {48};
+/// Start of the name of the menu-bar command that normalizes the selection, which ends with the target.
+constexpr auto NORMALIZE_SELECTED_COMMAND {"Normalize Selected to"};
+/// Name of the menu-bar command that processes the selection with the plugin chain.
+constexpr auto PROCESS_SELECTED_COMMAND {"Process Selected With Plugin Chain"};
 
 /// Storage owned by one case, deleted only after its view and all synchronous workers are destroyed.
 class IntegrationDirectory final
@@ -153,6 +167,73 @@ private:
         }
         view.resultsTable.selectRow(*row);
         return view.getSelectedRecordPaths().contains(file.getFullPathName());
+    }
+
+    /// Adds a file's row to the selection through the actual table callback, keeping the selected rows.
+    /// Used only by cases that send no driver events.
+    static bool addToSelection(AudioBatchComponent& view, const juce::File& file)
+    {
+        const auto row = view.analysisResults.findRow(file.getFullPathName());
+        if (!row) {
+            return false;
+        }
+        view.resultsTable.selectRow(*row, true, false);
+        return view.getSelectedRecordPaths().contains(file.getFullPathName());
+    }
+
+    /// Reads whether the row menu enables an item, through the menu builder instead of the popup window.
+    static bool isRowMenuItemEnabled(const AudioBatchComponent& view, const FileMenuItemId item)
+    {
+        const auto menu = view.createFileContextMenu(view.getSelectedListedFiles());
+        for (juce::PopupMenu::MenuItemIterator iterator(menu); iterator.next();) {
+            if (std::cmp_equal(iterator.getItem().itemID, std::to_underlying(item))) {
+                return iterator.getItem().isEnabled;
+            }
+        }
+        throw std::runtime_error("The row menu does not list the item");
+    }
+
+    /// Reads whether the menu bar enables the command whose name starts with the given text,
+    /// from the command information that the window reports for the current state.
+    static bool isMenuBarCommandEnabled(MainWindow& window, const juce::String& commandName)
+    {
+        juce::Array<juce::CommandID> commands;
+        window.getAllCommands(commands);
+        for (const auto commandId : commands) {
+            juce::ApplicationCommandInfo information(commandId);
+            window.getCommandInfo(commandId, information);
+            if (information.shortName.startsWith(commandName)) {
+                constexpr auto disabled = static_cast<unsigned int>(juce::ApplicationCommandInfo::isDisabled);
+                return (static_cast<unsigned int>(information.flags) & disabled) == 0;
+            }
+        }
+        throw std::runtime_error("The menu bar does not list the command");
+    }
+
+    /// Presses the first cell of a file's row, moves far enough to start dragging the row out, and releases.
+    /// Returns the files that the drag carried while the button was still down.
+    static juce::StringArray dragRow(tests::GuiDriver& driver, AudioBatchComponent& view, const juce::File& file)
+    {
+        const auto row = view.analysisResults.findRow(file.getFullPathName());
+        if (!row) {
+            throw std::runtime_error("The row to drag is missing");
+        }
+        auto& table = view.resultsTable;
+        table.scrollToEnsureRowIsOnscreen(*row);
+        const auto rowBounds = table.getRowPosition(*row, true);
+        juce::StringArray carried;
+        driver.dragAt(
+            table,
+            rowBounds.getCentre().withX(rowBounds.getX() + ROW_CLICK_INSET),
+            {ROW_DRAG_DISTANCE, 0},
+            [&view, &carried] {
+                if (view.isDragAndDropActive()) {
+                    carried = juce::StringArray::fromLines(view.getCurrentDragDescription().toString());
+                }
+            }
+        );
+        carried.sort(false);
+        return carried;
     }
 
     /// Clicks the first cell of a file's row through the window peer, with optional modifiers.
@@ -250,16 +331,21 @@ private:
 
     void cancelAndClear();
     void disabledControlsRejectInput();
+    void dragFromMultiSelectionKeepsEveryRowSelected();
     void dropFilesAndFolders();
     void manifestControls();
     void menuShortcuts();
     void normalizeOptionsFollowControls();
     void normalizeSelection();
     void openAndSort();
+    void pressOnUnselectedRowThatBecomesDragSelectsIt();
     void previewModes();
     void previewWidths();
+    void rescanAfterDeletingPreviewedFileClearsPreview();
     void restorePreferencesAndGain();
+    void rowMenuEnablesOperationsOnlyWhenEverySelectedRowIsReady();
     void storageIsolation();
+    void undecodablePreviewFileReportsOnce();
     void wheelGainSteps();
 
     void TestBody() override;
@@ -1157,6 +1243,215 @@ void AudioBatchIntegrationTest::wheelGainSteps()
     EXPECT_NEAR(gain->value, 0.1f, 0.0001f);
 }
 
+/// Deletes the only listed file on disk while it is previewed, then rescans its folder.
+/// The rescan drops the row of the missing file, and the preview of that file must go with it,
+/// matching the Rust `integration_rescan_after_deleting_previewed_file_clears_preview` test.
+/// Runs without a window, selecting through the table callback and calling the Rescan action.
+void AudioBatchIntegrationTest::rescanAfterDeletingPreviewedFileClearsPreview()
+{
+    const auto folder = temporary.get().getChildFile("music");
+    ASSERT_TRUE(folder.createDirectory().wasOk());
+    const auto file = folder.getChildFile("only.wav");
+    ASSERT_TRUE(juce::File(AUDIOBATCH_TEST_FIXTURES_DIR).getChildFile("sine_stereo_44100_16.wav").copyFileTo(file));
+    AudioBatchComponent view(configuration());
+    view.openPaths({folder.getFullPathName()}, false);
+    ASSERT_TRUE(waitForRows(view, 1));
+    ASSERT_TRUE(selectFile(view, file));
+    EXPECT_EQ(view.getPeer(), nullptr);
+    ASSERT_TRUE(waitForWaveform(view, file));
+    EXPECT_TRUE(view.previewPlayer.hasLoadedSource());
+    EXPECT_TRUE(containsLabel(view.previewWorkspace.audioInfo, file.getFileName()));
+
+    ASSERT_TRUE(file.deleteFile());
+    ASSERT_FALSE(file.exists());
+    view.rescanCurrentRoot();
+    ASSERT_TRUE(waitForRows(view, 0));
+    EXPECT_FALSE(view.analysisResults.findRow(file.getFullPathName()));
+    EXPECT_TRUE(view.getSelectedRecordPaths().isEmpty());
+    EXPECT_TRUE(std::holds_alternative<NoPreview>(view.preview.getState()));
+    EXPECT_EQ(view.preview.getFile(), juce::File());
+    EXPECT_FALSE(view.previewPlayer.hasLoadedSource());
+    EXPECT_FALSE(view.previewWorkspace.thumbnail.getSourceIdentity());
+    EXPECT_FALSE(containsLabel(view.previewWorkspace.audioInfo, file.getFileName()));
+}
+
+/// Checks Normalize and Process With Plugin Chain of the row menu against the same commands of the menu bar,
+/// through the menu builder and the command information instead of the menu windows.
+/// The four selections are the ones of its Rust counterpart,
+/// `integration_row_menu_enables_operations_only_when_every_selected_row_is_ready`:
+/// an analyzed stereo file, a failed file, an analyzed file with three channels,
+/// and the stereo file together with the failed one.
+/// Each item of the row menu is enabled exactly when its menu-bar command is.
+/// Both applications offer Normalize only when every selected row is ready,
+/// and Process only when a selected row is a ready mono or stereo file and the chain has an enabled plugin.
+/// Builds the real, never shown main window for its commands, and sends no pointer or key events.
+/// The chain slot names a plugin that is not installed, which nothing here loads.
+/// The failed and the three-channel file cannot be previewed, which the view reports in a dialog,
+/// so the player's error callback is replaced before a file is selected.
+void AudioBatchIntegrationTest::rowMenuEnablesOperationsOnlyWhenEverySelectedRowIsReady()
+{
+    const auto ready = copyFixture("sine_stereo_44100_16.wav");
+    const auto wide = copyFixture("sine_3ch_44100_16.aif");
+    const auto failed = copyFixture("broken.wav");
+    MainWindow window("AudioBatch");
+    auto& view = window.getAudioBatch();
+    view.previewPlayer.setErrorCallback([](const juce::String&) {});
+    view.openPaths({ready.getFullPathName(), wide.getFullPathName(), failed.getFullPathName()}, false);
+    ASSERT_TRUE(waitForRows(view, 3));
+    EXPECT_FALSE(window.isVisible());
+    const auto status = [&view](const juce::File& file) {
+        const auto row = view.analysisResults.findRow(file.getFullPathName());
+        return row ? view.analysisResults[*row].status : AudioAnalysisStatus::pending;
+    };
+    EXPECT_EQ(status(ready), AudioAnalysisStatus::analyzed);
+    EXPECT_EQ(status(wide), AudioAnalysisStatus::analyzed);
+    EXPECT_EQ(status(failed), AudioAnalysisStatus::failed);
+    const auto expectOffered = [&](const bool normalize, const bool process, const char* selection) {
+        EXPECT_EQ(isRowMenuItemEnabled(view, FileMenuItemId::normalize), normalize) << selection;
+        EXPECT_EQ(isRowMenuItemEnabled(view, FileMenuItemId::process), process) << selection;
+        EXPECT_EQ(isMenuBarCommandEnabled(window, NORMALIZE_SELECTED_COMMAND), normalize) << selection;
+        EXPECT_EQ(isMenuBarCommandEnabled(window, PROCESS_SELECTED_COMMAND), process) << selection;
+    };
+
+    ASSERT_TRUE(selectFile(view, ready));
+    expectOffered(true, false, "one ready stereo row without plugins");
+
+    juce::PluginDescription description;
+    description.name = "Missing Test Plugin";
+    description.pluginFormatName = "VST3";
+    description.fileOrIdentifier = temporary.get().getChildFile("Missing Test Plugin.vst3").getFullPathName();
+    const std::array slots {SavedChainSlot {.description = description, .state = {}, .enabled = true}};
+    const auto preset = plugin_presets::savePreset(temporary.get().getChildFile("presets"), "Row menu", slots);
+    ASSERT_TRUE(preset.has_value());
+    if (!preset) {
+        return;
+    }
+    ASSERT_TRUE(view.getLiveChain().loadPreset(*preset).has_value());
+    ASSERT_EQ(view.getLiveChain().getNumEnabledValidSlots(), 1);
+    expectOffered(true, true, "one ready stereo row");
+
+    ASSERT_TRUE(selectFile(view, failed));
+    EXPECT_EQ(view.getSelectedRecordPaths(), juce::StringArray(failed.getFullPathName()));
+    expectOffered(false, false, "one failed row");
+
+    ASSERT_TRUE(selectFile(view, wide));
+    EXPECT_EQ(view.getSelectedRecordPaths(), juce::StringArray(wide.getFullPathName()));
+    expectOffered(true, false, "one ready row with three channels");
+
+    ASSERT_TRUE(selectFile(view, ready));
+    ASSERT_TRUE(addToSelection(view, failed));
+    EXPECT_EQ(view.getSelectedRecordPaths().size(), 2);
+    expectOffered(false, true, "a ready stereo row and a failed row");
+
+    view.resultsTable.deselectAllRows();
+    expectOffered(false, false, "no selected row");
+}
+
+/// Selects a file that the preview cannot decode, then steps its gain.
+/// The view reports a failed preview load in an alert window, from the error callback of the preview player.
+/// This case counts the reports through that callback in place of the view's own,
+/// so no dialog opens and the case runs without a window.
+/// The failure is reported once for the selection, and the gain step and another selection of the row report nothing,
+/// matching the Rust `integration_undecodable_preview_file_reports_once` test.
+/// The gain slider stays enabled for a file without a usable result here, so the step stores a gain,
+/// while the Rust application disables its slider for such a file and reports the failure in place of the waveform.
+void AudioBatchIntegrationTest::undecodablePreviewFileReportsOnce()
+{
+    const auto broken = copyFixture("broken.wav");
+    int reports = 0;
+    AudioBatchComponent view(configuration());
+    view.previewPlayer.setErrorCallback([&reports](const juce::String&) { ++reports; });
+    view.openPaths({broken.getFullPathName()}, false);
+    ASSERT_TRUE(waitForRows(view, 1));
+    ASSERT_TRUE(selectFile(view, broken));
+    EXPECT_EQ(view.getPeer(), nullptr);
+    EXPECT_EQ(view.preview.getFile(), broken);
+    EXPECT_FALSE(view.previewPlayer.hasLoadedSource());
+    EXPECT_EQ(reports, 1) << "selecting the file";
+
+    auto& gainSlider = view.previewWorkspace.gainSlider;
+    ASSERT_TRUE(gainSlider.isEnabled());
+    const auto step = gainSlider.getInterval();
+    gainSlider.setValue(-step, juce::sendNotificationSync);
+    const auto row = view.analysisResults.findRow(broken.getFullPathName());
+    ASSERT_TRUE(row.has_value());
+    if (!row) {
+        return;
+    }
+    const auto gain = view.analysisResults[*row].customGain;
+    ASSERT_TRUE(gain.has_value());
+    if (!gain) {
+        return;
+    }
+    EXPECT_NEAR(gain->value, -step, 0.0001);
+    EXPECT_EQ(reports, 1) << "a gain step";
+
+    view.resultsTable.deselectAllRows();
+    ASSERT_TRUE(selectFile(view, broken));
+    tests::dispatchMessagesFor(std::chrono::milliseconds(100));
+    EXPECT_EQ(reports, 1) << "selecting the file again";
+}
+
+/// Selects one row, then presses another row and drags it out before releasing.
+/// The press selects the pressed row, so the table selection, the preview, and the drag all name that file,
+/// matching the Rust `integration_press_on_unselected_row_that_becomes_drag_selects_it` test.
+/// The pointer stays inside the window, so no operating system drag session starts.
+void AudioBatchIntegrationTest::pressOnUnselectedRowThatBecomesDragSelectsIt()
+{
+    const auto first = copyFixture("sine_stereo_44100_16.wav");
+    const auto second = copyFixture("sine_mono_44100_16.wav");
+    AudioBatchComponent view(configuration());
+    tests::GuiDriver driver(view);
+    view.openPaths({first.getFullPathName(), second.getFullPathName()}, false);
+    ASSERT_TRUE(waitForRows(view, 2));
+    ASSERT_TRUE(clickRow(driver, view, first));
+    ASSERT_TRUE(waitForWaveform(view, first));
+    EXPECT_EQ(view.getSelectedRecordPaths(), juce::StringArray(first.getFullPathName()));
+
+    const auto carried = dragRow(driver, view, second);
+    EXPECT_EQ(carried, juce::StringArray(second.getFullPathName()));
+    EXPECT_EQ(view.getSelectedRecordPaths(), juce::StringArray(second.getFullPathName()));
+    EXPECT_EQ(view.preview.getFile(), second);
+    ASSERT_TRUE(waitForWaveform(view, second));
+    EXPECT_TRUE(containsLabel(view.previewWorkspace.audioInfo, second.getFileName()));
+}
+
+/// Selects every row, then presses one of them and drags it out before releasing.
+/// The press keeps the selection, so every row stays selected, the drag carries every file,
+/// and the preview keeps its file.
+/// Only a completed click on a selected row makes it the only selected one,
+/// matching the Rust `integration_drag_from_multi_selection_keeps_every_row_selected` test.
+/// The pointer stays inside the window, so no operating system drag session starts.
+void AudioBatchIntegrationTest::dragFromMultiSelectionKeepsEveryRowSelected()
+{
+    const auto first = copyFixture("sine_stereo_44100_16.wav");
+    const auto second = copyFixture("sine_mono_44100_16.wav");
+    const auto third = copyFixture("sine_stereo_48000_24.wav");
+    juce::StringArray every {first.getFullPathName(), second.getFullPathName(), third.getFullPathName()};
+    every.sort(false);
+    AudioBatchComponent view(configuration());
+    tests::GuiDriver driver(view);
+    view.openPaths(every, false);
+    ASSERT_TRUE(waitForRows(view, 3));
+    ASSERT_TRUE(clickRow(driver, view, first));
+    ASSERT_TRUE(waitForWaveform(view, first));
+    driver.press(juce::KeyPress('a', juce::ModifierKeys::commandModifier, 0));
+    auto selected = view.getSelectedRecordPaths();
+    selected.sort(false);
+    ASSERT_EQ(selected, every);
+
+    const auto carried = dragRow(driver, view, third);
+    EXPECT_EQ(carried, every);
+    selected = view.getSelectedRecordPaths();
+    selected.sort(false);
+    EXPECT_EQ(selected, every);
+    EXPECT_EQ(view.preview.getFile(), first);
+
+    ASSERT_TRUE(clickRow(driver, view, third));
+    EXPECT_EQ(view.getSelectedRecordPaths(), juce::StringArray(third.getFullPathName()));
+    EXPECT_EQ(view.preview.getFile(), third);
+}
+
 /// Dispatches one workflow, with no installed plugins or audio hardware.
 void AudioBatchIntegrationTest::TestBody()
 {
@@ -1203,6 +1498,21 @@ void AudioBatchIntegrationTest::TestBody()
         case IntegrationWorkflow::wheelGain:
             wheelGainSteps();
             break;
+        case IntegrationWorkflow::rescanDeletedPreview:
+            rescanAfterDeletingPreviewedFileClearsPreview();
+            break;
+        case IntegrationWorkflow::rowMenu:
+            rowMenuEnablesOperationsOnlyWhenEverySelectedRowIsReady();
+            break;
+        case IntegrationWorkflow::undecodablePreview:
+            undecodablePreviewFileReportsOnce();
+            break;
+        case IntegrationWorkflow::pressBecomesDrag:
+            pressOnUnselectedRowThatBecomesDragSelectsIt();
+            break;
+        case IntegrationWorkflow::dragMultiSelection:
+            dragFromMultiSelectionKeepsEveryRowSelected();
+            break;
     }
 }
 
@@ -1229,6 +1539,13 @@ int main(int argumentCount, char* arguments[])
         std::pair {"NormalizeOptionsFollowControls", audiobatch::IntegrationWorkflow::normalizeOptions},
         std::pair {"DisabledControlsRejectInput", audiobatch::IntegrationWorkflow::disabledControls},
         std::pair {"WheelGainStepsCoarseAndFine", audiobatch::IntegrationWorkflow::wheelGain},
+        std::pair {
+            "RescanAfterDeletingPreviewedFileClearsPreview", audiobatch::IntegrationWorkflow::rescanDeletedPreview
+        },
+        std::pair {"RowMenuEnablesOperationsOnlyWhenEverySelectedRowIsReady", audiobatch::IntegrationWorkflow::rowMenu},
+        std::pair {"UndecodablePreviewFileReportsOnce", audiobatch::IntegrationWorkflow::undecodablePreview},
+        std::pair {"PressOnUnselectedRowThatBecomesDragSelectsIt", audiobatch::IntegrationWorkflow::pressBecomesDrag},
+        std::pair {"DragFromMultiSelectionKeepsEveryRowSelected", audiobatch::IntegrationWorkflow::dragMultiSelection},
     };
     for (const auto& [name, workflow] : cases) {
         testing::RegisterTest("AudioBatchIntegration", name, nullptr, nullptr, __FILE__, __LINE__, [workflow] {

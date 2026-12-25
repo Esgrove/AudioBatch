@@ -91,6 +91,12 @@ public:
     void clickAt(juce::Component& target, juce::Point<int> local, juce::ModifierKeys modifiers = {}, int clicks = 1);
     void doubleClick(const juce::String& controlId);
     void drag(const juce::String& controlId, juce::Point<int> distance);
+    void dragAt(
+        juce::Component& target,
+        juce::Point<int> local,
+        juce::Point<int> distance,
+        const std::function<void()>& whileHeld = {}
+    );
     void focusWindow();
     void press(const juce::String& controlId, const juce::KeyPress& key);
     void rightClick(const juce::String& controlId);

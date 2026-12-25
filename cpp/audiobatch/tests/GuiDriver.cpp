@@ -316,11 +316,24 @@ void GuiDriver::doubleClick(const juce::String& controlId)
 void GuiDriver::drag(const juce::String& controlId, const juce::Point<int> distance)
 {
     const auto control = find(controlId);
-    const auto start = pointInPeer(*control.component, control.component->getLocalBounds().getCentre());
-    requireReachable(control, start);
+    dragAt(*control.component, control.component->getLocalBounds().getCentre(), distance);
+}
+
+/// Presses the left button at a component-local point, moves by the distance in steps, and releases.
+/// Calls whileHeld after the last move with the button still down,
+/// so a test can observe a drag in progress, such as the files that a drag out of a list carries.
+void GuiDriver::dragAt(
+    juce::Component& target,
+    const juce::Point<int> local,
+    const juce::Point<int> distance,
+    const std::function<void()>& whileHeld
+)
+{
+    const auto start = pointInPeer(target, local);
+    requireReachable(snapshot(target), start);
     eventTime += SEPARATE_CLICK_GAP_MILLISECONDS;
     sendMove(start, {});
-    requireUnderMouse(*control.component);
+    requireUnderMouse(target);
     sendButton(start, juce::ModifierKeys::leftButtonModifier, {});
     for (int step = 1; step <= DRAG_STEPS; ++step) {
         const auto fraction = static_cast<float>(step) / static_cast<float>(DRAG_STEPS);
@@ -335,6 +348,9 @@ void GuiDriver::drag(const juce::String& controlId, const juce::Point<int> dista
             juce::MouseInputSource::defaultOrientation,
             eventTime
         );
+    }
+    if (whileHeld) {
+        whileHeld();
     }
     sendButton(start + distance.toFloat(), {}, {});
     settle();
