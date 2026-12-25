@@ -6,7 +6,8 @@
 //! and fail when any value differs, printing the old and the new line.
 //! Windows x86-64 uses overrides in `tests/golden/windows-x86_64/` only where platform math differs.
 //! macOS AAC measurement snapshots use the native reconstruction independently verified against Core Audio and C++.
-//! Core Audio rounds the last bits of that reconstruction in one of two ways, depending on the machine,
+//! Core Audio rounds the last bits of that reconstruction in one of two ways,
+//! depending on the stack alignment of its caller, which differs between threads and builds,
 //! so a native AAC override may hold an alternate exact snapshot after `ALTERNATE_SEPARATOR`.
 //! Every snapshot still matches exactly, and `test_alternate_snapshots` bounds how far the alternates may differ.
 //! These are measurement regressions, not implementation-specific expected PCM or a relaxed parity oracle.
