@@ -55,7 +55,7 @@ Read the architecture section of the area you change before changing DSP, state,
 - `image-control/tests/` holds the GoogleTest suites, `TestMain.cpp`, the shared `TestSignals.h`,
   and the RTSan-only `RealtimeTests.cpp`.
   `image-control/tests/fuzz/` holds the `SoundStateFuzzer` libFuzzer harness of the state codecs,
-  its dictionary, and its seed corpus of valid version-1, version-2, and version-3 states and malformed ones.
+  its dictionary, and its seed corpus of valid version-1 to version-4 states and malformed ones.
   `SpectrogramOverlayTests.cpp` owns CPU-only overlay geometry and response-cache tests,
   and `ImageControlEditorTests.cpp` owns editor layout and analysis lifecycle tests.
   Processor correlation lifecycle tests live in `CorrelationTests.cpp`,
