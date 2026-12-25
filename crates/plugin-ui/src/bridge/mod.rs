@@ -50,7 +50,8 @@ pub trait EditorProgram: PluginDescription {
         state: ShortcutState,
     ) -> bool;
 
-    /// Stops the audio thread from copying samples and readings for an editor that is closing.
+    /// Stops the audio thread from copying samples and readings for an editor that is closing,
+    /// or whose attachment failed after the program booted.
     fn stop_observation(shared: &Self::Shared);
 }
 
@@ -134,6 +135,18 @@ struct EditorHost {
     geometry: Arc<EditorGeometry>,
     /// Editor scale of the size that the host last accepted.
     accepted_scale: EditorScale,
+}
+
+/// Stops the audio thread's observation when an attachment fails after its program may have booted.
+/// The program switches its metering on while baseview builds the window,
+/// and a failed attachment has no [`Editor`] whose close could switch it off again.
+struct ObservationGuard<S> {
+    /// Controls shared with the audio thread.
+    shared: Arc<S>,
+    /// Stops the observation of the plugin, as [`EditorProgram::stop_observation`] does.
+    stop: fn(&S),
+    /// Whether the attachment has not produced its editor yet.
+    pending: bool,
 }
 
 /// Failures at the native embedding boundary. None creates a replacement standalone window.
@@ -250,8 +263,10 @@ impl<P: EditorProgram> Editor<P> {
             Rc::clone(&open),
         ));
         let build_notifier = notifier.clone();
-        let editor_shared = Arc::clone(&shared);
         let executor = crate::executor::Shutdown::new().map_err(EditorError::Executor)?;
+        // Iced boots the program inside the window builder, and the GPU setup and the child lookup after it can fail.
+        // Until the editor exists, only this guard can stop the observation that the boot started.
+        let observation = ObservationGuard::new(Arc::clone(&shared), P::stop_observation);
         let (window, message_sender) = crate::executor::with_executor(&executor, || {
             iced_baseview::create_window(
                 settings,
@@ -279,12 +294,13 @@ impl<P: EditorProgram> Editor<P> {
                 Some(host),
             )
         })?;
+        let child = children.finish()?;
         let editor = Self {
             window: RefCell::new(Some(Rc::new(window))),
-            child: children.finish()?,
+            child,
             binding,
             closing_actions,
-            shared: editor_shared,
+            shared: observation.into_editor(),
             message_sender: RefCell::new(Some(message_sender)),
             open,
             closing: Cell::new(false),
@@ -537,6 +553,32 @@ impl HostCallbacks for EditorHost {
     }
 }
 
+impl<S> ObservationGuard<S> {
+    /// Starts guarding on the UI thread, before the window and its program are built.
+    const fn new(shared: Arc<S>, stop: fn(&S)) -> Self {
+        Self {
+            shared,
+            stop,
+            pending: true,
+        }
+    }
+
+    /// Hands the controls to the built editor, whose close stops the observation from then on.
+    fn into_editor(mut self) -> Arc<S> {
+        self.pending = false;
+        Arc::clone(&self.shared)
+    }
+}
+
+impl<S> Drop for ObservationGuard<S> {
+    /// Stops the observation on every early return of the attachment, on its UI thread.
+    fn drop(&mut self) {
+        if self.pending {
+            (self.stop)(&self.shared);
+        }
+    }
+}
+
 impl fmt::Display for EditorError {
     /// Formats attachment errors outside the audio thread without installing a host-global logger.
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -625,13 +667,14 @@ const fn validate_size(width: u32, height: u32) -> Result<(), EditorError> {
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     use plugin_shared_framework::{
         EditorDimensions, EditorGeometry, EditorScale, EditorSizes, InitialSize, LogicalSize, NativeDimensions,
     };
 
     use super::{Arc, EditorBinding, HostCallbacks, NativeSize, Rc, WindowSize};
-    use super::{EditorError, EditorHost, validate_size};
+    use super::{EditorError, EditorHost, ObservationGuard, validate_size};
 
     /// Limits of a hypothetical editor.
     static SIZES: EditorSizes = EditorSizes {
@@ -827,6 +870,38 @@ mod tests {
         actions.run();
         actions.run();
         assert_eq!(runs.get(), 1);
+    }
+
+    /// An attachment that fails after its program booted switches the observation off again,
+    /// and a completed one leaves that to the close of its editor.
+    #[test]
+    fn a_failed_attachment_stops_the_observation_its_program_started() {
+        /// Runs the part of an attachment that follows the guard, with one fallible native step after the boot.
+        fn attach(
+            shared: &Arc<AtomicBool>,
+            native_step: Result<(), EditorError>,
+        ) -> Result<Arc<AtomicBool>, EditorError> {
+            let observation = ObservationGuard::new(Arc::clone(shared), |observed: &AtomicBool| {
+                observed.store(false, Ordering::Relaxed);
+            });
+            // The program's boot switches the observation on while the window is built.
+            shared.store(true, Ordering::Relaxed);
+            native_step?;
+            Ok(observation.into_editor())
+        }
+
+        let shared = Arc::new(AtomicBool::new(false));
+        assert!(attach(&shared, Err(EditorError::Closed)).is_err());
+        assert!(
+            !shared.load(Ordering::Relaxed),
+            "a failed attachment left the observation on"
+        );
+        let editor = attach(&shared, Ok(())).expect("completed attachment");
+        assert!(Arc::ptr_eq(&editor, &shared));
+        assert!(
+            shared.load(Ordering::Relaxed),
+            "a completed attachment stopped the observation"
+        );
     }
 
     #[test]

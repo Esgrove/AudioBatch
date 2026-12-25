@@ -115,6 +115,8 @@ coalesces host geometry changes.
 Cancellable native UI work applies them outside active Iced update borrows.
 Native child ownership remains valid through reentrant operations.
 Closing balances host gestures, detaches the child, cancels pending geometry, and joins owned workers.
+It also stops the audio thread's metering and analysis copies for the editor,
+and so does an attachment that fails after its program booted, when the GPU or the native child is unavailable.
 The embedded bottom-right grip sends constrained logical dimensions through the editor binding to `IPlugFrame::resizeView`.
 The host's `onSize` acknowledgement is authoritative, so rejected requests do not optimistically resize the child.
 macOS host dimensions remain points, while Windows dimensions convert once between logical units and physical pixels.
