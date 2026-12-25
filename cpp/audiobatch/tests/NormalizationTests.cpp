@@ -911,6 +911,34 @@ void NormalizationTests::runFileTests()
         expectEquals(disposedCount, 0);
     }
 
+    beginTest("Replacing a source at target during the check reports the check");
+    {
+        const auto source = directory.copyFixture("sine_stereo_44100_16.aif", "replaced_at_target.aif");
+        const auto record = analyzeFile(source);
+        auto options = testNormalizationOptions();
+        options.targetPeakDbfs = peakDecibels(record);
+        int disposedCount = 0;
+        options.disposeFile = [&disposedCount](const juce::File& file) {
+            ++disposedCount;
+            return file.deleteFile();
+        };
+        bool replaced = false;
+        // The cancellation check runs right before the source identity is validated.
+        const auto result = normalizeFile(record, options, [&source, &replaced] {
+            if (!replaced) {
+                const auto replacement = source.getSiblingFile("replacement");
+                replaced = replacement.replaceWithText("external") && replacement.moveFileTo(source);
+            }
+            return false;
+        });
+        expect(replaced);
+        expectEquals(
+            outcomeError(result.outcome), juce::String("The source file changed while normalization was being checked.")
+        );
+        expectEquals(source.loadFileAsString(), juce::String("external"));
+        expectEquals(disposedCount, 0);
+    }
+
     beginTest("An .aif normalized to 0 dBFS is left as it is when normalized to 0 dBFS again");
     {
         const auto source = directory.copyFixture("sine_stereo_44100_16.aif", "full_scale.aif");

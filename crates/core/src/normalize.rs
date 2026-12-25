@@ -61,6 +61,10 @@ pub const MAXIMUM_GAIN_DB: f64 = 40.0;
 /// Error message of a cancelled normalization.
 pub const CANCELLED_MESSAGE: &str = "Normalization was cancelled";
 
+/// Error message for a source that was replaced before a file already at its target was accepted as it is.
+/// Nothing has been rendered at that point, so the message differs from the one for a replaced rendered source.
+const SOURCE_CHANGED_DURING_CHECK_MESSAGE: &str = "The source file changed while normalization was being checked.";
+
 /// Extension of the normalized output file.
 const OUTPUT_EXTENSION: &str = "aif";
 
@@ -377,8 +381,8 @@ pub fn normalize_file(
         if is_cancelled() {
             return fail(source, CANCELLED_MESSAGE);
         }
-        if let Err(error) = expected_source.validate(source) {
-            return fail(source, error);
+        if expected_source.validate(source).is_err() {
+            return fail(source, SOURCE_CHANGED_DURING_CHECK_MESSAGE);
         }
         on_progress(1.0);
         return succeed(source, record, None);
@@ -1136,6 +1140,39 @@ mod test_normalize_file {
 
         assert!(result.error().is_none(), "{:?}", result.error());
         assert_eq!(fs::read(&normalized.path).expect("reads"), contents);
+        assert!(disposed.lock().expect("lock").is_empty());
+    }
+
+    #[test]
+    fn replacing_a_source_at_target_during_the_check_reports_the_check() {
+        let directory = tempfile::tempdir().expect("creates directory");
+        let record = ready_fixture_copy(&directory, "sine_stereo_44100_16.aif", "song.aif");
+        let DisposingOptions { options, disposed } = options(NormalizationMode::Peak);
+        let normalized = normalize(&record, &options).output().expect("has output").clone();
+        disposed.lock().expect("lock").clear();
+        let replaced = std::cell::Cell::new(false);
+
+        // The cancellation check runs right before the source identity is validated.
+        let result = normalize_file(
+            &normalized,
+            &options,
+            &|| {
+                if !replaced.get() {
+                    let replacement = directory.path().join("replacement");
+                    fs::write(&replacement, b"external").expect("replacement");
+                    fs::rename(replacement, &normalized.path).expect("replace");
+                    replaced.set(true);
+                }
+                false
+            },
+            &mut |_| {},
+        );
+
+        assert_eq!(
+            result.error(),
+            Some("The source file changed while normalization was being checked.")
+        );
+        assert_eq!(fs::read(&normalized.path).expect("source"), b"external");
         assert!(disposed.lock().expect("lock").is_empty());
     }
 
