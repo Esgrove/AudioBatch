@@ -37,7 +37,7 @@ thiserror.workspace = true
 vst3.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
-block2 = { version = "0.6.2", optional = true }
+block2 = { workspace = true, optional = true }
 objc2 = { workspace = true, optional = true }
 objc2-foundation = { workspace = true, optional = true }
 

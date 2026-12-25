@@ -76,6 +76,7 @@ tempfile.workspace = true
 vst3-host = { workspace = true, features = ["editor"] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
+block2.workspace = true
 objc2-app-kit.workspace = true
 objc2-core-foundation.workspace = true
 objc2-foundation.workspace = true
