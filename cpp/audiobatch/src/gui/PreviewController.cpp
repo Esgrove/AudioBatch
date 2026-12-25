@@ -73,8 +73,15 @@ bool PreviewController::isWaveformLoadedFromCache() const noexcept
 }
 
 /// Requires reloading for a different source, a released decoder, or a changed same-path source.
+/// A file whose load failed is the exception: it needs no reload until it changes on disk,
+/// so refreshing the selection does not report the same failure again.
 bool PreviewController::needsReload(const juce::File& file) const
 {
+    if (const auto* released = std::get_if<ReleasedPreview>(&state);
+        released != nullptr && released->file == file && released->failedIdentity.has_value())
+    {
+        return !released->failedIdentity->describes(file);
+    }
     const auto* loaded = std::get_if<LoadedPreview>(&state);
     return loaded == nullptr || loaded->file != file || !player.hasLoadedSource() || !loaded->identity.describes(file);
 }
@@ -118,17 +125,18 @@ bool PreviewController::adoptSeratoData(
 }
 
 /// Loads a file into the preview player and invalidates artifact deliveries for the previous selection.
-/// On failure the player is released and the file stays selected,
-/// so a later operation on it can load it again.
+/// On failure the player is released and the file stays selected with the version that failed,
+/// so needsReload asks for it again only once the file changes on disk.
 /// Returns true when the file was loaded.
 bool PreviewController::load(const juce::File& file, const bool playFromFirstCuePoint)
 {
     ++generation;
     // The identity is taken before loading, so a change during the load makes the analysis look outdated.
+    // A file that changed during a failed load differs from it too, so that file is loaded again.
     const utils::FileIdentity identity(file);
 
     if (!player.load(juce::URL(file), playFromFirstCuePoint) || !identity.describes(file)) {
-        state = ReleasedPreview {.file = file};
+        state = ReleasedPreview {.file = file, .failedIdentity = identity};
         release();
         return false;
     }
@@ -156,7 +164,7 @@ void PreviewController::release()
 {
     ++generation;
     if (const auto* loaded = std::get_if<LoadedPreview>(&state)) {
-        state = ReleasedPreview {.file = loaded->file};
+        state = ReleasedPreview {.file = loaded->file, .failedIdentity = std::nullopt};
     }
     player.release();
 }

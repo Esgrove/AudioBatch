@@ -27,6 +27,10 @@ struct NoPreview {};
 struct ReleasedPreview {
     /// The selected file, loaded again once it is safe to read.
     juce::File file;
+
+    /// The version of the file that the player could not load, absent when the preview was released for another reason.
+    /// That version is not loaded again, so its failure is reported once.
+    std::optional<utils::FileIdentity> failedIdentity;
 };
 
 /// A file is loaded into the preview player.

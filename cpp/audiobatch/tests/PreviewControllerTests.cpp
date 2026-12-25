@@ -74,17 +74,80 @@ public:
             expect(!player.hasLoadedSource());
         }
 
-        beginTest("A failed source can be retried at the same path after it becomes readable");
+        beginTest("A failed source is retried at the same path only after the file changes");
         {
             const TemporaryDirectory directory;
             const auto retry = directory.getChildFile("retry.wav");
             expect(retry.replaceWithText("not an audio source"));
             expect(!preview.load(retry, false));
             expect(preview.getFile() == retry);
-            expect(preview.needsReload(retry));
+            expect(!preview.needsReload(retry));
+            preview.release();
+            expect(!preview.needsReload(retry));
             expect(file.copyFileTo(retry));
+            expect(preview.needsReload(retry));
             expect(preview.load(retry, false));
             expect(!preview.needsReload(retry));
+        }
+
+        beginTest("A file that cannot be decoded is reported once until it changes or another file is selected");
+        {
+            const TemporaryDirectory directory;
+            const auto broken = directory.copyFixture("broken.wav");
+            int errorCount = 0;
+            player.setErrorCallback([&errorCount](const juce::String&) { ++errorCount; });
+            // The main view loads the selected file whenever the controller asks for a reload:
+            // on the selection change, on the refresh of the information panel that follows it,
+            // and on every gain step.
+            const auto showSelected = [&preview](const juce::File& selected) {
+                if (preview.needsReload(selected)) {
+                    const auto loaded = preview.load(selected, false);
+                    juce::ignoreUnused(loaded);
+                }
+            };
+
+            showSelected(broken);
+            showSelected(broken);
+            expectEquals(errorCount, 1);
+            expect(std::holds_alternative<ReleasedPreview>(preview.getState()));
+            expect(preview.getFile() == broken);
+            expect(!player.hasLoadedSource());
+
+            // A gain step refreshes the information panel of the same file.
+            showSelected(broken);
+            expectEquals(errorCount, 1);
+
+            showSelected(file);
+            expect(player.hasLoadedSource());
+            expectEquals(errorCount, 1);
+            showSelected(broken);
+            showSelected(broken);
+            expectEquals(errorCount, 2);
+
+            expect(file.copyFileTo(broken));
+            expect(preview.needsReload(broken));
+            showSelected(broken);
+            expectEquals(errorCount, 2);
+            expect(player.hasLoadedSource());
+            expect(preview.getFile() == broken);
+            expect(!preview.needsReload(broken));
+            player.setErrorCallback({});
+        }
+
+        beginTest("A file with more than two channels is reported once");
+        {
+            const auto multichannel = fixtureFile("sine_3ch_44100_16.aif");
+            int errorCount = 0;
+            player.setErrorCallback([&errorCount](const juce::String&) { ++errorCount; });
+            for (int attempt = 0; attempt < 3; ++attempt) {
+                if (preview.needsReload(multichannel)) {
+                    expect(!preview.load(multichannel, false));
+                }
+            }
+            expectEquals(errorCount, 1);
+            expect(preview.getFile() == multichannel);
+            expect(!player.hasLoadedSource());
+            player.setErrorCallback({});
         }
 
         beginTest("Clearing forgets the file");
