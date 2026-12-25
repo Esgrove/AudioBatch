@@ -279,6 +279,9 @@ Tests:
   The same executable has helper modes for benchmarks and subprocess tests:
   `--benchmark-spectrogram`, `--callback-benchmark` for `../tests/callback_benchmark.py`,
   and `--vst3-benchmark` for `../scripts/vst3_benchmark.sh`.
+  A plugin scan starts it as its scan worker, like the applications.
+  With `AUDIOBATCH_TEST_SCRIPTED_SCAN_WORKER` set, that worker loads no plugin and exits at a set request,
+  for the tests of which plugin a scan blames when its worker dies.
 - `AudioBatchIntegrationTests`, built from `tests/IntegrationMain.cpp`, holds the driven GUI integration workflows,
   which run the real main view with copied fixtures and temporary storage.
   `tests/MessagePump.*` dispatches native messages for them and for the unit suites that wait for queued callbacks,
