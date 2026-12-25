@@ -194,7 +194,7 @@ public:
     Float64 GetLatency() noexcept AUSDK_RTSAFE override;
     Float64 GetTailTime() noexcept AUSDK_RTSAFE override;
     bool SupportsTail() noexcept AUSDK_RTSAFE override;
-    UInt32 SupportedNumChannels(const AUChannelInfo** layouts) override;
+    UInt32 SupportedNumChannels(const AUChannelInfo** channelLayouts) override;
 
 private:
     /// Records the newest value of a parameter for the current render.
@@ -832,10 +832,10 @@ bool Component::SupportsTail() noexcept AUSDK_RTSAFE
 }
 
 /// Declares the arrangements that the Rust table lists.
-UInt32 Component::SupportedNumChannels(const AUChannelInfo** layouts)
+UInt32 Component::SupportedNumChannels(const AUChannelInfo** channelLayouts)
 {
-    if (layouts != nullptr) {
-        *layouts = this->layouts.data();
+    if (channelLayouts != nullptr) {
+        *channelLayouts = layouts.data();
     }
     return layoutCount;
 }
