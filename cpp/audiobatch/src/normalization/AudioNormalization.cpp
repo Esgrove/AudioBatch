@@ -278,10 +278,14 @@ std::expected<NormalizedRender, juce::String> renderNormalizedAudio(
 }
 }  // namespace
 
-/// Returns the output path normalization writes for the given source, which is always a sibling `<name>.aif`.
+/// Returns the output path normalization writes for the given source, a sibling `<name>.aif`.
+/// A source that already is that file, compared without case where the file system ignores it,
+/// is returned unchanged, so it is rewritten in place under the spelling of its own name.
 juce::File getNormalizationOutputFile(const juce::File& sourceFile)
 {
-    return sourceFile.getSiblingFile(sourceFile.getFileNameWithoutExtension() + NORMALIZED_AIFF_OUTPUT_EXTENSION);
+    const auto output
+        = sourceFile.getSiblingFile(sourceFile.getFileNameWithoutExtension() + NORMALIZED_AIFF_OUTPUT_EXTENSION);
+    return output == sourceFile ? sourceFile : output;
 }
 
 /// Returns the full paths of the records that cannot be normalized in this batch

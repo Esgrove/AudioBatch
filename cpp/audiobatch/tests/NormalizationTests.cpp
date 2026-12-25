@@ -877,6 +877,23 @@ void NormalizationTests::runFileTests()
         expectWithinAbsoluteError(peakDecibels(outcomeRecord(result.outcome)), -1.0, PEAK_TOLERANCE);
     }
 
+    beginTest("An .aif source with its extension in another case is rewritten under its own name");
+    {
+        const TemporaryDirectory caseDirectory;
+        const auto source = caseDirectory.copyFixture("sine_stereo_44100_16.aif", "Upper.AIF");
+        auto options = testNormalizationOptions();
+        options.targetPeakDbfs = -1.0;
+
+        const auto result = normalizeFile(analyzeFile(source), options);
+        expect(!result.hasError(), outcomeError(result.outcome));
+        // juce::File compares names without case here, so the spelling is compared as text.
+        expectEquals(outcomeRecord(result.outcome).fullPath, source.getFullPathName());
+        expectEquals(outcomeRecord(result.outcome).fileName, juce::String("Upper.AIF"));
+        const auto files = source.getParentDirectory().findChildFiles(juce::File::findFiles, false);
+        expectEquals(files.size(), 1);
+        expectEquals(files.isEmpty() ? juce::String() : files[0].getFileName(), juce::String("Upper.AIF"));
+    }
+
     beginTest("An in-place no-op disposes of nothing");
     {
         const auto source = directory.copyFixture("sine_stereo_44100_16.aif", "no_backup.aif");
@@ -924,6 +941,11 @@ void NormalizationTests::runOutputPathTests()
     expectEquals(getNormalizationOutputFile(root.getChildFile("song.mp3")).getFileName(), juce::String("song.aif"));
     expectEquals(getNormalizationOutputFile(root.getChildFile("song.aiff")).getFileName(), juce::String("song.aif"));
     expectEquals(getNormalizationOutputFile(root.getChildFile("song.aif")).getFileName(), juce::String("song.aif"));
+    for (const auto* inPlaceName : {"Upper.AIF", "Mixed.Aif"}) {
+        expectEquals(
+            getNormalizationOutputFile(root.getChildFile(inPlaceName)).getFileName(), juce::String(inPlaceName)
+        );
+    }
 
     beginTest("The format summary describes .aif sources as rewritten in place");
     {
