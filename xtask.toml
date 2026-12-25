@@ -623,11 +623,12 @@ deps = ["build-rust-tests", "build-test-plugin", "normalization-corpus"]
 require_commands = [{ name = "cargo-nextest", hint = "Install it with: cargo install --locked cargo-nextest" }]
 builtin = "test-rust"
 
+# The contract that interrupts a plugin rescan scans copies of the test plugin.
 [tasks.test-rust-cli]
 label = "Rust CLI contracts"
 priority = 5
 scopes = ["rust"]
-deps = ["build-rust-tests"]
+deps = ["build-rust-tests", "build-test-plugin"]
 require_commands = [{ name = "uv", hint = "Install it from https://docs.astral.sh/uv/" }]
 notes = ["Rust integration diagnostics: target/integration-artifacts"]
 builtin = "test-rust-cli"

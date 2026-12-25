@@ -14,7 +14,7 @@ use cli_tools_xtask::CommandSpec;
 use crate::cargo::{self, PLUGIN_PACKAGES};
 use crate::cmake;
 use crate::files;
-use crate::nextest::ARTIFACTS;
+use crate::nextest::{self, ARTIFACTS};
 use crate::options::AuditScope;
 use crate::paths::{CppProject, Platform, slashed};
 use crate::session::{Output, Session};
@@ -254,11 +254,7 @@ fn rust_cli(session: &Session<'_>) -> Result<()> {
     let suffix = session.project.platform.executable_suffix();
     let cli = target.join(format!("debug/{RUST_CLI}{suffix}"));
     let artifacts = session.project.root.join("target").join(ARTIFACTS).join("cli-coverage");
-    session.run(&instrumented(
-        CommandSpec::new("uv", &session.project.root)
-            .args(["run", "--script", "tests/cli_integration.py", "--cli", &slashed(&cli)])
-            .args(["--artifacts", &slashed(&artifacts)]),
-    ))
+    session.run(&instrumented(nextest::cli_contracts(session, &cli, &artifacts)?))
 }
 
 /// Writes the summary of the last Rust run, and its LCOV and HTML reports when requested.

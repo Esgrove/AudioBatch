@@ -450,7 +450,7 @@ The CLI contracts and CI's test reports go to `target/integration-artifacts/`,
 and the log of every task to `target/xtask-logs/`.
 The optimized tier runs release core tests and adds the CLI normalization subset on Windows.
 `cargo xtask test --scope rust --tier doc` runs application documentation tests not covered by nextest.
-The CLI tier builds the executable and runs the shared Python contracts through uv.
+The CLI tier builds the executable and the test plugin, and runs the shared Python contracts through uv.
 Raw `cargo nextest run` includes the GUI integration workflows but not the Python suite.
 The root `.config/nextest.toml` terminates a hung test by name after its slow timeout.
 With `CI` set, the test and coverage tasks select its `ci` profile, which runs every test and writes JUnit reports,

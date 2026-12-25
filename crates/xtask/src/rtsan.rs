@@ -14,15 +14,13 @@ use crate::bundle::{self, BuildContext, FormatSelection, PluginFormat};
 use crate::cargo;
 use crate::failures::Failures;
 use crate::options::BuildType;
-use crate::paths::{Platform, Project, slashed};
+use crate::paths::{Platform, Project, TEST_PLUGIN_VARIABLE, slashed};
 use crate::session::{Output, Session};
 
 /// Selects the nightly toolchain when the default one does not match the LLVM of Homebrew.
 const TOOLCHAIN_VARIABLE: &str = "AUDIOBATCH_RTSAN_TOOLCHAIN";
 /// Selects a clang with the same LLVM version as the nightly toolchain, instead of the one of Homebrew.
 const CLANG_VARIABLE: &str = "AUDIOBATCH_RTSAN_CLANG";
-/// Selects another build of the test plugin.
-const TEST_PLUGIN_VARIABLE: &str = "AUDIOBATCH_TEST_VST3";
 /// Environment variables that would change what the sanitizer or the compiler does.
 const REMOVED_VARIABLES: [&str; 3] = ["RUSTFLAGS", "RTSAN_OPTIONS", "DYLD_INSERT_LIBRARIES"];
 

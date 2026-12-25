@@ -20,6 +20,9 @@ pub const FUZZ_MANIFEST: &str = "fuzz/Cargo.toml";
 /// This crate.
 pub const XTASK_CRATE: &str = "crates/xtask";
 
+/// Environment variable that names another build of the test plugin than the one in the build directory.
+pub const TEST_PLUGIN_VARIABLE: &str = "AUDIOBATCH_TEST_VST3";
+
 /// The repository checkout that the tasks work on.
 #[derive(Clone, Debug)]
 pub struct Project {
