@@ -427,6 +427,12 @@ impl WaveformView {
         self.source.as_ref().map(|source| source.path.as_path())
     }
 
+    /// Returns the text shown instead of an overview, which is empty while a real waveform is drawn.
+    #[cfg(test)]
+    pub fn placeholder(&self) -> &str {
+        &self.placeholder
+    }
+
     /// Shows an overview without source warnings, for example for synthetic demo data.
     /// A different file starts from its beginning, while the same file keeps the visible range.
     pub fn show(

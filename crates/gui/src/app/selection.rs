@@ -14,6 +14,9 @@ use crate::menus::ColumnChoice;
 use crate::results::{ResultRow, ResultsDelegate, RowState};
 use crate::waveform::{MINIMUM_ZOOM, NO_FILE_TEXT};
 
+/// Preview text for a selected file whose analysis failed, shown instead of a waveform.
+pub(super) const UNREADABLE_FILE_TEXT: &str = "Could not read this file";
+
 /// A playable table row with its current display position and stable source path.
 #[derive(Debug, PartialEq, Eq)]
 struct PlayableRow {
@@ -434,7 +437,7 @@ fn placeholder_text(row: &ResultRow) -> String {
         RowState::Analyzing(fraction) => format!("Analyzing {:.0}%", fraction * 100.0),
         RowState::Normalizing(fraction) => format!("Normalizing {:.0}%", fraction * 100.0),
         RowState::Processing(fraction) => format!("Processing {:.0}%", fraction * 100.0),
-        RowState::Done if row.has_error() => String::from("Could not read this file"),
+        RowState::Done if row.has_error() => String::from(UNREADABLE_FILE_TEXT),
         RowState::Done => String::from("No waveform for this file"),
     }
 }

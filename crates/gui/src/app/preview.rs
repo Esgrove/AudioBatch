@@ -108,6 +108,12 @@ impl PreviewSource {
             && token.version.matches_disk()
     }
 
+    /// Counts the loads and releases so far, for tests that require an action to start no further load.
+    #[cfg(test)]
+    pub(super) const fn generation(&self) -> u64 {
+        self.generation
+    }
+
     /// Reports whether the current decoder belongs to the selected source version.
     pub(super) fn needs_reload(&self, path: &Path, loaded_path: Option<&Path>) -> bool {
         loaded_path != Some(path)

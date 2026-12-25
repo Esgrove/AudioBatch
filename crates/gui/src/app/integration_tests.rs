@@ -42,6 +42,12 @@ use crate::waveform::WaveformEvent;
 /// Source-time tolerance for pointer fractions resolved through binary32 window coordinates.
 const SEEK_TOLERANCE_SECONDS: f64 = 0.000_01;
 
+/// Pointer moves of a row drag, each one past the distance at which gpui turns a press into a drag.
+const ROW_DRAG_STEPS: usize = 4;
+
+/// Horizontal distance of one pointer move of a row drag, which stays inside the pressed cell and the window.
+const ROW_DRAG_STEP: f32 = 10.0;
+
 /// Records semantic events emitted by the retained production renderer, without replacing its root subscriber.
 struct WaveformEvents {
     events: Rc<RefCell<Vec<WaveformEvent>>>,
@@ -73,6 +79,22 @@ struct Workflow {
 struct OpenedApp {
     window: gpui_kit::AnyWindowHandle,
     view: Entity<AppView>,
+}
+
+/// Whether a menu offers the operations on the selected files, each true while its item is enabled.
+#[derive(Debug, PartialEq, Eq)]
+struct SelectedOperations {
+    normalize: bool,
+    process: bool,
+}
+
+/// Everything the application shows about a preview that cannot be read, and how often it has loaded a preview.
+#[derive(Debug, PartialEq, Eq)]
+struct PreviewReports {
+    alert: bool,
+    status: String,
+    preview: String,
+    loads: u64,
 }
 
 /// Measured table widths and independent horizontal-scroll baseline captured after a native column edit.
@@ -1996,17 +2018,9 @@ fn menu_disabled(cx: &App, expected: &dyn Action) -> bool {
         .expect("installed command")
 }
 
-/// Modifier clicks, Select All, and a plain same-anchor click keep native menu eligibility current.
-#[gpui_kit::test]
-async fn integration_selection_menus_follow_batch_membership(cx: &mut TestAppContext) {
-    let workflow = Workflow::new(cx);
-    let valid = workflow.copy("sine_stereo_44100_16.wav", "valid.wav");
-    let broken = workflow.directory.path().join("broken.wav");
-    fs::write(&broken, b"broken audio").expect("broken source");
-    let broken = broken.canonicalize().expect("canonical source");
-    workflow.add(vec![valid.clone(), broken.clone()], cx);
-    workflow.idle(cx).await;
-    // A saved enabled slot is sufficient for command eligibility, no plugin or audio hardware is opened.
+/// Gives the plugin chain one enabled slot from a saved chain file.
+/// That is sufficient for command eligibility, and no plugin or audio hardware is opened.
+fn enable_saved_chain_slot(workflow: &Workflow, cx: &TestAppContext) {
     cx.update(|cx| {
         workflow.view.update(cx, |view, cx| {
             let path = view.plugins.paths.chain.clone();
@@ -2022,6 +2036,117 @@ async fn integration_selection_menus_follow_batch_membership(cx: &mut TestAppCon
             view.sync_action_menus(cx);
         });
     });
+}
+
+/// Returns whether the menu bar offers the two operations on the selected files.
+fn menu_bar_operations(cx: &TestAppContext) -> SelectedOperations {
+    cx.read(|cx| SelectedOperations {
+        normalize: !menu_disabled(cx, &crate::menus::NormalizeSelected),
+        process: !menu_disabled(cx, &crate::menus::ProcessSelected),
+    })
+}
+
+/// Opens the right-click menu on the row of a listed file, reads whether it offers the two operations,
+/// and closes it without choosing an item.
+async fn row_menu_operations(workflow: &Workflow, path: &Path, cx: &mut TestAppContext) -> SelectedOperations {
+    cx.update_window(workflow.window, |_, window, cx| {
+        window
+            .within(Arc::<Path>::from(path))
+            .right_click(("cell", 0_usize), cx);
+    })
+    .expect("right-click the result row");
+    cx.run_until_parked();
+    let operations = cx
+        .update_window(workflow.window, |_, window, cx| {
+            window.render_frame(cx);
+            let normalize = format!("Normalize to {}", workflow.view.read(cx).menu_state.normalize_target);
+            let menu = window.within("popup-menu");
+            SelectedOperations {
+                normalize: menu.find_by_label(&normalize).disabled() != Some(true),
+                process: menu.find_by_label("Process With Plugin Chain").disabled() != Some(true),
+            }
+        })
+        .expect("read the row menu");
+    workflow.menu_key("escape", cx);
+    cx.wait_for(workflow.window, Duration::from_secs(1), |window, _| {
+        window.try_find("popup-menu").is_none()
+    })
+    .await;
+    operations
+}
+
+/// The right-click menu of the rows offers Normalize and Process exactly when the menu bar does:
+/// Normalize only when every selected row is ready, since normalization is all-or-nothing across a selection,
+/// and Process when at least one selected row is a ready mono or stereo file, since processing skips the others.
+/// The menu is built for the selection that the right-click leaves,
+/// which an unselected row replaces and a selected row keeps.
+/// The C++ case of the same name checks these selections through its menu builder and command states,
+/// because its popup menus cannot open in a test.
+#[gpui_kit::test]
+async fn integration_row_menu_enables_operations_only_when_every_selected_row_is_ready(cx: &mut TestAppContext) {
+    let workflow = Workflow::new(cx);
+    let ready = workflow.copy("sine_stereo_44100_16.wav", "ready.wav");
+    let wide = workflow.copy("sine_3ch_44100_16.aif", "wide.aif");
+    let failed = workflow.copy("broken.wav", "failed.wav");
+    workflow.add(vec![ready.clone(), wide.clone(), failed.clone()], cx);
+    workflow.idle(cx).await;
+    enable_saved_chain_slot(&workflow, cx);
+    cx.read(|cx| {
+        let table = workflow.view.read(cx).table.read(cx).delegate();
+        assert!(table.row_for(&ready).is_some_and(|row| row.ready_record().is_some()));
+        assert!(table.row_for(&wide).is_some_and(|row| row.ready_record().is_some()));
+        assert!(table.row_for(&failed).is_some_and(ResultRow::has_error));
+    });
+    let offered = |normalize: bool, process: bool| SelectedOperations { normalize, process };
+
+    workflow.select(&ready, cx);
+    let row_menu = row_menu_operations(&workflow, &ready, cx).await;
+    assert_eq!(row_menu, offered(true, true), "one ready stereo row");
+    assert_eq!(row_menu, menu_bar_operations(cx));
+
+    let row_menu = row_menu_operations(&workflow, &failed, cx).await;
+    cx.read(|cx| assert_eq!(workflow.view.read(cx).selected_paths(cx), std::slice::from_ref(&failed)));
+    assert_eq!(row_menu, offered(false, false), "one failed row");
+    assert_eq!(row_menu, menu_bar_operations(cx));
+
+    let row_menu = row_menu_operations(&workflow, &wide, cx).await;
+    cx.read(|cx| assert_eq!(workflow.view.read(cx).selected_paths(cx), std::slice::from_ref(&wide)));
+    assert_eq!(row_menu, offered(true, false), "one ready row with three channels");
+    assert_eq!(row_menu, menu_bar_operations(cx));
+
+    workflow.select(&ready, cx);
+    cx.update_window(workflow.window, |_, window, cx| {
+        window.within(Arc::<Path>::from(failed.as_path())).click_with_modifiers(
+            ("cell", 0_usize),
+            Modifiers::secondary_key(cx),
+            cx,
+        );
+    })
+    .expect("add the failed row to the selection");
+    cx.run_until_parked();
+    let row_menu = row_menu_operations(&workflow, &ready, cx).await;
+    cx.read(|cx| {
+        assert_eq!(
+            workflow.view.read(cx).selected_paths(cx),
+            [ready.clone(), failed.clone()],
+            "a right-click on a selected row keeps the selection"
+        );
+    });
+    assert_eq!(row_menu, offered(false, true), "a ready stereo row and a failed row");
+    assert_eq!(row_menu, menu_bar_operations(cx));
+}
+
+/// Modifier clicks, Select All, and a plain same-anchor click keep native menu eligibility current.
+#[gpui_kit::test]
+async fn integration_selection_menus_follow_batch_membership(cx: &mut TestAppContext) {
+    let workflow = Workflow::new(cx);
+    let valid = workflow.copy("sine_stereo_44100_16.wav", "valid.wav");
+    let broken = workflow.directory.path().join("broken.wav");
+    fs::write(&broken, b"broken audio").expect("broken source");
+    let broken = broken.canonicalize().expect("canonical source");
+    workflow.add(vec![valid.clone(), broken.clone()], cx);
+    workflow.idle(cx).await;
+    enable_saved_chain_slot(&workflow, cx);
     workflow.select(&broken, cx);
     cx.read(|cx| assert!(menu_disabled(cx, &crate::menus::ProcessSelected)));
     cx.update_window(workflow.window, |_, window, cx| {
@@ -2051,6 +2176,147 @@ async fn integration_selection_menus_follow_batch_membership(cx: &mut TestAppCon
     workflow.idle(cx).await;
     assert!(valid.with_extension("aif").is_file());
     assert!(broken.is_file());
+}
+
+/// Presses the row of a listed file and holds the button.
+/// The press is an update of its own, as the platform delivers it,
+/// so the table's selection events reach the view before the release or the first move.
+/// Returns where the pointer rests.
+fn press_row(workflow: &Workflow, path: &Path, cx: &mut TestAppContext) -> Point<Pixels> {
+    let start = cx
+        .update_window(workflow.window, |_, window, cx| {
+            window.render_frame(cx);
+            let start = window
+                .within(Arc::<Path>::from(path))
+                .find(("cell", 0_usize))
+                .bounds()
+                .center();
+            window.pointer_move(start, None, cx);
+            start
+        })
+        .expect("locate the pressed row");
+    cx.update_window(workflow.window, |_, window, cx| {
+        window.pointer_down(start, MouseButton::Left, cx);
+    })
+    .expect("press the row");
+    cx.run_until_parked();
+    start
+}
+
+/// Presses the row of a listed file and moves past the drag threshold inside the window, with the button held.
+/// Returns where the pointer rests, for the release.
+fn press_and_drag_row(workflow: &Workflow, path: &Path, cx: &mut TestAppContext) -> Point<Pixels> {
+    let mut position = press_row(workflow, path, cx);
+    for _ in 0..ROW_DRAG_STEPS {
+        position.x += px(ROW_DRAG_STEP);
+        cx.update_window(workflow.window, |_, window, cx| {
+            window.pointer_move(position, Some(MouseButton::Left), cx);
+        })
+        .expect("drag the row inside the window");
+        cx.run_until_parked();
+    }
+    assert!(cx.read(App::has_active_drag), "the row started a drag");
+    position
+}
+
+/// Releases a pressed row inside the window, where no other application takes the files of a drag.
+fn release_row(workflow: &Workflow, position: Point<Pixels>, cx: &mut TestAppContext) {
+    cx.update_window(workflow.window, |_, window, cx| {
+        window.pointer_up(position, MouseButton::Left, cx);
+    })
+    .expect("release the pressed row");
+    cx.run_until_parked();
+    assert!(!cx.read(App::has_active_drag), "the release ends a drag");
+}
+
+/// Returns the files a drag from the row of `pressed` hands to other applications, sorted.
+/// The test platform keeps the outbound payload of a drag private, and the Windows drag runs a native OLE loop,
+/// so this reads the paths through the value that both platform drag sources resolve when the pointer leaves the window.
+fn dragged_paths(workflow: &Workflow, pressed: &Path, cx: &TestAppContext) -> Vec<PathBuf> {
+    cx.read(|cx| {
+        let table = workflow.view.read(cx).table.downgrade();
+        let mut paths = crate::file_drag::DraggedFiles::new(pressed.to_path_buf(), table).existing_paths(cx);
+        paths.sort();
+        paths
+    })
+}
+
+/// A press on an unselected row that becomes a drag selects that row everywhere, and the drag carries only it.
+/// The C++ `PressOnUnselectedRowThatBecomesDragSelectsIt` case drives the same gesture.
+#[gpui_kit::test]
+async fn integration_press_on_unselected_row_that_becomes_drag_selects_it(cx: &mut TestAppContext) {
+    let workflow = Workflow::new(cx);
+    let first = workflow.copy("sine_stereo_44100_16.wav", "first.wav");
+    let second = workflow.copy("sine_mono_44100_16.wav", "second.wav");
+    workflow.add(vec![first.clone(), second.clone()], cx);
+    workflow.idle(cx).await;
+    workflow.select(&first, cx);
+    workflow.preview(&first, cx).await;
+
+    let position = press_and_drag_row(&workflow, &second, cx);
+    assert_eq!(dragged_paths(&workflow, &second, cx), std::slice::from_ref(&second));
+    release_row(&workflow, position, cx);
+    cx.read(|cx| {
+        let view = workflow.view.read(cx);
+        let table = view.table.read(cx);
+        assert_eq!(table.delegate().selected_paths(), std::slice::from_ref(&second));
+        assert_eq!(table.selected_row(), table.delegate().index_of(&second));
+        assert_eq!(view.selected.as_ref(), Some(&second));
+        assert_eq!(view.selected_paths(cx), std::slice::from_ref(&second));
+    });
+    workflow.preview(&second, cx).await;
+    cx.read(|cx| {
+        let view = workflow.view.read(cx);
+        assert_eq!(view.waveform.read(cx).waveform_source(), Some(second.as_path()));
+        assert_eq!(
+            view.selected_tags.as_ref().map(|(path, _)| path.as_path()),
+            Some(second.as_path())
+        );
+    });
+}
+
+/// A drag that starts on a selected row keeps the whole selection and carries every selected file,
+/// and only a completed click on a selected row makes it the only selected one.
+/// The C++ `DragFromMultiSelectionKeepsEveryRowSelected` case drives the same gesture.
+#[gpui_kit::test]
+async fn integration_drag_from_multi_selection_keeps_every_row_selected(cx: &mut TestAppContext) {
+    let workflow = Workflow::new(cx);
+    let first = workflow.copy("sine_stereo_44100_16.wav", "first.wav");
+    let second = workflow.copy("sine_mono_44100_16.wav", "second.wav");
+    let third = workflow.copy("sine_stereo_48000_24.wav", "third.wav");
+    let mut every = vec![first.clone(), second.clone(), third.clone()];
+    every.sort();
+    workflow.add(every.clone(), cx);
+    workflow.idle(cx).await;
+    workflow.select(&first, cx);
+    workflow.preview(&first, cx).await;
+    workflow.dispatch(SelectAll, cx);
+    let selected_paths = |cx: &TestAppContext| {
+        cx.read(|cx| {
+            let mut paths = workflow.view.read(cx).selected_paths(cx);
+            paths.sort();
+            paths
+        })
+    };
+    assert_eq!(selected_paths(cx), every);
+
+    let position = press_and_drag_row(&workflow, &third, cx);
+    assert_eq!(selected_paths(cx), every, "the press keeps the selection for the drag");
+    assert_eq!(dragged_paths(&workflow, &third, cx), every);
+    release_row(&workflow, position, cx);
+    assert_eq!(selected_paths(cx), every, "a drag is not a click");
+    cx.read(|cx| {
+        let view = workflow.view.read(cx);
+        assert_eq!(view.selected.as_ref(), Some(&first), "the preview keeps its file");
+        assert_eq!(view.waveform.read(cx).waveform_source(), Some(first.as_path()));
+    });
+
+    workflow.select(&third, cx);
+    cx.read(|cx| {
+        let view = workflow.view.read(cx);
+        assert_eq!(view.selected_paths(cx), std::slice::from_ref(&third));
+        assert_eq!(view.selected.as_ref(), Some(&third));
+    });
 }
 
 /// Cancel and Clear retain writer exclusion until the real receiver drain observes terminal disconnect.
@@ -2683,6 +2949,130 @@ async fn integration_removed_files_stay_out_of_later_scans(cx: &mut TestAppConte
     workflow.add(vec![listed], cx);
     workflow.idle(cx).await;
     assert_listed(&[&kept, &removed, &removed_later], "after the list was cleared", cx);
+}
+
+/// Selecting a file that cannot be decoded reports the failure once, and a gain step on it reports nothing more.
+/// This application reports it in place of the waveform and opens no alert,
+/// while the status bar and the Status column keep the outcome of the analysis.
+/// A player reports each failed load of a preview in the status bar, and this tier opens no audio output,
+/// so the loads that the selection and the gain step start are counted instead.
+/// The gain slider is disabled for a file without a usable result, so the step also changes no gain.
+/// The C++ application reports the failure in an alert window,
+/// which its `UndecodablePreviewFileReportsOnce` case counts for the same fixture.
+#[gpui_kit::test]
+async fn integration_undecodable_preview_file_reports_once(cx: &mut TestAppContext) {
+    let workflow = Workflow::new(cx);
+    let broken = workflow.copy("broken.wav", "broken.wav");
+    workflow.add(vec![broken.clone()], cx);
+    workflow.idle(cx).await;
+    let reports = |cx: &TestAppContext| {
+        let alert = cx.has_pending_prompt();
+        cx.read(|cx| {
+            let view = workflow.view.read(cx);
+            PreviewReports {
+                alert,
+                status: view.status.to_string(),
+                preview: view.waveform.read(cx).placeholder().to_string(),
+                loads: view.preview_source.generation(),
+            }
+        })
+    };
+    let listed = reports(cx);
+    assert_eq!(listed.preview, crate::waveform::NO_FILE_TEXT);
+
+    // The press and the release arrive separately, so a click that loaded the preview twice would be counted.
+    let position = press_row(&workflow, &broken, cx);
+    release_row(&workflow, position, cx);
+    workflow.idle(cx).await;
+    let selected = reports(cx);
+    assert_eq!(
+        selected,
+        PreviewReports {
+            alert: false,
+            status: listed.status.clone(),
+            preview: String::from(super::selection::UNREADABLE_FILE_TEXT),
+            loads: listed.loads + 1,
+        }
+    );
+    cx.read(|cx| {
+        let view = workflow.view.read(cx);
+        assert_eq!(view.selected.as_ref(), Some(&broken));
+        assert_eq!(view.table.read(cx).delegate().failed_count(), 1);
+    });
+
+    let slider = cx.read(|cx| workflow.view.read(cx).gain_slider.clone());
+    cx.update_window(workflow.window, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find_by_label(control_ids::GAIN_LABEL).disabled(), Some(true));
+    })
+    .expect("query the gain slider of the unreadable file");
+    step_slider(&workflow, &slider, 1.0, cx);
+    advance_slider_clock(Duration::from_millis(600), cx);
+    workflow.idle(cx).await;
+    assert_eq!(reports(cx), selected, "a gain step reports nothing more");
+    cx.read(|cx| {
+        let view = workflow.view.read(cx);
+        let row = view.table.read(cx).delegate().row_for(&broken).expect("listed row");
+        assert!(
+            row.record
+                .as_ref()
+                .is_some_and(|record| record.custom_gain_db.is_none())
+        );
+        assert_eq!(view.pending_gain_paths, [] as [PathBuf; 0]);
+    });
+}
+
+/// Deleting the previewed file and scanning its folder again removes its row and clears the preview,
+/// so no file stays selected, and no waveform, tags, or artwork of the deleted file stay shown.
+/// The C++ `RescanAfterDeletingPreviewedFileClearsPreview` case drives the same steps.
+#[gpui_kit::test]
+async fn integration_rescan_after_deleting_previewed_file_clears_preview(cx: &mut TestAppContext) {
+    let workflow = Workflow::new(cx);
+    let folder = workflow.directory.path().join("listed");
+    fs::create_dir(&folder).expect("source folder");
+    fs::copy(
+        test_fixtures::fixture("serato_rainbow_stereo_44100_16.aif"),
+        folder.join("only.aif"),
+    )
+    .expect("source copy");
+    let folder = folder.canonicalize().expect("canonical folder");
+    let only = folder.join("only.aif");
+    workflow.add(vec![folder], cx);
+    workflow.idle(cx).await;
+    workflow.select(&only, cx);
+    workflow.preview(&only, cx).await;
+    cx.read(|cx| {
+        let view = workflow.view.read(cx);
+        assert_eq!(view.selected.as_ref(), Some(&only));
+        assert_eq!(view.waveform.read(cx).waveform_source(), Some(only.as_path()));
+        assert!(view.waveform.read(cx).has_tag_marks());
+        assert!(view.preview_source.token().is_some());
+    });
+
+    fs::remove_file(&only).expect("delete the previewed file");
+    workflow.dispatch(Rescan, cx);
+    workflow.idle(cx).await;
+    cx.read(|cx| {
+        let view = workflow.view.read(cx);
+        let table = view.table.read(cx);
+        assert_eq!(table.delegate().len(), 0, "the row of the deleted file is gone");
+        assert_eq!(table.selected_row(), None);
+        assert_eq!(view.selected, None);
+        assert_eq!(view.selected_paths(cx), [] as [PathBuf; 0]);
+        let waveform = view.waveform.read(cx);
+        assert_eq!(waveform.waveform_source(), None);
+        assert_eq!(waveform.placeholder(), crate::waveform::NO_FILE_TEXT);
+        assert!(!waveform.has_tag_marks());
+        assert!(!waveform.has_spectrogram_raster());
+        assert!(view.selected_tags.is_none());
+        assert!(view.selected_artwork().is_none());
+        assert!(view.preview_source.token().is_none(), "no source stays loaded");
+    });
+    cx.update_window(workflow.window, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find_by_label(control_ids::GAIN_LABEL).disabled(), Some(true));
+    })
+    .expect("query the gain slider without a selection");
 }
 
 /// A renamed folder leaves one stale candidate for each of its files, and any number of them must drain.
