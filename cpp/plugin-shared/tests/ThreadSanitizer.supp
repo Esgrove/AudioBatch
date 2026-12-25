@@ -1,0 +1,8 @@
+# ThreadSanitizer suppressions of the plugin tests.
+
+# The Metal renderer of JUCE passes completion blocks to a command buffer, and Metal runs them on another thread.
+# The block is copied before the command buffer is committed,
+# but ThreadSanitizer does not see the synchronization inside Metal,
+# so it reports the copy of the captured values as a race with the block that reads them.
+# The pattern matches only that copy, and races between other accesses are still reported.
+race:__copy_helper_block_*4juce*Metal*

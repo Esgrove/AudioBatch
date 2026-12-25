@@ -437,7 +437,7 @@
       "inherits": "plugins-macos-sanitizer-tests-base",
       "configurePreset": "plugins-macos-tsan",
       "environment": {
-        "TSAN_OPTIONS": "$penv{TSAN_OPTIONS}:halt_on_error=1:exitcode=66"
+        "TSAN_OPTIONS": "$penv{TSAN_OPTIONS}:halt_on_error=1:exitcode=66:suppressions=${sourceDir}/plugin-shared/tests/ThreadSanitizer.supp"
       }
     },
     {
