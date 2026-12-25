@@ -85,7 +85,11 @@ def residual(first: np.ndarray, second: np.ndarray) -> float:
 
 
 def render(directory: Path, *, mono: bool, pns: bool) -> Path:
-    """Recreates the committed tone encoder invocation, changing only channel count or PNS when requested."""
+    """
+    Recreates the committed tone encoder invocation, changing only channel count or PNS when requested.
+
+    The two-loop coder is explicit because the default coder of newer FFmpeg versions codes this tone without PNS.
+    """
     tone = "0.5*sin(2*PI*1000*t)"
     expression = tone if mono else f"{tone}|{tone}"
     path = directory / f"{'mono' if mono else 'stereo'}-pns-{int(pns)}.m4a"
@@ -108,6 +112,8 @@ def render(directory: Path, *, mono: bool, pns: bool) -> Path:
             "+bitexact",
             "-c:a",
             "aac",
+            "-aac_coder",
+            "twoloop",
             "-b:a",
             "128k",
             *options,
