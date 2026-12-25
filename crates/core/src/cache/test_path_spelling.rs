@@ -23,8 +23,27 @@ struct Row {
     custom_gain_db: Option<f64>,
 }
 
-/// Fills the cache tables with the rows, merges their paths, and returns the paths, times, and gains that are left.
-fn merged(rows: &[Row]) -> Vec<(String, i64, Option<f64>)> {
+/// The row of one path after a merge.
+#[derive(Debug, PartialEq)]
+struct MergedRow {
+    path: String,
+    modified_time_ms: i64,
+    custom_gain_db: Option<f64>,
+}
+
+impl MergedRow {
+    /// Describes the only row that is left, which has the composed name.
+    fn composed(modified_time_ms: i64, custom_gain_db: Option<f64>) -> Self {
+        Self {
+            path: COMPOSED.to_owned(),
+            modified_time_ms,
+            custom_gain_db,
+        }
+    }
+}
+
+/// Fills the cache tables with the rows, merges their paths, and returns the rows that are left.
+fn merged(rows: &[Row]) -> Vec<MergedRow> {
     let directory = TempDir::new().expect("temporary directory");
     let cache = temporary_cache(&directory);
     let record = analyze_fixture_copy(&directory, "sine_mono_24000_16.wav");
@@ -72,7 +91,13 @@ fn merged(rows: &[Row]) -> Vec<(String, i64, Option<f64>)> {
         )
         .and_then(|mut statement| {
             statement
-                .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+                .query_map([], |row| {
+                    Ok(MergedRow {
+                        path: row.get(0)?,
+                        modified_time_ms: row.get(1)?,
+                        custom_gain_db: row.get(2)?,
+                    })
+                })?
                 .collect()
         })
         .expect("measurements")
@@ -96,7 +121,7 @@ fn a_single_row_moves_to_the_composed_name() {
         updated_at_ms: 1,
         custom_gain_db: Some(-2.5),
     };
-    assert_eq!(merged(&[row]), [(COMPOSED.to_owned(), 1, Some(-2.5))]);
+    assert_eq!(merged(&[row]), [MergedRow::composed(1, Some(-2.5))]);
 }
 
 /// Each application stored the same version of the file under its own spelling, and the user set a gain in one.
@@ -122,14 +147,17 @@ fn a_gain_of_either_row_survives_for_the_same_version() {
                 custom_gain_db: composed_gain,
             },
         ];
-        assert_eq!(merged(&rows), [(COMPOSED.to_owned(), 1, Some(expected))]);
+        assert_eq!(merged(&rows), [MergedRow::composed(1, Some(expected))]);
     }
 }
 
 /// A gain belongs to one version of a file, so the newer row wins as it is when the versions differ.
 #[test]
 fn the_newer_row_wins_when_the_versions_differ() {
-    for (decomposed_updated_at_ms, expected) in [(1, (2, None)), (9, (1, Some(-2.5)))] {
+    for (decomposed_updated_at_ms, expected) in [
+        (1, MergedRow::composed(2, None)),
+        (9, MergedRow::composed(1, Some(-2.5))),
+    ] {
         let rows = [
             Row {
                 path: DECOMPOSED,
@@ -144,6 +172,6 @@ fn the_newer_row_wins_when_the_versions_differ() {
                 custom_gain_db: None,
             },
         ];
-        assert_eq!(merged(&rows), [(COMPOSED.to_owned(), expected.0, expected.1)]);
+        assert_eq!(merged(&rows), [expected]);
     }
 }

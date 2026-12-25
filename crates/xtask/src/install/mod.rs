@@ -653,6 +653,14 @@ mod test_elevated_copy {
 
     use super::{Item, elevated_script};
 
+    /// The outcome of one run of the elevated script.
+    struct ScriptRun {
+        /// True when the script exited without an error.
+        succeeded: bool,
+        /// Text of the log file, empty when the script wrote none.
+        log: String,
+    }
+
     /// Writes a file and the directories above it.
     fn write(path: &Path, content: &str) {
         std::fs::create_dir_all(path.parent().expect("a file has a directory")).expect("the directory is created");
@@ -695,8 +703,8 @@ mod test_elevated_copy {
         })
     }
 
-    /// Runs the script, and returns whether it succeeded and what it logged.
-    fn run(root: &Path, items: &[Item]) -> (bool, String) {
+    /// Runs the script and collects what it logged.
+    fn run(root: &Path, items: &[Item]) -> ScriptRun {
         let log = root.join("log.txt");
         let status = Command::new("powershell.exe")
             .args([
@@ -709,14 +717,19 @@ mod test_elevated_copy {
             .arg(elevated_script(items, &log))
             .status()
             .expect("PowerShell starts");
-        (status.success(), std::fs::read_to_string(log).unwrap_or_default())
+        ScriptRun {
+            succeeded: status.success(),
+            log: std::fs::read_to_string(log).unwrap_or_default(),
+        }
     }
 
     #[test]
     fn bundles_and_files_go_to_their_own_folders() {
         let root = tempfile::tempdir().expect("a temporary directory");
         let items = items(root.path());
-        assert_eq!(run(root.path(), &items), (true, String::new()));
+        let ScriptRun { succeeded, log } = run(root.path(), &items);
+        assert!(succeeded, "{log}");
+        assert_eq!(log, "");
         let expected = [
             ("CLAP/a.clap", "clap"),
             ("VST3/a.vst3/Contents/Resources/moduleinfo.json", "{}"),
@@ -734,7 +747,7 @@ mod test_elevated_copy {
         let root = tempfile::tempdir().expect("a temporary directory");
         let items = items(root.path());
         std::fs::remove_dir_all(&items[0].source).expect("the bundle is deleted");
-        let (succeeded, log) = run(root.path(), &items);
+        let ScriptRun { succeeded, log } = run(root.path(), &items);
         assert!(!succeeded);
         assert!(log.contains("a.vst3: "), "{log}");
         assert!(!log.contains("a.clap: "), "{log}");

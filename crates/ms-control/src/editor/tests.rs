@@ -44,6 +44,15 @@ pub struct Fixture {
     pub processor: StripProcessor,
 }
 
+/// The plain values of the switches that choose what plays.
+#[derive(Debug, PartialEq, Eq)]
+struct Audition {
+    /// True while only the difference of the processing plays.
+    delta: bool,
+    /// Index of the selected Listen choice.
+    listen: usize,
+}
+
 impl EditorBinding for RecordingHost {
     fn begin_edit(&self, id: u32) {
         self.gestures.borrow_mut().push(id);
@@ -148,8 +157,11 @@ impl Fixture {
     }
 
     /// Returns the plain values of Delta and Listen.
-    fn delta_and_listen(&self) -> (bool, usize) {
-        (self.state.is_on(DELTA_PARAMETER), self.state.listen())
+    fn audition(&self) -> Audition {
+        Audition {
+            delta: self.state.is_on(DELTA_PARAMETER),
+            listen: self.state.listen(),
+        }
     }
 }
 
@@ -158,15 +170,27 @@ impl Fixture {
 fn delta_leaves_the_choice_of_listen_that_plays_it() {
     let mut editor = Fixture::new(Parameters::new());
     editor.send(Message::Delta);
-    assert_eq!(editor.delta_and_listen(), (true, 0));
+    assert_eq!(editor.audition(), Audition { delta: true, listen: 0 });
     editor.send(Message::Delta);
-    assert_eq!(editor.delta_and_listen(), (false, 0));
+    assert_eq!(
+        editor.audition(),
+        Audition {
+            delta: false,
+            listen: 0
+        }
+    );
     for switch in [0.0, 1.0] {
         editor.automate(DELTA_PARAMETER, switch);
         editor.automate(LISTEN_PARAMETER, 3.0);
         editor.host.gestures.borrow_mut().clear();
         editor.send(Message::Delta);
-        assert_eq!(editor.delta_and_listen(), (false, 0));
+        assert_eq!(
+            editor.audition(),
+            Audition {
+                delta: false,
+                listen: 0
+            }
+        );
         let expected: &[u32] = if switch > 0.0 {
             &[DELTA_PARAMETER, LISTEN_PARAMETER]
         } else {
@@ -189,7 +213,13 @@ fn listen_offers_three_choices() {
     }
     let side = choices::listen_choice(&editor.state).options.remove(2).message;
     editor.send(side);
-    assert_eq!(editor.delta_and_listen(), (false, 2));
+    assert_eq!(
+        editor.audition(),
+        Audition {
+            delta: false,
+            listen: 2
+        }
+    );
 }
 
 /// The band count changes the rows of the bands, and neither the window nor the place of any card.

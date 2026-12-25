@@ -424,19 +424,19 @@ mod test_position_profile {
             for (pair, tangents) in shares.windows(2).zip(slopes.windows(2)) {
                 let (low, high) = (pair[0].min(pair[1]), pair[0].max(pair[1]));
                 for step in 0_u8..=8 {
-                    let t = f32::from(step) / 8.0;
-                    let rest = 1.0 - t;
+                    let fraction = f32::from(step) / 8.0;
+                    let rest = 1.0 - fraction;
                     let value = [
-                        2.0_f32.mul_add(t, 1.0) * rest * rest * pair[0],
-                        t * rest * rest * tangents[0],
-                        t * t * 2.0_f32.mul_add(-t, 3.0) * pair[1],
-                        -t * t * rest * tangents[1],
+                        2.0_f32.mul_add(fraction, 1.0) * rest * rest * pair[0],
+                        fraction * rest * rest * tangents[0],
+                        fraction * fraction * 2.0_f32.mul_add(-fraction, 3.0) * pair[1],
+                        -fraction * fraction * rest * tangents[1],
                     ]
                     .iter()
                     .sum::<f32>();
                     assert!(
                         (low - 1.0e-5..=high + 1.0e-5).contains(&value),
-                        "{pair:?} at {t}: {value}"
+                        "{pair:?} at {fraction}: {value}"
                     );
                 }
             }

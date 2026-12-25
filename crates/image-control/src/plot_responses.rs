@@ -669,7 +669,7 @@ mod tests {
                 .highlights
                 .iter()
                 .zip(split.highlights)
-                .all(|(a, b)| (a - b).abs() < 1.0e-6)
+                .all(|(whole, split)| (whole - split).abs() < 1.0e-6)
         );
         let before = whole.highlights;
         whole.observe(Some(2), now + Duration::from_millis(80));
@@ -778,7 +778,13 @@ mod tests {
                     let stroke = paths.stroke.raw().iter().collect::<Vec<_>>();
                     let fill = paths.fill.raw().iter().collect::<Vec<_>>();
                     assert_eq!(fill.len(), stroke.len() + 2);
-                    assert!(stroke.iter().zip(&fill).take(stroke.len() - 1).all(|(a, b)| a == b));
+                    assert!(
+                        stroke
+                            .iter()
+                            .zip(&fill)
+                            .take(stroke.len() - 1)
+                            .all(|(stroke, fill)| stroke == fill)
+                    );
                     assert!(
                         matches!(stroke.first(), Some(Event::Begin { at }) if at.x.to_bits() == bounds.x.to_bits())
                     );

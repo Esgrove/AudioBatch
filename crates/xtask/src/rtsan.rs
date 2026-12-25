@@ -156,6 +156,14 @@ struct Toolchain<'a> {
     artifacts: PathBuf,
 }
 
+/// A package and the program that loads it for the callback cases.
+struct HostedPackage {
+    /// The instrumented plugin package.
+    bundle: PathBuf,
+    /// The callback host.
+    executable: PathBuf,
+}
+
 impl Case {
     /// Returns a case that must not report anything.
     const fn clean(name: &'static str) -> Self {
@@ -439,8 +447,7 @@ impl<'a> Toolchain<'a> {
     }
 
     /// Builds the Audio Unit and its callback host with the same compiler, runtime, and instrumentation as the library.
-    /// Returns the component and the host.
-    fn build_audio_unit(&self) -> Result<(PathBuf, PathBuf)> {
+    fn build_audio_unit(&self) -> Result<HostedPackage> {
         let project = Project {
             target: self.target.join(&self.host),
             ..self.session.project.clone()
@@ -480,10 +487,10 @@ impl<'a> Toolchain<'a> {
                 ])
                 .args(["--parallel", &self.session.jobs.to_string()]),
         )?;
-        Ok((
-            directory.join("ImageControl RS.component"),
-            directory.join("ImageControlRSAURealtime"),
-        ))
+        Ok(HostedPackage {
+            bundle: directory.join("ImageControl RS.component"),
+            executable: directory.join("ImageControlRSAURealtime"),
+        })
     }
 
     /// Returns the test plugin, which the environment can replace.
@@ -555,7 +562,7 @@ pub fn image_control(session: &Session<'_>, format: FormatSelection) -> Result<(
         .args(["--release", "-p", bundle::IMAGE_CONTROL.package, "--lib"]);
     toolchain.build(library, "plugin-build", &[], false)?;
 
-    let (bundle, executable) = if format == PluginFormat::AudioUnit {
+    let HostedPackage { bundle, executable } = if format == PluginFormat::AudioUnit {
         toolchain.build_audio_unit()?
     } else {
         // The bundler only copies the instrumented artifacts. It never loads them.
@@ -583,7 +590,10 @@ pub fn image_control(session: &Session<'_>, format: FormatSelection) -> Result<(
             .into_iter()
             .next()
             .context("Cargo did not produce the callback host")?;
-        (context.bundle(format), executable)
+        HostedPackage {
+            bundle: context.bundle(format),
+            executable,
+        }
     };
     ensure!(
         !session.executes() || bundle.join("Contents").is_dir(),

@@ -89,6 +89,14 @@ struct Independent {
     tag: &'static str,
 }
 
+/// The content of a file with another declared version.
+struct Replacement {
+    /// The whole text with the new version in place.
+    text: String,
+    /// The new version.
+    version: String,
+}
+
 /// The parts of the repository that have a version of their own.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum)]
 enum Component {
@@ -205,13 +213,13 @@ impl Declaration {
         Ok(version.clone())
     }
 
-    /// Returns the text with another version, and the version it had.
-    fn replace(self, text: &str, next: impl FnOnce(&str) -> Result<String>) -> Result<(String, String)> {
+    /// Replaces the declared version in the text by the one that `next` makes of it.
+    fn replace(self, text: &str, next: impl FnOnce(&str) -> Result<String>) -> Result<Replacement> {
         let (range, current) = self.find(text)?;
         let version = next(current)?;
         let mut text = text.to_owned();
         text.replace_range(range, &version);
-        Ok((text, version))
+        Ok(Replacement { text, version })
     }
 }
 
@@ -230,10 +238,10 @@ impl Plan {
         let mut versions = Vec::new();
         for independent in component.independent() {
             let path = independent.declaration.path;
-            let (content, version) = independent
+            let Replacement { text, version } = independent
                 .declaration
                 .replace(&read(path)?, |current| increase(current, part))?;
-            plan.files.push((path, content));
+            plan.files.push((path, text));
             plan.tags.push(format!("{}-v{version}", independent.tag));
             if let Some(package) = independent.package {
                 let package = ["--package".to_owned(), package.to_owned()];
@@ -248,11 +256,12 @@ impl Plan {
 
     /// Plans the shared version of both applications and the test plugin.
     fn applications(part: Part, read: impl Fn(&str) -> Result<String>) -> Result<Self> {
-        let (content, version) = APPLICATIONS.replace(&read(APPLICATIONS.path)?, |current| increase(current, part))?;
-        let mut files = vec![(APPLICATIONS.path, content)];
+        let Replacement { text, version } =
+            APPLICATIONS.replace(&read(APPLICATIONS.path)?, |current| increase(current, part))?;
+        let mut files = vec![(APPLICATIONS.path, text)];
         for follower in APPLICATION_FOLLOWERS {
-            let (content, _) = follower.replace(&read(follower.path)?, |_| Ok(version.clone()))?;
-            files.push((follower.path, content));
+            let replacement = follower.replace(&read(follower.path)?, |_| Ok(version.clone()))?;
+            files.push((follower.path, replacement.text));
         }
         let packages = FUZZ_APPLICATION_PACKAGES
             .iter()

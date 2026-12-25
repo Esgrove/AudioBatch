@@ -963,6 +963,14 @@ mod test_audio_file_decoder {
     use crate::golden::{GoldenText, write_diagnostic_report};
     use crate::test_helpers::scrambled_fixture_copy;
 
+    /// The first channel of a decoded file.
+    struct DecodedChannel {
+        /// Every sample of the channel.
+        samples: Vec<f32>,
+        /// Description of the damage that the pass found, absent for an intact file.
+        notice: Option<String>,
+    }
+
     #[test]
     fn rejects_nonfinite_pcm_in_every_channel_before_publication() {
         for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
@@ -1189,7 +1197,7 @@ mod test_audio_file_decoder {
     fn a_large_damaged_section_of_a_flac_keeps_the_length() {
         let directory = tempfile::tempdir().expect("temp dir");
         let path = scrambled_fixture_copy(&directory, FLAC_FIXTURE, "scrambled.flac");
-        let (samples, notice) = decode_all(&path);
+        let DecodedChannel { samples, notice } = decode_all(&path);
         assert_eq!(samples.len(), 44_100);
         assert!(
             notice
@@ -1230,18 +1238,21 @@ mod test_audio_file_decoder {
     }
 
     /// Decodes a whole file, and returns the samples of its first channel and the notice of the pass.
-    fn decode_all(path: &Path) -> (Vec<f32>, Option<String>) {
+    fn decode_all(path: &Path) -> DecodedChannel {
         let mut decoder = AudioFileDecoder::open(path).expect("opens");
         let mut samples = Vec::new();
         while let Some(chunk) = decoder.next_chunk().expect("decodes") {
             samples.extend_from_slice(&chunk[0]);
         }
-        (samples, decoder.failures().notice())
+        DecodedChannel {
+            samples,
+            notice: decoder.failures().notice(),
+        }
     }
 
     #[test]
     fn a_damaged_flac_frame_becomes_silence_in_its_place() {
-        let intact = decode_all(&test_fixtures::fixture(FLAC_FIXTURE)).0;
+        let intact = decode_all(&test_fixtures::fixture(FLAC_FIXTURE)).samples;
         let directory = tempfile::tempdir().expect("temp dir");
         let path = test_fixtures::copy_fixture(&directory, FLAC_FIXTURE, None);
         let mut bytes = std::fs::read(&path).expect("reads the copy");
@@ -1249,7 +1260,7 @@ mod test_audio_file_decoder {
         bytes[damaged_frame + 100..damaged_frame + 200].fill(0);
         std::fs::write(&path, bytes).expect("writes the damaged copy");
 
-        let (samples, notice) = decode_all(&path);
+        let DecodedChannel { samples, notice } = decode_all(&path);
 
         assert_eq!(samples.len(), 44_100);
         let gap = 5 * FLAC_FRAME_LENGTH..6 * FLAC_FRAME_LENGTH;
@@ -1264,14 +1275,14 @@ mod test_audio_file_decoder {
 
     #[test]
     fn a_flac_cut_out_of_a_longer_file_starts_at_its_first_frame() {
-        let intact = decode_all(&test_fixtures::fixture(FLAC_FIXTURE)).0;
+        let intact = decode_all(&test_fixtures::fixture(FLAC_FIXTURE)).samples;
         let directory = tempfile::tempdir().expect("temp dir");
         let path = test_fixtures::copy_fixture(&directory, FLAC_FIXTURE, None);
         let mut bytes = std::fs::read(&path).expect("reads the copy");
         bytes.drain(flac_frame_offset(&bytes, 0)..flac_frame_offset(&bytes, 10));
         std::fs::write(&path, bytes).expect("writes the shortened copy");
 
-        let (samples, notice) = decode_all(&path);
+        let DecodedChannel { samples, notice } = decode_all(&path);
 
         assert_samples_equal(&samples, &intact[10 * FLAC_FRAME_LENGTH..]);
         assert_eq!(
