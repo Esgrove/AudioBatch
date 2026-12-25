@@ -45,11 +45,12 @@ fn typical_levels_have_distinct_colors() {
 }
 
 /// The palette has its colors at their frequencies, mixes them halfway on the logarithmic axis, and ends at its ends.
+/// The ends have a tolerance because an optimized build can round the `powf` of the two sides differently.
 #[test]
 fn frequency_colors_follow_the_palette() {
     assert_color(frequency_color(1000.0), linear_from_srgb([0.2, 1.0, 0.15]), 1.0e-5);
-    assert_color(frequency_color(5.0), linear_from_srgb([1.0, 0.06, 0.04]), 0.0);
-    assert_color(frequency_color(40_000.0), linear_from_srgb([0.95, 0.3, 1.0]), 0.0);
+    assert_color(frequency_color(5.0), linear_from_srgb([1.0, 0.06, 0.04]), 1.0e-6);
+    assert_color(frequency_color(40_000.0), linear_from_srgb([0.95, 0.3, 1.0]), 1.0e-6);
     let [low, high] = [[0.1, 0.9, 1.0], [0.2, 0.45, 1.0]].map(linear_from_srgb);
     let mut middle = low;
     for (channel, high) in middle.iter_mut().zip(high) {
