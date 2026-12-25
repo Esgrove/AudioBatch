@@ -14,12 +14,12 @@
   </g>
   <g font-weight="600">
     <text x="68" y="64">Stereo input</text><text x="475" y="29">In each band: Low · Low Mid · High Mid · High</text>
-    <text x="266" y="66">Swap</text><text x="488" y="66">Mid and Side gains</text><text x="696" y="66">Pan</text>
+    <text x="266" y="66">Swap L/R</text><text x="488" y="66">Mid and Side gains</text><text x="696" y="66">Pan</text>
     <text x="68" y="178">Sum</text><text x="255" y="178">Full band</text><text x="456" y="189">Output Gain</text>
     <text x="675" y="178">Delta → Bypass → Mono</text>
   </g>
   <g font-size="13">
-    <text x="68" y="85">Crossovers</text><text x="266" y="87">then Invert L / Invert R</text>
+    <text x="68" y="85">Crossovers</text><text x="266" y="87">then Invert Left / Right</text>
     <text x="488" y="87">then Width and Recover</text><text x="696" y="87">Solo selection</text>
     <text x="68" y="199">audible bands</text><text x="255" y="199">Mid, Side and Width</text><text x="675" y="199">Final output</text>
   </g>

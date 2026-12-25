@@ -55,6 +55,11 @@ Add the bands back together and every filtered signal appears once with a plus s
 Only the delayed input remains.
 With fewer bands, the top band is the delayed input minus the last low-pass signal in use.
 
+The graph shows four bands split at 100 Hz, 500 Hz and 5 kHz, from $B_1$ (Low) to $B_4$ (High).
+At each split, the two neighbours pass half the amplitude each.
+
+![As one band fades out, the next fades in. Their amplitudes add up to one at every frequency.](diagrams/linear-bands.svg)
+
 **Where the delay comes from.** The filter gives equal weight to samples equally far before and after its centre.
 That symmetry keeps the delay the same at every frequency.
 To calculate the output for the centre sample, the plugin has to wait for the second half of the samples to arrive.

@@ -86,8 +86,9 @@ On stereo input, each band also has three switches.
 
 ![From left to right: Swap L/R, Invert Left and Invert Right.](diagrams/channel-switches.png)
 
-After the split, **Swap** exchanges that band's channels.
-**Invert L** and **Invert R** then reverse the polarity of the resulting channels before Mid, Side, Width and Recover.
+After the split, **Swap L/R** exchanges that band's channels.
+**Invert Left** and **Invert Right** then reverse the polarity of the resulting channels
+before Mid, Side, Width and Recover.
 These switches are unavailable on mono input.
 
 Reducing the band count hides the unused bands but keeps their trims and switches.
@@ -232,13 +233,14 @@ Other centred sounds move with the vocal.
 1. Switch between stereo and mono. If the sound nearly vanishes, look for a nearly horizontal Lissajous trace.
    The channels may have opposite polarity.
 2. If the whole track disappears, try **Invert Right** on the input.
-   If only the bass disappears, try **Invert R** in band 1 instead.
+   If only the bass disappears, try **Invert Right** in band 1 instead.
 3. Clear Solo and play the track with the rest of the mix. Listen especially to notes near the crossover.
    Undo the inversion if the centre thins out elsewhere.
 
 If one channel arrives late, align the recordings instead. A polarity switch won't fix a timing difference.
 If left and right are simply reversed, use **Swap L/R**.
-With all polarity switches off, a second **Swap** in one band restores that band's original left and right positions.
+With all polarity switches off, a second **Swap L/R** in one band restores
+that band's original left and right positions.
 
 ### Place a mono track
 
@@ -342,7 +344,7 @@ To reuse a sound in another project, save a preset.
 
 | Saved in a preset                                                            | Left out of a preset                 |
 | ---------------------------------------------------------------------------- | ------------------------------------ |
-| Global input switches and each band's Swap, Invert L and Invert R            | Listen, Mono, Delta, Solo and Bypass |
+| Global input switches and each band's Swap L/R, Invert Left and Invert Right | Listen, Mono, Delta, Solo and Bypass |
 | Gains, Width, Recover, Pan, band count, crossovers, Phase, Slope and Pan law | Display settings                     |
 
 Older projects and presets that predate the band switches open with all three switches off in every band.

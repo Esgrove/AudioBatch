@@ -428,7 +428,8 @@ Right-click a file to see the actions available for it.</p>
 </div>
 <p>The peak readings use decibels relative to full scale (dBFS) and decibels true peak (dBTP).
 Loudness uses loudness units relative to full scale (LUFS), and gain uses decibels (dB).</p>
-<p>These six extra columns describe the source audio. They’re hidden by default.</p>
+<p><strong>Peak L</strong>, <strong>Peak R</strong> and <strong>Gain</strong> are hidden by default.
+So are these six extra columns, which describe the source audio.</p>
 <div class="table"><table><thead><tr><th>Column</th><th>Unit or range</th><th>What it shows</th></tr></thead><tbody>
 <tr><td><strong>PLR</strong></td><td>dB</td><td>True peak minus integrated loudness</td></tr>
 <tr><td><strong>PSR</strong></td><td>dB</td><td>Whole-file true peak minus maximum short-term loudness</td></tr>
@@ -510,7 +511,7 @@ For example, put an equalizer before a compressor if you want a bass cut to affe
 </tbody></table>
 </div>
 <ul>
-<li><strong>Presets</strong> save the chain with all plugin settings. The two versions cannot read each other's presets.</li>
+<li><strong>Presets</strong> save the chain with all plugin settings. The two versions cannot read each other’s presets.</li>
 <li><strong>Preview Plugin Chain</strong> plays the file through the chain while you change it.</li>
 <li><strong>Compensate Preview Plugin Latency</strong> keeps the sound in step with the waveform.
 With compensation off, playback starts immediately, but you hear the plugins’ delay.
@@ -657,7 +658,7 @@ audiobatch list --rescan
 If you’re writing a script, check the exit code before moving on to the next batch.</p>
 <div class="table"><table><thead><tr><th style="text-align: right">Exit code</th><th>Meaning</th></tr></thead><tbody>
 <tr><td style="text-align: right">0</td><td>Success</td></tr>
-<tr><td style="text-align: right">1</td><td>Invalid arguments</td></tr>
+<tr><td style="text-align: right">1</td><td>Invalid arguments, or an error that stopped the run, such as a plugin chain that cannot load</td></tr>
 <tr><td style="text-align: right">2</td><td>At least one file failed</td></tr>
 <tr><td style="text-align: right">130</td><td>You interrupted the run with Ctrl-C</td></tr>
 </tbody></table>
@@ -669,7 +670,7 @@ On Windows, choose an ASIO device for playback.</p>
 <tr><td><strong>Preview view</strong></td><td>Choose <strong>Waveform</strong>, <strong>Spectrogram</strong>, <strong>Both: side by side</strong> or <strong>Both: stacked</strong></td></tr>
 <tr><td><strong>Preview plugin chain</strong></td><td>Plays files through the plugin chain</td></tr>
 <tr><td><strong>Compensate plugin latency</strong></td><td>Keeps the sound of the chain in step with the waveform</td></tr>
-<tr><td><strong>Continue playback when changing files</strong></td><td>If you’re listening to a file, start playing the next one you select</td></tr>
+<tr><td><strong>Continue playback when changing files</strong></td><td>Starts a newly selected file if you’re already listening to one, and plays the next file when one ends</td></tr>
 <tr><td><strong>Play from first cue point</strong></td><td>Starts at the first Serato cue point when it is in the first half of the file</td></tr>
 <tr><td><strong>Serato waveform colours</strong></td><td>Colours the waveform from the Serato tag</td></tr>
 <tr><td><strong>Show loudness graph</strong></td><td>Plot short-term loudness within the limits you set in LUFS</td></tr>
@@ -710,7 +711,7 @@ On Windows, choose an ASIO device for playback.</p>
 <tr><td>AudioBatch skips a file already at the target</td><td>AudioBatch skips rewriting AIFF files that need no change</td></tr>
 <tr><td>Nothing plays on Windows</td><td>Choose an ASIO device in <strong>Audio Settings</strong></td></tr>
 <tr><td>Playback starts late with plugins</td><td>AudioBatch waits to compensate for plugin delay. Turn off <strong>Compensate Preview Plugin Latency</strong> to start immediately</td></tr>
-<tr><td>A plugin is missing</td><td>Scan again. AudioBatch adds plugins that crash during a scan to its blacklist</td></tr>
+<tr><td>A plugin is missing</td><td>Scan again. If the plugin crashed an earlier scan, first remove it from the blacklist in the plugin manager, because scans skip it</td></tr>
 <tr><td>A render sounds different from the preview</td><td>Some plugins behave differently when rendering offline. Compare a short test render with the preview</td></tr>
 <tr><td>The output file already exists</td><td>Move the old file first or turn on <strong>Overwrite</strong> to replace it</td></tr>
 <tr><td>AudioBatch closes when you use a plugin</td><td>The plugin may have crashed. Remove it from the chain and check for an update</td></tr>

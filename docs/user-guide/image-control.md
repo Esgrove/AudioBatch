@@ -19,6 +19,18 @@ See [Linear phase latency](#linear-phase-latency) for the delay at your sample r
 
 This guide covers ImageControl and ImageControl RS.
 
+## Quick start
+
+1. Insert ImageControl on a stereo track or bus and loop a busy passage.
+   In the spectrogram, bass appears on the left and treble on the right.
+   Sounds in the left channel sit near the top and sounds in the right channel near the bottom.
+2. Turn **Width** on **Low** down to 0.00 to bring the bass to the centre.
+3. Raise **Width** on **High** to about 1.20. Listen for more space around the highest sounds.
+4. Press **Mono**. Does anything important get quieter or disappear? Press **Mono** again to return to stereo.
+5. Switch **Bypass** on and off. Adjust **Output Gain** until both versions sound equally loud.
+   Check the left and right peaks in your recording software (the host).
+6. If the edits affect too much or too little of the sound, [move the crossovers](#crossovers).
+
 ![Signal flow for stereo input.](diagrams/image-control-flow.svg)
 
 ## Controls
@@ -57,9 +69,14 @@ Expand the strip for Recover and Link, and in ImageControl RS for the band's Sol
 **Invert Left** and **Invert Right** then reverse the polarity of the selected channel,
 turning peaks into dips and vice versa.
 
-For example, with **Swap** and **Invert L** on, you hear the original right channel on the left with its polarity reversed.
+For example, with **Swap L/R** and **Invert Left** on,
+you hear the original right channel on the left with its polarity reversed.
 All three switches act before the Mid and Side gains, Width and Recover.
 On mono input the switches are unavailable, but you can still adjust Mid and solo bands.
+
+When you automate a band, your host lists its controls by band name in ImageControl.
+ImageControl RS numbers the bands from 1 to 4 instead, starting from **Low**.
+For example, **Low: Mid** and **Low: Swap L/R** are **Band 1 Mid** and **Band 1 Swap L/R** in RS.
 
 ### Crossovers
 
@@ -238,14 +255,14 @@ It keeps the highest peak until you click again and stands out above 0 dBFS.
 ### Fix a sound that disappears in mono
 
 1. Choose **Colour: Phase coherence** and look for red where you hear the problem.
-2. Solo that band and switch **Mono** on and off. If the sound nearly vanishes, try **Invert R** in that band.
+2. Solo that band and switch **Mono** on and off. If the sound nearly vanishes, try **Invert Right** in that band.
 3. Clear Solo. Compare stereo and mono again, listening for any new dips near the crossover.
    Keep the inversion only if it helps the whole mix. Reversing polarity won't correct a timing offset.
 4. If you're hearing diffuse ambience rather than a wiring error, undo the inversion.
    Try **Width** at 0.70 and **Recover** at 50%. Narrowing alone won't bring back missing Mid.
 
 If the same polarity error affects the whole recording, correct it at the source or with MS Control's input switches.
-If the left and right channels are simply the wrong way round, use **Swap** instead.
+If the left and right channels are simply the wrong way round, use **Swap L/R** instead.
 
 ### Move a sound without moving the rest
 
@@ -354,23 +371,23 @@ Click inside the plugin window first. Shortcuts work when the window has focus a
 | Show shortcuts                  | F1                           | F1                       |
 | Open a control's menu           | Right-click or Control-click | Right-click or Shift+F10 |
 
-| Action                | Gesture                                                        |
-| --------------------- | -------------------------------------------------------------- |
-| Reset a slider        | Double-click it.                                               |
-| Make fine adjustments | Hold Shift while dragging, scrolling or pressing an arrow key. |
-| Enter an exact value  | Click the number, type the value and press Return.             |
-| Move a crossover      | Drag its line in the spectrogram.                              |
-| Pan a band            | Drag sideways inside the band.                                 |
-| Adjust a band's Mid   | Hold Cmd (Ctrl on Windows) and drag up or down, or scroll.     |
-| Adjust a band's Side  | Hold Option (Alt on Windows) and drag up or down, or scroll.   |
+| Action                | Gesture                                                                      |
+| --------------------- | ---------------------------------------------------------------------------- |
+| Reset a slider        | Double-click it.                                                             |
+| Make fine adjustments | Hold Shift while dragging, scrolling or pressing an arrow key.               |
+| Enter an exact value  | Click the number, type the value and press Return.                           |
+| Move a crossover      | Drag its line in the spectrogram.                                            |
+| Move a whole band     | Drag sideways inside the band. The crossovers at its edges move with it.     |
+| Adjust a band's Mid   | Hold Cmd (Ctrl on Windows) and drag up or down inside the band, or scroll.   |
+| Adjust a band's Side  | Scroll inside the band, or hold Option (Alt on Windows) and drag up or down. |
 
 ## Presets and projects
 
 Your host saves both **A** and **B** in the project. You don't need the preset files to reopen it.
 Save a preset when you want to use the same sound in another project.
 
-A preset stores the crossovers, Phase, Slope, band gains, Width, Recover, Pan, **Swap**, **Invert L**, **Invert R**,
-the full band controls, Output Gain and Mono.
+A preset stores the crossovers, Phase, Slope, band gains, Width, Recover, Pan,
+**Swap L/R**, **Invert Left**, **Invert Right**, the full band controls, Output Gain and Mono.
 It leaves out Solo, Delta, Bypass, Link and the display settings.
 Older projects and presets without the channel switches open with all three switches off in every band.
 

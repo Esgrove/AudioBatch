@@ -15,13 +15,13 @@
   <g font-weight="600">
     <text x="86" y="66">Global input</text><text x="253" y="66">Crossovers</text>
     <text x="567" y="29">In each stereo band</text>
-    <text x="447" y="66">Swap</text><text x="673" y="66">Main gains × trims</text>
+    <text x="447" y="66">Swap L/R</text><text x="673" y="66">Main gains × trims</text>
     <text x="86" y="178">Sum</text><text x="271" y="178">Pan</text><text x="437" y="189">Output Gain</text>
     <text x="659" y="178">Delta → Listen → Bypass → Mono</text>
   </g>
   <g font-size="13">
-    <text x="86" y="87">Swap, then polarity</text><text x="253" y="87">2 to 4 bands</text>
-    <text x="447" y="87">then Invert L / Invert R</text><text x="673" y="87">Combined Width, Recover</text>
+    <text x="86" y="87">Swap L/R, then polarity</text><text x="253" y="87">2 to 4 bands</text>
+    <text x="447" y="87">then Invert Left / Right</text><text x="673" y="87">Combined Width, Recover</text>
     <text x="86" y="199">Solo selection</text><text x="271" y="199">Transfer or Balance</text><text x="659" y="199">Final output</text>
   </g>
   <path d="M164 72H188 M312 72H350 M538 72H562 M673 102V139H86V147 M164 183H188 M348 183H372 M496 183H520" stroke="currentColor" fill="none" stroke-width="1.8"/>

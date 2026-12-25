@@ -59,7 +59,8 @@ Right-click a file to see the actions available for it.
 The peak readings use decibels relative to full scale (dBFS) and decibels true peak (dBTP).
 Loudness uses loudness units relative to full scale (LUFS), and gain uses decibels (dB).
 
-These six extra columns describe the source audio. They’re hidden by default.
+**Peak L**, **Peak R** and **Gain** are hidden by default.
+So are these six extra columns, which describe the source audio.
 
 | Column    | Unit or range   | What it shows                                                       |
 | --------- | --------------- | ------------------------------------------------------------------- |
@@ -155,7 +156,7 @@ For example, put an equalizer before a compressor if you want a bass cut to affe
 | AudioBatch   | VST3, and Audio Unit on macOS |
 | AudioBatchRs | VST3 and CLAP                 |
 
-- **Presets** save the chain with all plugin settings. The two versions cannot read each other's presets.
+- **Presets** save the chain with all plugin settings. The two versions cannot read each other’s presets.
 - **Preview Plugin Chain** plays the file through the chain while you change it.
 - **Compensate Preview Plugin Latency** keeps the sound in step with the waveform.
   With compensation off, playback starts immediately, but you hear the plugins’ delay.
@@ -281,28 +282,28 @@ audiobatch list --rescan
 Run `audiobatch help process` or `audiobatch help list` for the options specific to each command.
 If you’re writing a script, check the exit code before moving on to the next batch.
 
-| Exit code | Meaning                             |
-| --------: | ----------------------------------- |
-|         0 | Success                             |
-|         1 | Invalid arguments                   |
-|         2 | At least one file failed            |
-|       130 | You interrupted the run with Ctrl-C |
+| Exit code | Meaning                                                                                      |
+| --------: | -------------------------------------------------------------------------------------------- |
+|         0 | Success                                                                                      |
+|         1 | Invalid arguments, or an error that stopped the run, such as a plugin chain that cannot load |
+|         2 | At least one file failed                                                                     |
+|       130 | You interrupted the run with Ctrl-C                                                          |
 
 ## Settings
 
 Open **Audio Settings** to choose your playback device, sample rate (Hz) and buffer size (samples).
 On Windows, choose an ASIO device for playback.
 
-| Setting                                   | What it does                                                                      |
-| ----------------------------------------- | --------------------------------------------------------------------------------- |
-| **Preview view**                          | Choose **Waveform**, **Spectrogram**, **Both: side by side** or **Both: stacked** |
-| **Preview plugin chain**                  | Plays files through the plugin chain                                              |
-| **Compensate plugin latency**             | Keeps the sound of the chain in step with the waveform                            |
-| **Continue playback when changing files** | If you’re listening to a file, start playing the next one you select              |
-| **Play from first cue point**             | Starts at the first Serato cue point when it is in the first half of the file     |
-| **Serato waveform colours**               | Colours the waveform from the Serato tag                                          |
-| **Show loudness graph**                   | Plot short-term loudness within the limits you set in LUFS                        |
-| **Show custom gain estimates**            | See how each file’s custom gain could affect its levels                           |
+| Setting                                   | What it does                                                                                           |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| **Preview view**                          | Choose **Waveform**, **Spectrogram**, **Both: side by side** or **Both: stacked**                      |
+| **Preview plugin chain**                  | Plays files through the plugin chain                                                                   |
+| **Compensate plugin latency**             | Keeps the sound of the chain in step with the waveform                                                 |
+| **Continue playback when changing files** | Starts a newly selected file if you’re already listening to one, and plays the next file when one ends |
+| **Play from first cue point**             | Starts at the first Serato cue point when it is in the first half of the file                          |
+| **Serato waveform colours**               | Colours the waveform from the Serato tag                                                               |
+| **Show loudness graph**                   | Plot short-term loudness within the limits you set in LUFS                                             |
+| **Show custom gain estimates**            | See how each file’s custom gain could affect its levels                                                |
 
 You’ll also find these settings in **Options**, along with the following controls:
 
@@ -336,16 +337,16 @@ You’ll also find these settings in **Options**, along with the following contr
 
 ## Troubleshooting
 
-| Problem                                       | What to check                                                                                                               |
-| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| A track falls short of the loudness target    | Check **True Peak**. If the ceiling limited the boost, lower the common target or preview a limiter before rendering copies |
-| AudioBatch skips a file already at the target | AudioBatch skips rewriting AIFF files that need no change                                                                   |
-| Nothing plays on Windows                      | Choose an ASIO device in **Audio Settings**                                                                                 |
-| Playback starts late with plugins             | AudioBatch waits to compensate for plugin delay. Turn off **Compensate Preview Plugin Latency** to start immediately        |
-| A plugin is missing                           | Scan again. AudioBatch adds plugins that crash during a scan to its blacklist                                               |
-| A render sounds different from the preview    | Some plugins behave differently when rendering offline. Compare a short test render with the preview                        |
-| The output file already exists                | Move the old file first or turn on **Overwrite** to replace it                                                              |
-| AudioBatch closes when you use a plugin       | The plugin may have crashed. Remove it from the chain and check for an update                                               |
+| Problem                                       | What to check                                                                                                                      |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| A track falls short of the loudness target    | Check **True Peak**. If the ceiling limited the boost, lower the common target or preview a limiter before rendering copies        |
+| AudioBatch skips a file already at the target | AudioBatch skips rewriting AIFF files that need no change                                                                          |
+| Nothing plays on Windows                      | Choose an ASIO device in **Audio Settings**                                                                                        |
+| Playback starts late with plugins             | AudioBatch waits to compensate for plugin delay. Turn off **Compensate Preview Plugin Latency** to start immediately               |
+| A plugin is missing                           | Scan again. If the plugin crashed an earlier scan, first remove it from the blacklist in the plugin manager, because scans skip it |
+| A render sounds different from the preview    | Some plugins behave differently when rendering offline. Compare a short test render with the preview                               |
+| The output file already exists                | Move the old file first or turn on **Overwrite** to replace it                                                                     |
+| AudioBatch closes when you use a plugin       | The plugin may have crashed. Remove it from the chain and check for an update                                                      |
 
 ## How it works
 

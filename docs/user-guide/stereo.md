@@ -101,7 +101,7 @@ If two tracks sound fine alone but hollow together, check their timing as well a
 
 **Swap L/R** exchanges the channels first.
 **Invert Left** and **Invert Right** then flip the waveform on the side you chose.
-Try Swap with Invert Left: the left speaker now gets the original right channel upside down.
+Try **Swap L/R** with **Invert Left**: the left speaker now gets the original right channel upside down.
 
 Read across a row to see what goes into the band's Mid, Side, Width and Recover controls.
 The letters stand for the original left ($L$), right ($R$), Mid ($M$) and Side ($S$) samples.

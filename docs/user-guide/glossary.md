@@ -10,6 +10,6 @@
 | dB/oct            | How quickly a filter turns down sound as you move an octave farther into the range it cuts. For a low band at 24 dB/oct, doubling the frequency well above the crossover makes a tone about 24 dB quieter.     |
 | DC                | A steady offset. If a waveform sits mostly above or below the zero line, it can leave less room for peaks.                                                                                                     |
 | Headroom          | How much louder you can go before you hit a limit. A peak at −6 dBFS has 6 dB of headroom below full scale.                                                                                                    |
-| Quadrature | Two waves of the same frequency a quarter cycle apart. When one reaches its peak, the other crosses zero. |
-| RMS | Root mean square. Unlike a peak reading, this measures amplitude over time. A sustained chord can have a higher RMS level than a short, sharp hit with the same peak. |
-| Unity | No level change. A gain of 0 dB or a multiplier of 1 leaves the amplitude unchanged. |
+| Quadrature        | Two waves of the same frequency a quarter cycle apart. When one reaches its peak, the other crosses zero.                                                                                                      |
+| RMS               | Root mean square. Unlike a peak reading, this measures amplitude over time. A sustained chord can have a higher RMS level than a short, sharp hit with the same peak.                                          |
+| Unity             | No level change. A gain of 0 dB or a multiplier of 1 leaves the amplitude unchanged.                                                                                                                           |
