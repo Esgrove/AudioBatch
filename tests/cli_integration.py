@@ -45,6 +45,7 @@ import psutil
 from mutagen.aiff import AIFF
 
 if sys.platform == "win32":
+    import _winapi
     import winreg
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
@@ -899,6 +900,29 @@ class CliIntegration(unittest.TestCase):
         assert sorted(record["status"] for record in records) == ["analyzed", "failed"]
         assert first.with_suffix(".aif").exists()
         assert sum(path.exists() for path in (first, second)) == 1
+
+    def test_sources_reaching_one_output_through_an_aliased_folder_conflict_in_path_order(self) -> None:
+        """The source whose full path sorts first as text wins, whatever order the sources are given in."""
+        real = self.audio / "real"
+        real.mkdir()
+        # The alias sorts before the folder as text, and after it when paths are compared folder by folder.
+        alias = self.audio / "real-2"
+        if sys.platform == "win32":
+            _winapi.CreateJunction(str(real), str(alias))
+        else:
+            alias.symlink_to(real, target_is_directory=True)
+        loser = self.copy_fixture(destination="real/song.wav")
+        shutil.copyfile(FIXTURES / "sine_stereo_44100_16.flac", real / "song.flac")
+        winner = alias / "song.flac"
+        for sources in ((loser, winner), (winner, loser)):
+            with self.subTest(first=sources[0].parent.name):
+                result = self.invoke("--normalize", "--delete", "--output", "json", *sources, expected=2)
+                failed = [record for record in json.loads(result.stdout) if record["status"] == "failed"]
+                assert [record["path"] for record in failed] == [str(loser)], result.stdout
+                assert "Another selected file is also written to song.aif" in str(failed[0]["error"])
+                assert loser.exists()
+                (real / "song.aif").unlink()
+                shutil.copyfile(FIXTURES / "sine_stereo_44100_16.flac", real / "song.flac")
 
     def test_output_names_that_differ_only_in_non_ascii_case_conflict(self) -> None:
         """Both writers follow the case rules of the file system, so forcing one output never replaces another."""
