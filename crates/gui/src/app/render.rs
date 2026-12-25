@@ -691,7 +691,7 @@ impl Render for AppView {
                         .h(px(super::MENU_BAR_HEIGHT))
                         .flex_none()
                         .border_b_1()
-                        .border_color(color(palette.control))
+                        .border_color(color(palette(cx).control))
                         .child(self.menu_bar.clone()),
                 );
                 element
