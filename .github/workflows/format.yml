@@ -25,7 +25,7 @@ jobs:
   format:
     name: Formatting
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -37,10 +37,12 @@ jobs:
 
       # The pinned versions keep the results independent of the runner image, which also provides jq.
       # actionlint runs shellcheck on the workflow scripts.
+      # cmakelang's token scanner is incompatible with Python 3.15, and PyYAML reads .cmake-format.yaml.
       - name: Install formatters
         timeout-minutes: 5
         run: |
           uv tool install clang-format==23.1.8
+          uv tool install --python 3.14 --with pyyaml==6.0.5 cmakelang==0.6.13
           uv tool install shfmt-py==4.3.0
           uv tool install shellcheck-py==0.12.0.1
           uv tool install actionlint-py==1.7.12.25
@@ -53,15 +55,57 @@ jobs:
           components: rustfmt
 
       - name: Set up xtask
+        id: xtask
         uses: ./.github/actions/setup-xtask
         timeout-minutes: 15
 
+      # slb and rsorder are built from the cli-tools commit that Cargo.lock pins for the task runner,
+      # so `cargo update` moves all three together.
+      # Only main saves the binaries. Pull requests that move the commit build them themselves.
+      - name: Restore prose tools
+        id: prose-tools
+        uses: actions/cache/restore@v6
+        timeout-minutes: 5
+        with:
+          path: .deps/prose-tools
+          key: ${{ runner.os }}-${{ runner.arch }}-prose-tools-${{ steps.xtask.outputs.cli-tools-commit }}
+
+      # The repository configuration targets the CPU of the machine, but runners with other CPUs share these binaries.
+      # RUSTFLAGS replaces the configured flags, and the separate target directory leaves the one of the checkout alone.
+      - name: Build prose tools
+        if: steps.prose-tools.outputs.cache-hit != 'true'
+        timeout-minutes: 15
+        env:
+          COMMIT: ${{ steps.xtask.outputs.cli-tools-commit }}
+          RUSTFLAGS: -C target-cpu=x86-64-v2
+          CARGO_TARGET_DIR: ${{ runner.temp }}/prose-tools-target
+        run: |
+          cargo install --locked --no-track --root .deps/prose-tools \
+            --git https://github.com/Esgrove/cli-tools --rev "$COMMIT" cli-tools-slb cli-tools-rsorder
+          rm -rf "$CARGO_TARGET_DIR"
+
+      - name: Save prose tools
+        if: steps.prose-tools.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v6
+        timeout-minutes: 5
+        with:
+          path: .deps/prose-tools
+          key: ${{ steps.prose-tools.outputs.cache-primary-key }}
+
+      - name: Add prose tools to the path
+        timeout-minutes: 1
+        run: printf '%s\n' "$PWD/.deps/prose-tools/bin" >> "$GITHUB_PATH"
+
+      # A missing tool fails here, because the format tasks skip the tools that they do not find.
       - name: Check formatting
         timeout-minutes: 12
         run: |
           clang-format --version
+          cmake-format --version
           shfmt --version
           shellcheck --version
           actionlint --version
+          slb --version
+          rsorder --version
           audiobatch-xtask format --check
           audiobatch-xtask lint-workflows

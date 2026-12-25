@@ -58,7 +58,8 @@ jobs:
         run: |
           gh api --paginate "repos/$GH_REPO/actions/caches?per_page=100" --jq '.actions_caches[]' | jq -s . > caches.json
 
-          # Only the newest cache on main of each compiler, test plugin, task runner, and Rust key family is restored again.
+          # Only the newest cache on main of each compiler, test plugin, task runner, prose tool,
+          # and Rust key family is restored again.
           # Other keys, such as those of LFS and uv, can belong to different systems and are left to expire.
           jq -r '
             map(select(.ref == "refs/heads/main"))
@@ -66,6 +67,7 @@ jobs:
                 .key | (capture("^(?<family>[A-Za-z]+-ccache-[a-z]+)-")
                   // capture("^(?<family>[A-Za-z]+-test-plugin-build)-")
                   // capture("^(?<family>[A-Za-z]+-[A-Z0-9]+-xtask)-")
+                  // capture("^(?<family>[A-Za-z]+-[A-Z0-9]+-prose-tools)-")
                   // capture("^(?<family>v[0-9]+-rust-.+)-[0-9a-f]{8}-[0-9a-f]{8}$")
                   // {family: null}).family)})
             | map(select(.family != null))

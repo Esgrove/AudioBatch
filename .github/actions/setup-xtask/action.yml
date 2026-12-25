@@ -3,6 +3,11 @@ description: >-
   Put the audiobatch-xtask task runner on PATH, from the cache or built from the sources of the checkout.
   Only main saves the binary. Pull requests that change the runner build it themselves.
 
+outputs:
+  cli-tools-commit:
+    description: The cli-tools commit that Cargo.lock pins, for the tools that are built from the same sources.
+    value: ${{ steps.library.outputs.commit }}
+
 runs:
   using: composite
   steps:
