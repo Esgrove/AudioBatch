@@ -5,61 +5,56 @@ DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=common.sh
 source "$DIR/common.sh"
 
-USAGE="Usage: $0 [cpp|rust|image-control] [OPTIONS]
+USAGE="Usage: $0 [cpp|rust|audiobatch|plugins|plugins-cpp|plugins-rust] [OPTIONS]
 
-Build macOS .pkg distribution installers for C++ AudioBatch, Rust AudioBatchRs,
-and the C++ ImageControl and MS Control plugins (Apple Silicon arm64, macOS 15.0+, fixed apple-m1 baseline).
-Writes AudioBatch-<version>.pkg, AudioBatchRs-<version>.pkg, ImageControl-<version>.pkg,
-and MSControl-<version>.pkg to dist/macos/.
-Name cpp or rust to build only that installer, or image-control for only the plugin installers.
+Build the macOS .pkg installers of the C++ and Rust applications and of all plugins
+(Apple Silicon, macOS 15 or newer).
+Name cpp or rust to package only that application, audiobatch for both, or plugins for both versions of the plugins.
+
+This installs the audiobatch-xtask task runner of this checkout with Cargo when it is missing or outdated,
+and runs its package command, which has more options. See: cargo xtask package --help
 
 OPTIONS: All options are optional
     -h | --help
         Display these instructions.
-        After a project name, display the instructions of that project's script.
 
     -o | --output-dir <dir>
-        Directory for the generated .pkg files. Defaults to dist/macos in the repository root.
+        Directory for the installers. Defaults to dist/macos in the repository root,
+        where relative paths start.
 
-    -m | --target-cpu <cpu>
-        Compatibility option. Only 'apple-m1' is accepted. Distribution always targets M1 and newer.
+    -p | --plugin <name>
+        Plugin to package: 'all' (default), 'image-control', or 'ms-control'.
+
+    -F | --formats <format>
+        Plugin formats to include: 'all' (default), 'vst3', 'au', or 'clap' for the Rust plugins.
 
     -c | --clean
-        Clean isolated dist CMake build directories before configuring.
-
-    -r | --reuse
-        Reuse existing dist CMake build directories.
+        Delete the distribution builds first.
 
     -N | --no-build
-        Package existing dist artifacts without rebuilding.
+        Package the existing distribution builds.
 
     -s | --sign
-        Sign payloads with Developer ID Application and .pkg files with Developer ID Installer.
+        Sign the payloads and the installers with a Developer ID.
 
     -z | --notarize
-        Implies --sign, submits signed .pkg files to Apple's notary service, and staples tickets.
+        Implies --sign, submits each installer to Apple's notary service while the others still build,
+        and staples the tickets at the end.
 
     -v | --verbose
         Display commands being executed.
+
+    Any other option is passed on to cargo xtask package.
 "
 
-# Split the optional project name from the options passed on to the project scripts.
-parse_arguments() {
-    parse_project_arguments package-macos.sh true "$@"
-}
-
-# Package the selected projects, then the plugins unless a single application was named.
+# Packages only after Bash has parsed the complete entry point.
 package_projects() {
-    parse_arguments "$@"
+    parse_package_arguments "$@"
     if [ "$BASH_PLATFORM" != mac ]; then
-        print_error_and_exit "macOS .pkg packaging is only supported on macOS."
+        print_error_and_exit "The .pkg installers require macOS. Use package-windows.sh on Windows."
     fi
-    run_project_scripts package-macos.sh "${PROJECT_ARGUMENTS[@]}"
-    if [ "$PROJECT_SCOPE" = cpp ] || [ "$PROJECT_SCOPE" = rust ]; then
-        return
-    fi
-    print_magenta "Running plugins/package-macos.sh ${PROJECT_ARGUMENTS[*]}"
-    "$REPO_ROOT/plugins/package-macos.sh" "${PROJECT_ARGUMENTS[@]}"
+    install_xtask
+    run_xtask package "${PACKAGE_ARGUMENTS[@]}"
 }
 
 package_projects "$@"

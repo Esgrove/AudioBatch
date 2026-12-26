@@ -49,6 +49,7 @@ Use `--debug` for Debug application builds and each command's `--help` for its o
 `cargo xtask package` builds the distribution installers of both applications
 and of the C++ and Rust versions of ImageControl and MS Control.
 It detects the platform, and `--scope`, `--plugin`, and `--formats` limit what it packages.
+`./package-macos.sh` and `./package-windows.sh` call it, for example `./package-macos.sh plugins-rust`.
 On macOS, these are Apple Silicon `.pkg` installers in `dist/macos/` with customizable App/CLI
 and VST3/Audio Unit checkboxes, with CLAP for the Rust plugins, supporting `--sign` and `--notarize`.
 Distribution has a fixed `apple-m1` baseline. Local builds remain native.

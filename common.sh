@@ -162,55 +162,25 @@ install_xtask() {
     fi
 }
 
-# Parse root wrapper scope and help once, leaving project-specific options intact for their own parsers.
-# The first two arguments select the child script and whether the wrapper exposes the independent plugin.
-# Parsed output variables are consumed by the root wrapper that sources this library.
-# shellcheck disable=SC2034
-parse_project_arguments() {
-    local script="$1" allow_plugin="$2" argument
-    shift 2
-    PROJECT_SCOPE=all
-    PROJECTS=(cpp rust)
+# Translate the arguments of the packaging scripts into PACKAGE_ARGUMENTS for the package command of the task runner.
+# The optional first argument names the project.
+# -p and -F are the short options of these scripts for the ones that the task runner calls -P and -f.
+parse_package_arguments() {
+    PACKAGE_ARGUMENTS=()
     case "${1:-}" in
-        cpp | rust)
-            PROJECT_SCOPE="$1"
-            PROJECTS=("$1")
+        cpp | rust | audiobatch | plugins | plugins-cpp | plugins-rust | image-control)
+            PACKAGE_ARGUMENTS=(--scope "$1")
             shift
             ;;
-        plugins | image-control)
-            if [ "$allow_plugin" = true ]; then
-                PROJECT_SCOPE=plugins
-                PROJECTS=()
-                shift
-            fi
-            ;;
     esac
-    PROJECT_ARGUMENTS=("$@")
-    PROJECT_CHECK=false
+    local argument
     for argument in "$@"; do
         case "$argument" in
-            -c | --check)
-                PROJECT_CHECK=true
-                ;;
-            -h | --help)
-                case "$PROJECT_SCOPE" in
-                    all) print_usage_and_exit 0 ;;
-                    plugins) "$REPO_ROOT/plugins/$script" --help ;;
-                    *) "$REPO_ROOT/$PROJECT_SCOPE/$script" "$@" ;;
-                esac
-                exit 0
-                ;;
+            -h | --help) print_usage_and_exit 0 ;;
+            -p) PACKAGE_ARGUMENTS+=(--plugin) ;;
+            -F) PACKAGE_ARGUMENTS+=(--formats) ;;
+            *) PACKAGE_ARGUMENTS+=("$argument") ;;
         esac
-    done
-}
-
-# Execute the selected applications after parsing, stopping at the first failed child script.
-run_project_scripts() {
-    local script="$1" project
-    shift
-    for project in "${PROJECTS[@]}"; do
-        print_magenta "Running $project/$script $*"
-        "$REPO_ROOT/$project/$script" "$@"
     done
 }
 
