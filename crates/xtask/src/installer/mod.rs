@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail, ensure};
 
-use crate::apple::{self, Identities, Signed};
+use crate::apple::{self, Identities, Signed, Submission};
 use crate::bundle::{self, BuildContext, FormatSelection, PluginFormat};
 use crate::cargo::{Distribution, PLUGIN_PACKAGES};
 use crate::cmake::Workspace;
@@ -24,6 +24,9 @@ mod windows;
 
 /// Directory of the user guide in a macOS bundle.
 const BUNDLE_RESOURCES: &str = "Contents/Resources";
+
+/// Shared values that name the submitted installers, each a submission id and a path with a space between them.
+const SUBMISSIONS: &str = "AUDIOBATCH_NOTARIZATIONS";
 
 /// Choices of the package subcommand.
 #[derive(Clone, Copy, Debug, Default)]
@@ -354,7 +357,7 @@ pub fn cpp_plugins(session: &Session<'_>, options: Options) -> Result<()> {
 }
 
 /// Packages each selected Rust plugin into an installer of its own.
-/// The installer of the first plugin is finished before the second one builds.
+/// The installer of the first plugin is finished, and submitted for its notarization, before the second one builds.
 ///
 /// # Errors
 ///
@@ -394,6 +397,47 @@ pub fn rust_plugins(session: &Session<'_>, options: Options) -> Result<()> {
         };
         packager.plugin(session, options, &package)?;
     }
+    Ok(())
+}
+
+/// Waits for the notarization of every installer that the packaging tasks of this run submitted,
+/// and staples the tickets.
+/// Apple processes the submissions while the remaining installers still build.
+/// A rejected installer does not keep the others from getting their tickets.
+///
+/// # Errors
+///
+/// Returns every failure when Apple rejects an installer or a ticket cannot be stapled.
+pub fn finish_notarizations(session: &Session<'_>, _options: Options) -> Result<()> {
+    let submissions = session.shared(SUBMISSIONS);
+    if submissions.is_empty() {
+        return session.note("No installer was submitted for notarization");
+    }
+    // The task alone has no submissions to wait for.
+    session.recommend_on_failure("cargo xtask package --no-build --notarize");
+    let mut failures = Vec::new();
+    for value in submissions {
+        let (id, path) = value.split_once(' ').context("A submission has an id and a path")?;
+        let submission = Submission {
+            id: id.to_owned(),
+            artifact: PathBuf::from(path),
+        };
+        match apple::finish_notarization(session, &submission) {
+            Ok(()) => session.summarize(&format!("Notarized {path}")),
+            Err(error) => failures.push(format!("{error:#}")),
+        }
+    }
+    ensure!(failures.is_empty(), "{}", failures.join("\n"));
+    Ok(())
+}
+
+/// Submits an installer for its notarization, which [`finish_notarizations`] completes at the end of the run.
+fn submit_installer(session: &Session<'_>, installer: &Path) -> Result<()> {
+    let submission = apple::submit(session, installer)?;
+    session.share(
+        SUBMISSIONS,
+        format!("{} {}", submission.id, submission.artifact.display()),
+    );
     Ok(())
 }
 

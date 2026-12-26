@@ -12,7 +12,7 @@ use crate::paths::slashed;
 use crate::session::{Output, Session};
 use crate::user_guide;
 
-use super::{Application, BUNDLE_RESOURCES, PackageOptions, PluginPackage};
+use super::{Application, BUNDLE_RESOURCES, PackageOptions, PluginPackage, submit_installer};
 
 /// Size of the logo in the installer window, in points.
 const LOGO_SIZE: u32 = 120;
@@ -109,7 +109,7 @@ impl Stage {
 ///
 /// # Errors
 ///
-/// Returns an error when staging, signing, packaging, or the notarization fails.
+/// Returns an error when staging, signing, packaging, or the submission for the notarization fails.
 pub fn package_application(
     session: &Session<'_>,
     tools: &Tools,
@@ -179,7 +179,7 @@ pub fn package_application(
 ///
 /// # Errors
 ///
-/// Returns an error when staging, signing, packaging, or the notarization fails.
+/// Returns an error when staging, signing, packaging, or the submission for the notarization fails.
 pub fn package_plugin(
     session: &Session<'_>,
     tools: &Tools,
@@ -282,7 +282,8 @@ fn package_command(session: &Session<'_>, root: &Path, choice: &Choice, version:
         .args(["--version", version, "--install-location", "/"])
 }
 
-/// Assembles the installer from the component packages, signs it with an installer certificate, and notarizes it.
+/// Assembles the installer from the component packages, signs it with an installer certificate,
+/// and submits it for its notarization.
 fn assemble(
     session: &Session<'_>,
     tools: &Tools,
@@ -316,7 +317,7 @@ fn assemble(
         )?;
     }
     if options.notarize {
-        apple::notarize(session, installer)?;
+        submit_installer(session, installer)?;
     }
     if session.executes() {
         ensure!(installer.is_file(), "Installer not found: {path}");

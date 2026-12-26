@@ -1,9 +1,10 @@
 //! Creates, signs, and notarizes macOS app bundles, plugin bundles, and executables.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail, ensure};
 use cli_tools_xtask::{CommandSpec, run_capture};
+use serde_json::Value;
 
 use crate::local_environment::variable;
 use crate::notices::{self, Notices};
@@ -19,6 +20,8 @@ const AD_HOC: &str = "-";
 const ENTITLEMENTS: &str = "assets/macos.entitlements";
 /// The keychain profile that notarytool uses unless `APPLE_NOTARY_PROFILE` names another one.
 const NOTARY_PROFILE: &str = "audiobatch-notary";
+/// The status of a submission that the notary service approved.
+const ACCEPTED: &str = "Accepted";
 /// How to set up signing and notarization.
 const SETUP: &str = "Configure the Apple Developer credentials in the environment or in .env.local:
   APPLE_TEAM_ID=\"YOURTEAMID\"
@@ -47,6 +50,15 @@ pub struct AppBundle<'a> {
     pub identifier: &'a str,
     /// Version of the application.
     pub version: &'a str,
+}
+
+/// An artifact that Apple's notary service has received and processes on its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Submission {
+    /// Id that the service gave the submission.
+    pub id: String,
+    /// The submitted artifact, which gets the ticket.
+    pub artifact: PathBuf,
 }
 
 /// What to sign, since each kind needs different options.
@@ -193,6 +205,16 @@ pub fn create_app_bundle(
 ///
 /// Returns an error when the artifact is not signed, the credentials are missing, or Apple rejects it.
 pub fn notarize(session: &Session<'_>, artifact: &Path) -> Result<()> {
+    finish_notarization(session, &submit(session, artifact)?)
+}
+
+/// Uploads a signed app, plugin, or installer package to Apple's notary service without waiting for the result,
+/// which takes the service minutes. [`finish_notarization`] waits for it.
+///
+/// # Errors
+///
+/// Returns an error when the artifact is not signed, the credentials are missing, or the upload fails.
+pub fn submit(session: &Session<'_>, artifact: &Path) -> Result<Submission> {
     let root = &session.project.root;
     let path = slashed(artifact);
     let extension = artifact.extension().unwrap_or_default().to_string_lossy();
@@ -219,19 +241,60 @@ pub fn notarize(session: &Session<'_>, artifact: &Path) -> Result<()> {
         session.run(&CommandSpec::new("/usr/bin/ditto", root).args(["-c", "-k", "--keepParent", &path, &archive]))?;
         archive
     };
-    session.run_private(
-        &CommandSpec::new("xcrun", root)
-            .args(["notarytool", "submit", &submission])
-            .args(notary_credentials(root)?)
-            .arg("--wait"),
+    let output = session.query_private(
+        &notarytool(root, "submit", &submission)?,
         &format!("Submitting {path} to the Apple notary service"),
     )?;
+    let id = if session.executes() {
+        let id = report_field(&output, "id")
+            .with_context(|| format!("The notary service returned no submission id for {path}"))?;
+        session.note(&format!("Submitted {path} as {id}"))?;
+        id
+    } else {
+        "submission-id".to_owned()
+    };
+    Ok(Submission {
+        id,
+        artifact: artifact.to_path_buf(),
+    })
+}
+
+/// Waits until Apple's notary service has processed a submission, staples the ticket,
+/// and lets Gatekeeper assess the applications and packages.
+///
+/// # Errors
+///
+/// Returns an error when the result cannot be read, or with Apple's log when the service rejected the artifact.
+pub fn finish_notarization(session: &Session<'_>, submission: &Submission) -> Result<()> {
+    let root = &session.project.root;
+    let Submission { id, artifact } = submission;
+    let path = slashed(artifact);
+    let output = session
+        .query_private(
+            &notarytool(root, "wait", id)?,
+            &format!("Waiting for the notarization of {path}"),
+        )
+        .with_context(|| format!("The notarization {id} of {path} has no result yet"))?;
+    if session.executes() {
+        let status = report_field(&output, "status").unwrap_or_else(|| "unknown".to_owned());
+        if status != ACCEPTED {
+            let log = session
+                .query_private(
+                    &CommandSpec::new("xcrun", root)
+                        .args(["notarytool", "log", id])
+                        .args(notary_credentials(root)?),
+                    &format!("Reading the notarization log of {path}"),
+                )
+                .unwrap_or_else(|error| format!("{error:#}"));
+            bail!("The notarization {id} of {path} ended with the status {status}:\n{log}");
+        }
+    }
     for action in ["staple", "validate"] {
         session.run(&CommandSpec::new("xcrun", root).args(["stapler", action, &path]))?;
     }
-    let assessment = match extension.as_ref() {
-        "pkg" => "install",
-        "app" => "execute",
+    let assessment = match artifact.extension().and_then(|extension| extension.to_str()) {
+        Some("pkg") => "install",
+        Some("app") => "execute",
         _ => return Ok(()),
     };
     session.run(&CommandSpec::new("spctl", root).args(["--assess", "-vv", "--type", assessment, &path]))
@@ -244,6 +307,20 @@ pub fn notarize(session: &Session<'_>, artifact: &Path) -> Result<()> {
 /// Returns an error when it is malformed.
 pub fn lint_plist(session: &Session<'_>, path: &Path) -> Result<()> {
     session.run(&CommandSpec::new("plutil", &session.project.root).args(["-lint", "-s", &slashed(path)]))
+}
+
+/// Returns the notarytool command that reports the result of an action as JSON.
+fn notarytool(root: &Path, action: &str, subject: &str) -> Result<CommandSpec> {
+    Ok(CommandSpec::new("xcrun", root)
+        .args(["notarytool", action, subject])
+        .args(["--output-format", "json"])
+        .args(notary_credentials(root)?))
+}
+
+/// Reads a text field of a notarytool report.
+fn report_field(report: &str, name: &str) -> Option<String> {
+    let report: Value = serde_json::from_str(report).ok()?;
+    report.get(name)?.as_str().map(str::to_owned)
 }
 
 /// Returns the notarytool options for the app-specific password or the keychain profile.
@@ -343,7 +420,7 @@ fn info_plist(app: AppBundle<'_>, layered_icon: bool) -> String {
 mod test_signing {
     use std::path::{Path, PathBuf};
 
-    use super::{AppBundle, Identities, Signed, actool_major_version, info_plist, sign};
+    use super::{AppBundle, Identities, Signed, actool_major_version, info_plist, report_field, sign};
     use crate::paths::{Platform, Project};
     use crate::session::Session;
 
@@ -394,6 +471,15 @@ mod test_signing {
         assert!(info_plist(app, true).contains("<key>CFBundleIconName</key>\n    <string>icon_mac</string>"));
         assert!(!info_plist(app, false).contains("CFBundleIconName"));
         assert!(info_plist(app, false).contains("<key>CFBundleVersion</key>\n    <string>1.2.3</string>"));
+    }
+
+    #[test]
+    fn the_fields_of_a_notarytool_report_are_read() {
+        let report = r#"{"id": "2efe2717", "status": "Accepted", "message": "Processing complete"}"#;
+        assert_eq!(report_field(report, "id").as_deref(), Some("2efe2717"));
+        assert_eq!(report_field(report, "status").as_deref(), Some("Accepted"));
+        assert_eq!(report_field(report, "path"), None);
+        assert_eq!(report_field("Error: HTTP status code: 401", "id"), None);
     }
 
     #[test]

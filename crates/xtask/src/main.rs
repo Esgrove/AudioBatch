@@ -132,7 +132,7 @@ mod test_task_file {
     use crate::options::Options;
 
     /// Groups the task file defines, each of which must list at least one task.
-    const GROUPS: [&str; 23] = [
+    const GROUPS: [&str; 24] = [
         "check",
         "build-debug",
         "build-release",
@@ -155,6 +155,7 @@ mod test_task_file {
         "all-checks",
         "prerequisites",
         "package",
+        "notarize",
         "update",
     ];
 
@@ -211,6 +212,22 @@ mod test_task_file {
                 );
             }
         }
+    }
+
+    /// The installers of each selected project are submitted before the only task that waits for Apple.
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_notarized_package_ends_with_the_notarization() {
+        let packages = ["package-cpp", "package-rust", "package-plugins", "package-plugins-rust"];
+        let mut tasks = resolve(&["package", "notarize"]);
+        tasks.sort_unstable();
+        let mut expected = [&packages[..], &["notarize-installers"]].concat();
+        expected.sort_unstable();
+        assert_eq!(tasks, expected);
+        assert!(!resolve(&["package"]).contains(&"notarize-installers".to_owned()));
+        let task_file = TaskFile::load(&task_file_path()).expect("xtask.toml parses");
+        let notarization = task_file.tasks.iter().find(|task| task.id == "notarize-installers");
+        assert_eq!(notarization.expect("the task exists").after, packages);
     }
 
     #[test]

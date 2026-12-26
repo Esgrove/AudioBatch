@@ -202,7 +202,8 @@ pub struct PackageArguments {
     /// The certificates come from the environment or `.env.local`
     #[arg(short, long)]
     sign: bool,
-    /// Sign the installers, submit them to Apple's notary service, and staple the tickets, on macOS
+    /// Sign the installers, submit each to Apple's notary service as soon as it is built,
+    /// and staple the tickets at the end, on macOS
     #[arg(short = 'z', long)]
     notarize: bool,
     /// Options of the task runner.
@@ -399,7 +400,11 @@ impl PackageArguments {
             },
             ..self.runner.options()
         };
-        runner(options).run_with_args(&self.runner.arguments(&["package"]))
+        let mut tasks = vec!["package"];
+        if self.notarize {
+            tasks.push("notarize");
+        }
+        runner(options).run_with_args(&self.runner.arguments(&tasks))
     }
 }
 

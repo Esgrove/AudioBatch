@@ -193,6 +193,9 @@ Develop on either macOS or Windows, and require only the checks that the current
 - On macOS it builds non-relocatable Apple Silicon `.pkg` installers (`arm64`, macOS 15+, `apple-m1` baseline).
   Each installer exposes customizable App/CLI or plugin format choices,
   with optional Developer ID `--sign` and `--notarize` modes, while local builds and installations remain `native`.
+  With `--notarize`, each packaging task submits its installers without waiting and releases its build locks,
+  so Apple processes them while the others still build.
+  The `notarize-installers` task then waits for all results and staples the tickets.
   `package-macos.sh` and the scripts of that name in `cpp/`, `rust/`, and `plugins/` are the previous implementation.
   They stay only until a signed and notarized package of `cargo xtask package` has been checked on a Mac,
   so do not extend them.

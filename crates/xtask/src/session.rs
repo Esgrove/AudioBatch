@@ -3,7 +3,7 @@
 use std::fs::File;
 use std::path::Path;
 use std::process::Command;
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 
 use anyhow::{Context as _, Result, ensure};
 use cli_tools_xtask::{CommandSpec, TaskContext, run_capture};
@@ -111,7 +111,7 @@ impl<'a> Session<'a> {
             Sink::Record(commands) => {
                 commands
                     .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .unwrap_or_else(PoisonError::into_inner)
                     .push(command.clone());
                 Ok(())
             }
@@ -238,6 +238,43 @@ impl<'a> Session<'a> {
         Ok(())
     }
 
+    /// Returns the output of a command whose arguments can hold a password, so only `description` is logged.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error, without the arguments, when the command cannot start or fails.
+    pub fn query_private(&self, command: &CommandSpec, description: &str) -> Result<String> {
+        if !self.executes() {
+            return self.run_private(command, description).map(|()| String::new());
+        }
+        self.note(description)?;
+        let output = run_capture(command)?;
+        ensure!(
+            output.success,
+            "{} failed:\n{}{}",
+            command.program,
+            output.stderr,
+            output.stdout
+        );
+        Ok(output.stdout)
+    }
+
+    /// Adds a value to a list that later tasks read. A run in the terminal has no later tasks.
+    pub fn share(&self, name: &str, value: String) {
+        if let Sink::Task { context, .. } = &self.sink {
+            let mut shared = context.shared.lock().unwrap_or_else(PoisonError::into_inner);
+            shared.variables.entry(name.to_owned()).or_default().push(value);
+        }
+    }
+
+    /// Returns the values that earlier tasks shared under a name.
+    pub fn shared(&self, name: &str) -> Vec<String> {
+        match &self.sink {
+            Sink::Task { context, .. } => context.variable(name).unwrap_or_default(),
+            Sink::Terminal | Sink::Record(_) => Vec::new(),
+        }
+    }
+
     /// Returns a value that an earlier task set for the later ones.
     pub fn variable(&self, name: &str) -> Option<String> {
         match &self.sink {
@@ -268,6 +305,13 @@ impl<'a> Session<'a> {
             Sink::Terminal => eprintln!("{message}"),
             Sink::Task { context, .. } => context.add_warning(message),
             Sink::Record(_) => {}
+        }
+    }
+
+    /// Sets the command that the end of the run recommends when this task fails, instead of running the task alone.
+    pub fn recommend_on_failure(&self, command: &str) {
+        if let Sink::Task { context, .. } = &self.sink {
+            context.set_rerun_hint(command);
         }
     }
 

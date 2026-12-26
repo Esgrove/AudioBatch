@@ -89,6 +89,8 @@ Set this up once per Mac:
    and `Developer ID Installer: <org> (<team-id>)`.
 
 Then run `cargo xtask package --notarize`.
+It submits each installer as soon as it is built, keeps building the others while Apple processes it,
+and staples all tickets at the end.
 
 ## Formats And Compatibility
 

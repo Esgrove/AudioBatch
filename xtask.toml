@@ -316,6 +316,10 @@ tasks = [
   "package-plugins-rust",
 ]
 
+[groups.notarize]
+help = "Finish the notarizations that the package tasks of the same run submitted, for the package subcommand"
+tasks = ["notarize-installers"]
+
 [groups.update]
 help = "Update the lockfiles within the current requirements, then run the check group"
 tasks = [
@@ -601,6 +605,20 @@ after = ["package-rust"]
 locks = ["cargo-target"]
 require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
 builtin = "package-plugins-rust"
+
+# The packaging tasks only submit their installers, so Apple processes them while the others still build.
+# The package subcommand adds this task with its notarize option.
+[tasks.notarize-installers]
+label = "Notarization of the installers"
+scopes = ["cpp", "rust", "plugins-cpp", "plugins-rust"]
+platforms = ["macos"]
+after = [
+  "package-cpp",
+  "package-rust",
+  "package-plugins",
+  "package-plugins-rust",
+]
+builtin = "notarize-installers"
 
 [tasks.build-plugins-rust-release]
 label = "Rust plugins Release packages"
