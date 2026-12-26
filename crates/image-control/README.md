@@ -188,8 +188,15 @@ Installed AU validation registers and checks the distinct `aufx / Egir / Esgr`
 and `aufx / Emsr / Esgr` components with strict auval.
 It fails when another installed component declares the same codes, and runs auval without `DYLD_*` or `LD_*` variables.
 `./scripts/reset_au_cache.sh` clears stale macOS, Logic, and REAPER Audio Unit caches during development.
+
+`cargo xtask package --scope plugins-rust` builds an installer for each plugin,
+`dist/macos/ImageControlRS-<version>.pkg` with VST3, CLAP, and Audio Unit choices
+or `dist/windows/ImageControlRS-<version>-x64-setup.exe` with VST3 and CLAP components.
+Their distribution build has the same CPU baselines as the C++ installers and requires cargo-about.
+`--formats` selects one format, `--sign` signs, and `--notarize` also notarizes on macOS.
+
 Build-tree tests load the exact artifacts without installation or registrar changes.
-Local macOS signing is ad-hoc, not Developer ID signing or notarization.
+Local macOS signing without these options is ad-hoc, not Developer ID signing or notarization.
 
 ## Scope and limitations
 

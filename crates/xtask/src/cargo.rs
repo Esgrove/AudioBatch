@@ -3,12 +3,14 @@
 //! Cargo compiles a dependency again for every other set of features that a selection leads to,
 //! so different selections for the same crates would multiply the build artifacts.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use anyhow::{Result, bail};
 use cli_tools_xtask::CommandSpec;
 use serde_json::Value;
 
 use crate::options::Scope;
+use crate::paths::Platform;
 use crate::session::Session;
 
 /// The packages of the Rust plugins. Every other workspace member belongs to the applications.
@@ -21,6 +23,56 @@ pub const PLUGIN_PACKAGES: [&str; 7] = [
     "plugin-shared-framework",
     "plugin-shared-ui",
 ];
+
+/// The Cargo build of the binaries in the installers, which run on every supported machine of a platform.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Distribution {
+    /// Target triple, which also names the directory of the artifacts.
+    triple: &'static str,
+    /// Compiler flags in the encoding of `CARGO_ENCODED_RUSTFLAGS`.
+    flags: &'static str,
+}
+
+impl Distribution {
+    /// Returns the build for a platform.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error on a platform without installers.
+    pub fn new(platform: Platform) -> Result<Self> {
+        Ok(match platform {
+            Platform::MacOs => Self {
+                triple: "aarch64-apple-darwin",
+                flags: "-C\x1ftarget-cpu=apple-m1",
+            },
+            Platform::Windows => Self {
+                triple: "x86_64-pc-windows-msvc",
+                flags: "-C\x1ftarget-cpu=x86-64-v3\x1f-C\x1ftarget-feature=+crt-static",
+            },
+            Platform::Other => bail!("Installers are supported only on macOS and Windows"),
+        })
+    }
+
+    /// Returns the arguments that select the profile and the target.
+    pub const fn selection(self) -> [&'static str; 4] {
+        ["--profile", "dist", "--target", self.triple]
+    }
+
+    /// Adds the profile, the target, and the compiler flags to a build command.
+    /// The encoded flags replace the native CPU of `.cargo/config.toml`.
+    /// With an explicit target they apply to the shipped binaries and not to the build scripts.
+    pub fn configure(self, build: CommandSpec) -> CommandSpec {
+        build
+            .arg("--locked")
+            .args(self.selection())
+            .env("CARGO_ENCODED_RUSTFLAGS", self.flags)
+    }
+
+    /// Returns the directory of the built artifacts in Cargo's artifact directory.
+    pub fn directory(self, target: &Path) -> PathBuf {
+        target.join(self.triple).join("dist")
+    }
+}
 
 /// Returns a cargo command in the repository root that uses this task's share of the cores.
 pub fn command(session: &Session<'_>, subcommand: &str) -> CommandSpec {

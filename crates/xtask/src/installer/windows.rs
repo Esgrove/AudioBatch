@@ -5,14 +5,14 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail, ensure};
 use cli_tools_xtask::{CommandSpec, find_command, run_capture};
 
-use crate::cpp_plugins::Plugin;
+use crate::bundle::PluginFormat;
 use crate::local_environment::variable;
 use crate::msvc;
-use crate::notices::{FILE_NAME, Notices};
+use crate::notices::FILE_NAME;
 use crate::session::{Output, Session};
 use crate::user_guide;
 
-use super::{Application, PackageOptions};
+use super::{Application, PackageOptions, PluginPackage};
 
 /// The oldest compiler that supports the settings of the installer scripts.
 const INNO_SETUP_VERSION: u32 = 7;
@@ -28,6 +28,18 @@ pub struct Tools {
     compiler: PathBuf,
     /// Definition of the sign tool that the installer scripts use. It can hold a password.
     sign_tool: Option<String>,
+}
+
+/// What the compiler needs to know about a product.
+struct Product<'a> {
+    /// Name of the installer script, which also starts the name of the installer.
+    name: &'a str,
+    /// Version of the product and its installer.
+    version: &'a str,
+    /// Text after the version in the name of the installer.
+    suffix: &'a str,
+    /// Further definitions for the script.
+    definitions: &'a [String],
 }
 
 impl Tools {
@@ -80,10 +92,16 @@ pub fn package_application(
             Output::Standard,
         )?;
     }
-    compile(session, tools, options, application.name, &application.version, stage)
+    let product = Product {
+        name: application.name,
+        version: &application.version,
+        suffix: "",
+        definitions: &[],
+    };
+    compile(session, tools, options, &product, stage)
 }
 
-/// Stages a plugin as the single file that Windows hosts load, and compiles its installer.
+/// Stages each format of a plugin as the single file that Windows hosts load, and compiles its installer.
 ///
 /// # Errors
 ///
@@ -92,38 +110,64 @@ pub fn package_plugin(
     session: &Session<'_>,
     tools: &Tools,
     options: PackageOptions,
-    plugin: Plugin,
-    version: &str,
-    bundle: &Path,
-    notices: Option<&Notices>,
+    plugin: &PluginPackage,
 ) -> Result<()> {
-    let file = format!("{}.vst3", plugin.name);
-    let binary = bundle.join("Contents/x86_64-win").join(&file);
-    verify_static_runtime(session, &[&binary])?;
     let stage = tempfile::tempdir()?;
+    let mut definitions = Vec::new();
+    let mut suffix = String::new();
+    for (format, bundle) in &plugin.bundles {
+        let extension = format.extension();
+        let file = format!("{}.{extension}", plugin.name);
+        let (binary, definition) = match format {
+            PluginFormat::Vst3 => (bundle.join("Contents/x86_64-win").join(&file), "-dIncludeVst3"),
+            PluginFormat::Clap => (bundle.clone(), "-dIncludeClap"),
+            PluginFormat::AudioUnit => bail!("Audio Units require macOS"),
+        };
+        verify_static_runtime(session, &[&binary])?;
+        if session.executes() {
+            std::fs::copy(&binary, stage.path().join(&file))
+                .with_context(|| format!("Built plugin not found: {}", binary.display()))?;
+        }
+        definitions.push(definition.to_owned());
+        if plugin.partial {
+            suffix = format!("-{extension}");
+        }
+    }
+    if !suffix.is_empty() {
+        definitions.push(format!("-dPackageSuffix={suffix}"));
+    }
     if session.executes() {
-        std::fs::copy(&binary, stage.path().join(&file))
-            .with_context(|| format!("Built VST3 not found: {}", binary.display()))?;
         plugin
             .guide
             .copy_into(&session.project.root, &stage.path().join("guide"))?;
     }
-    if let Some(notices) = notices {
+    if let Some(notices) = &plugin.notices {
         notices.write(&stage.path().join("licenses").join(FILE_NAME))?;
     }
-    compile(session, tools, options, plugin.target, version, stage.path())
+    let product = Product {
+        name: plugin.installer,
+        version: &plugin.version,
+        suffix: &suffix,
+        definitions: &definitions,
+    };
+    compile(session, tools, options, &product, stage.path())
 }
 
-/// Compiles the installer script of a product, whose name also starts the name of the installer.
+/// Compiles the installer script of a product.
 fn compile(
     session: &Session<'_>,
     tools: &Tools,
     options: PackageOptions,
-    product: &str,
-    version: &str,
+    product: &Product<'_>,
     stage: &Path,
 ) -> Result<()> {
-    let installer = options.installer(session, &format!("{product}-{version}-x64-setup.exe"))?;
+    let Product {
+        name,
+        version,
+        suffix,
+        definitions,
+    } = product;
+    let installer = options.installer(session, &format!("{name}-{version}{suffix}-x64-setup.exe"))?;
     let output = installer.parent().context("An installer has a directory")?;
     let root = &session.project.root;
     let mut command = CommandSpec::new(tools.compiler.to_string_lossy(), root).args([
@@ -133,13 +177,14 @@ fn compile(
         format!("-dOutputDir={}", output.display()),
         format!("-dRepoRoot={}", root.display()),
     ]);
+    command = command.args(definitions.iter().cloned());
     if let Some(sign_tool) = &tools.sign_tool {
         command = command.arg("-dSign").arg(format!("-s{sign_tool}"));
     }
-    let script = root.join(format!("installer/windows/{product}.iss"));
+    let script = root.join(format!("installer/windows/{name}.iss"));
     session.run_private(
         &command.arg(script.to_string_lossy()),
-        &format!("Compiling the installer of {product} {version}"),
+        &format!("Compiling the installer of {name} {version}"),
     )?;
     if session.executes() {
         ensure!(installer.is_file(), "Installer not found: {}", installer.display());

@@ -7,6 +7,7 @@ use super::{
     Architecture, BuildContext, FormatSelection, IMAGE_CONTROL, MS_CONTROL, PluginFormat, build_commands, package,
     package_version, products,
 };
+use crate::cargo::Distribution;
 use crate::options::{BuildType, PluginSelection};
 use crate::paths::{Platform, Project, slashed};
 use crate::session::Session;
@@ -21,6 +22,7 @@ fn context(directory: &Path, platform: Platform, build_type: BuildType) -> Build
         platform,
         architecture: Architecture::Arm64,
         build_type,
+        distribution: None,
     }
 }
 
@@ -248,6 +250,42 @@ fn au_commands_match_the_rust_build_and_sibling_cmake_contract() {
             ]
         );
     }
+}
+
+/// The build for the installers never uses or replaces the artifacts of a local Release build.
+#[test]
+fn the_distribution_has_its_own_baseline_and_directories() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let context = BuildContext {
+        distribution: Some(Distribution::new(Platform::MacOs).expect("macOS has installers")),
+        ..context(directory.path(), Platform::MacOs, BuildType::Release)
+    };
+    let formats = FormatSelection::All.formats(Platform::MacOs).expect("formats");
+    let [cargo, configure, _] = &build_commands(&context, &formats)[..] else {
+        panic!("expected a Cargo build and two CMake commands");
+    };
+    assert!(
+        cargo
+            .args
+            .ends_with(&["--profile", "dist", "--target", "aarch64-apple-darwin"].map(str::to_owned))
+    );
+    assert!(!cargo.args.contains(&"--release".to_owned()));
+    assert_eq!(cargo.env_set["CARGO_ENCODED_RUSTFLAGS"], "-C\x1ftarget-cpu=apple-m1");
+    let archive = context
+        .target
+        .join("aarch64-apple-darwin/dist/libimage_control_plugin_rs.a");
+    for required in [
+        format!("-DIMAGE_CONTROL_RUST_LIBRARY={}", archive.display()),
+        "-DIMAGE_CONTROL_AU_BUILD_TESTS=OFF".to_owned(),
+        "-DCMAKE_BUILD_TYPE=Release".to_owned(),
+    ] {
+        assert!(configure.args.contains(&required), "missing CMake argument: {required}");
+    }
+    assert_eq!(context.au_build(), context.target.join("image-control-au/arm64/dist"));
+    assert_eq!(
+        context.bundle(PluginFormat::Clap),
+        context.target.join("bundled-dist/ImageControl RS.clap")
+    );
 }
 
 /// VST3 and CLAP builds never invoke `CMake` on either supported platform.

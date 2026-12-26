@@ -5,9 +5,11 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail};
 use cli_tools_xtask::CommandSpec;
 
+use crate::cargo::Distribution;
 use crate::options::{BuildType, PluginSelection};
 use crate::paths::{Platform, Project, slashed};
 use crate::session::Session;
+use crate::user_guide::{self, Guide};
 
 mod package;
 #[cfg(test)]
@@ -22,6 +24,9 @@ pub const IMAGE_CONTROL: Product = Product {
     bundle_id: "com.esgrove.imagecontrol-rs-own",
     audio_unit: "image-control",
     audio_unit_subtype: "Egir",
+    installer: "ImageControlRS",
+    installer_id: "com.esgrove.imagecontrol-rs",
+    guide: user_guide::IMAGE_CONTROL,
 };
 /// `MS Control RS`.
 const MS_CONTROL: Product = Product {
@@ -32,6 +37,9 @@ const MS_CONTROL: Product = Product {
     bundle_id: "com.esgrove.mscontrol-rs",
     audio_unit: "ms-control",
     audio_unit_subtype: "Emsr",
+    installer: "MSControlRS",
+    installer_id: "com.esgrove.mscontrol-rs",
+    guide: user_guide::MS_CONTROL,
 };
 /// Every plugin that the bundler packages.
 const PRODUCTS: [Product; 2] = [IMAGE_CONTROL, MS_CONTROL];
@@ -57,6 +65,12 @@ pub struct Product {
     pub audio_unit: &'static str,
     /// Component subtype of the Audio Unit.
     pub audio_unit_subtype: &'static str,
+    /// Start of the installer's file name, and the name of its Windows script.
+    pub installer: &'static str,
+    /// Start of the package ids in the macOS installer.
+    pub installer_id: &'static str,
+    /// User guide that the installer adds.
+    pub guide: Guide,
 }
 
 /// Paths and native configuration for packaging one plugin.
@@ -69,13 +83,15 @@ pub struct BuildContext {
     /// Cargo's artifact directory, shared by all formats.
     target: PathBuf,
     /// Plugin package version.
-    version: String,
+    pub version: String,
     /// Native host platform, never a cross-compilation destination.
     platform: Platform,
     /// Native architecture passed explicitly to the AU build.
     architecture: Architecture,
     /// Matching Rust and native wrapper configuration.
     build_type: BuildType,
+    /// Build for the installers, which replaces the profile of the build type and has directories of its own.
+    distribution: Option<Distribution>,
 }
 
 /// The plugin formats to package.
@@ -126,6 +142,24 @@ impl BuildContext {
             platform: project.platform,
             architecture: Architecture::native()?,
             build_type,
+            distribution: None,
+        })
+    }
+
+    /// Describes the build of one plugin for the installers.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the package version cannot be read or the platform has no installers.
+    pub fn distribution(project: &Project, product: Product) -> Result<Self> {
+        Ok(Self {
+            distribution: Some(Distribution::new(project.platform)?),
+            architecture: if project.platform == Platform::MacOs {
+                Architecture::Arm64
+            } else {
+                Architecture::X86_64
+            },
+            ..Self::new(project, product, BuildType::Release)?
         })
     }
 
@@ -149,57 +183,35 @@ impl BuildContext {
             ))
             .arg(format!("-DIMAGE_CONTROL_VERSION={}", self.version))
             // Configure the isolated host without building or running it during packaging.
-            .arg("-DIMAGE_CONTROL_AU_BUILD_TESTS=ON")
+            // The build for the installers has no tests.
+            .arg(format!(
+                "-DIMAGE_CONTROL_AU_BUILD_TESTS={}",
+                if self.distribution.is_some() { "OFF" } else { "ON" }
+            ))
     }
 
     /// Keeps all public format artifacts under the same Cargo target root.
     pub fn bundle(&self, format: PluginFormat) -> PathBuf {
-        self.target
-            .join(match self.build_type {
-                // The tests of a Debug package can run while a Release build replaces its own.
-                BuildType::Debug => "bundled-debug",
-                BuildType::Release => "bundled",
-            })
+        self.bundles()
             .join(format!("{}.{}", self.product.name, format.extension()))
     }
 
-    /// Selects the `CMake` source of `ImageControl RS` without depending on the invoking directory.
-    fn au_source(&self) -> PathBuf {
-        self.workspace.join("crates/plugin-framework/au")
-    }
-
-    /// Separates the native AU configurations of every plugin and profile,
-    /// so a previous profile cannot satisfy another invocation.
-    fn au_build(&self) -> PathBuf {
-        self.target
-            .join(format!("{}-au", self.product.audio_unit))
-            .join(self.architecture.cmake_name())
-            .join(self.build_type.cargo_directory())
-    }
-
-    /// Uses the sibling `CMake` project's stable, explicitly documented bundle output.
-    fn au_bundle(&self) -> PathBuf {
-        self.au_build().join(format!("{}.component", self.product.name))
-    }
-
-    /// Locates only the requested profile's Cargo cdylib, never a previously bundled copy.
-    fn dynamic_library(&self) -> PathBuf {
-        let filename = match self.platform {
-            Platform::MacOs => format!("lib{}.dylib", self.product.library),
-            Platform::Windows | Platform::Other => format!("{}.dll", self.product.library),
-        };
-        self.target.join(self.build_type.cargo_directory()).join(filename)
-    }
-
-    /// Selects the matching-profile static archive consumed by the native macOS AU target.
-    fn static_library(&self) -> PathBuf {
-        self.target
-            .join(self.build_type.cargo_directory())
-            .join(format!("lib{}.a", self.product.library))
+    /// Returns the directory of the finished packages.
+    pub fn bundles(&self) -> PathBuf {
+        self.target.join(match (self.distribution, self.build_type) {
+            (Some(_), _) => "bundled-dist",
+            // The tests of a Debug package can run while a Release build replaces its own.
+            (None, BuildType::Debug) => "bundled-debug",
+            (None, BuildType::Release) => "bundled",
+        })
     }
 
     /// Selects the ABI-prescribed executable path without loading any platform or GUI dependency.
-    fn executable(&self, bundle: &Path, format: PluginFormat) -> Result<PathBuf> {
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the platform does not support the format.
+    pub fn executable(&self, bundle: &Path, format: PluginFormat) -> Result<PathBuf> {
         match (self.platform, format) {
             (Platform::MacOs, _) => Ok(bundle.join("Contents/MacOS").join(self.product.name)),
             (Platform::Windows, PluginFormat::Clap) => Ok(bundle.to_path_buf()),
@@ -217,6 +229,51 @@ impl BuildContext {
             (Platform::Other, _) => bail!("Packaging the Rust plugins supports macOS and Windows"),
         }
     }
+
+    /// Returns the directory of the compiled libraries.
+    fn libraries(&self) -> PathBuf {
+        self.distribution.map_or_else(
+            || self.target.join(self.build_type.cargo_directory()),
+            |distribution| distribution.directory(&self.target),
+        )
+    }
+
+    /// Selects the `CMake` source of `ImageControl RS` without depending on the invoking directory.
+    fn au_source(&self) -> PathBuf {
+        self.workspace.join("crates/plugin-framework/au")
+    }
+
+    /// Separates the native AU configurations of every plugin and profile,
+    /// so a previous profile cannot satisfy another invocation.
+    fn au_build(&self) -> PathBuf {
+        self.target
+            .join(format!("{}-au", self.product.audio_unit))
+            .join(self.architecture.cmake_name())
+            .join(if self.distribution.is_some() {
+                "dist"
+            } else {
+                self.build_type.cargo_directory()
+            })
+    }
+
+    /// Uses the sibling `CMake` project's stable, explicitly documented bundle output.
+    fn au_bundle(&self) -> PathBuf {
+        self.au_build().join(format!("{}.component", self.product.name))
+    }
+
+    /// Locates only the requested profile's Cargo cdylib, never a previously bundled copy.
+    fn dynamic_library(&self) -> PathBuf {
+        let filename = match self.platform {
+            Platform::MacOs => format!("lib{}.dylib", self.product.library),
+            Platform::Windows | Platform::Other => format!("{}.dll", self.product.library),
+        };
+        self.libraries().join(filename)
+    }
+
+    /// Selects the matching-profile static archive consumed by the native macOS AU target.
+    fn static_library(&self) -> PathBuf {
+        self.libraries().join(format!("lib{}.a", self.product.library))
+    }
 }
 
 impl FormatSelection {
@@ -225,7 +282,7 @@ impl FormatSelection {
     /// # Errors
     ///
     /// Rejects an Audio Unit anywhere but on macOS, and every format on an unsupported platform.
-    fn formats(self, platform: Platform) -> Result<Vec<PluginFormat>> {
+    pub fn formats(self, platform: Platform) -> Result<Vec<PluginFormat>> {
         Ok(match (self, platform) {
             (_, Platform::Other) => bail!("Packaging the Rust plugins supports macOS and Windows"),
             (Self::All, Platform::MacOs) => vec![PluginFormat::Vst3, PluginFormat::Clap, PluginFormat::AudioUnit],
@@ -240,7 +297,7 @@ impl FormatSelection {
 
 impl PluginFormat {
     /// Returns the conventional artifact extension without a leading dot.
-    const fn extension(self) -> &'static str {
+    pub const fn extension(self) -> &'static str {
         match self {
             Self::Vst3 => "vst3",
             Self::Clap => "clap",
@@ -319,8 +376,11 @@ fn package_version(manifest: &str) -> Option<&str> {
 fn build_commands(context: &BuildContext, formats: &[PluginFormat]) -> Vec<CommandSpec> {
     let mut cargo = CommandSpec::new("cargo", &context.workspace)
         .env("CARGO_TARGET_DIR", slashed(&context.target))
-        .args(["build", "-p", context.product.package, "--lib"])
-        .args(context.build_type.cargo_arguments().iter().copied());
+        .args(["build", "-p", context.product.package, "--lib"]);
+    cargo = match context.distribution {
+        Some(distribution) => distribution.configure(cargo),
+        None => cargo.args(context.build_type.cargo_arguments().iter().copied()),
+    };
     if context.platform == Platform::MacOs {
         cargo = cargo.env("MACOSX_DEPLOYMENT_TARGET", MINIMUM_MACOS_VERSION);
     }

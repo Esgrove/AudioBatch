@@ -172,14 +172,16 @@ Develop on either macOS or Windows, and require only the checks that the current
   The applications and the plugins embed their page, and the installers copy it.
   Commit the pages with their sources, because `cargo xtask format --check` fails for an outdated page or a broken link.
   Update the guide when a control, a setting, or a calculation that it describes changes.
-- `cargo xtask package` builds the installers of both applications and the C++ plugins in parallel,
-  into `dist/windows/` or `dist/macos/`, with the options `--scope`, `--plugin`, `--sign`, and `--no-build`.
+- `cargo xtask package` builds the installers of both applications and all plugins in parallel,
+  into `dist/windows/` or `dist/macos/`, with the options `--scope`, `--plugin`, `--formats`, `--sign`, and `--no-build`.
+  The Rust plugins get a distribution build of their own in `target/bundled-dist/`,
+  apart from the local builds in `target/bundled/`.
   Every app, CLI, and plugin gets a generated `THIRD-PARTY-NOTICES.txt` from `crates/xtask/src/notices.rs`.
   The Rust notices need [cargo-about](https://github.com/EmbarkStudios/cargo-about) with the `cli` feature,
   configured by the root `about.toml`.
 - On Windows it compiles x64 Inno Setup 7 installers.
   Their product scripts are in `installer/windows/`, one per product, and include the shared settings in `common.iss`.
-  The plugins also include their shared VST3 layout from `plugin.iss`,
+  The plugins also include their shared VST3 and CLAP layout from `plugin.iss`,
   and the applications their shared App/CLI layout and PATH handling from `application.iss`.
   The GUI and the CLI are staged in different directories,
   because Windows ignores the case that separates `AudioBatch.exe` from `audiobatch.exe`.
@@ -189,7 +191,7 @@ Develop on either macOS or Windows, and require only the checks that the current
   and the packaging fails when a binary imports the runtime DLLs.
   `--sign` signs through signtool and ISCC's sign tool.
 - On macOS it builds non-relocatable Apple Silicon `.pkg` installers (`arm64`, macOS 15+, `apple-m1` baseline).
-  Each installer exposes customizable App/CLI or VST3/Audio Unit choices,
+  Each installer exposes customizable App/CLI or plugin format choices,
   with optional Developer ID `--sign` and `--notarize` modes, while local builds and installations remain `native`.
   `package-macos.sh` and the scripts of that name in `cpp/`, `rust/`, and `plugins/` are the previous implementation.
   They stay only until a signed and notarized package of `cargo xtask package` has been checked on a Mac,

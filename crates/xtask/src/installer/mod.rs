@@ -1,4 +1,4 @@
-//! Builds the distributable installers of the applications and the C++ plugins.
+//! Builds the distributable installers of the applications and the plugins.
 //!
 //! The builds target a fixed CPU baseline instead of the CPU of this machine, in directories of their own.
 
@@ -8,12 +8,15 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail, ensure};
 
 use crate::apple::{self, Identities, Signed};
+use crate::bundle::{self, BuildContext, FormatSelection, PluginFormat};
+use crate::cargo::{Distribution, PLUGIN_PACKAGES};
 use crate::cmake::Workspace;
 use crate::cpp_plugins::{self, Plugin};
-use crate::notices::{self, FILE_NAME};
+use crate::notices::{self, FILE_NAME, Notices};
 use crate::options::Options;
 use crate::paths::{CppProject, Generator, Platform};
 use crate::session::Session;
+use crate::user_guide::Guide;
 use crate::{cargo, cpp, rust, user_guide, version};
 
 mod macos;
@@ -35,7 +38,7 @@ pub struct PackageOptions {
     pub sign: bool,
     /// Submits the signed installers to Apple's notary service.
     pub notarize: bool,
-    /// Plugin formats to package on macOS.
+    /// Plugin formats to package.
     pub formats: Formats,
 }
 
@@ -59,7 +62,27 @@ struct Application<'a> {
     stage_bundle: &'a dyn Fn(&Identities, &Path) -> Result<()>,
 }
 
-/// The plugin formats that an installer offers on macOS. Windows has only the VST3.
+/// A built plugin with the formats that its installer offers.
+struct PluginPackage {
+    /// Name of the bundles.
+    name: &'static str,
+    /// Start of the installer's file name, and the name of its Windows script.
+    installer: &'static str,
+    /// Start of the package ids on macOS.
+    identifier: &'static str,
+    /// Version of the plugin and its installer.
+    version: String,
+    /// User guide that the installer adds.
+    guide: Guide,
+    /// Third-party notices, which are missing only while planning commands.
+    notices: Option<Notices>,
+    /// The built formats with their bundles.
+    bundles: Vec<(PluginFormat, PathBuf)>,
+    /// Whether the installer offers only some of the formats that the plugin has on the platform.
+    partial: bool,
+}
+
+/// The plugin formats that an installer offers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum)]
 pub enum Formats {
     /// Every format of the platform.
@@ -67,6 +90,8 @@ pub enum Formats {
     All,
     /// VST3.
     Vst3,
+    /// CLAP, which only the Rust plugins have.
+    Clap,
     /// Audio Unit, on macOS.
     Au,
 }
@@ -98,14 +123,25 @@ impl PackageOptions {
 }
 
 impl Formats {
-    /// Returns the names that JUCE gives the selected formats.
-    fn names(self, platform: Platform) -> Result<Vec<&'static str>> {
+    /// Returns the selected formats of the C++ plugins, which are none for the CLAP.
+    fn cpp(self, platform: Platform) -> Result<Vec<PluginFormat>> {
         Ok(match (self, platform) {
             (Self::Au, platform) if platform != Platform::MacOs => bail!("Audio Units require macOS"),
-            (Self::All, Platform::MacOs) => vec!["VST3", "AU"],
-            (Self::Au, _) => vec!["AU"],
-            _ => vec!["VST3"],
+            (Self::All, Platform::MacOs) => vec![PluginFormat::Vst3, PluginFormat::AudioUnit],
+            (Self::Au, _) => vec![PluginFormat::AudioUnit],
+            (Self::Clap, _) => Vec::new(),
+            _ => vec![PluginFormat::Vst3],
         })
+    }
+
+    /// Returns the selection of the Rust plugins.
+    const fn rust(self) -> FormatSelection {
+        match self {
+            Self::All => FormatSelection::All,
+            Self::Vst3 => FormatSelection::Vst3,
+            Self::Clap => FormatSelection::Clap,
+            Self::Au => FormatSelection::Au,
+        }
     }
 }
 
@@ -133,6 +169,14 @@ impl Packager {
         match self {
             Self::Windows(tools) => windows::package_application(session, tools, options, application),
             Self::MacOs(tools) => macos::package_application(session, tools, options, application, cli_identifier),
+        }
+    }
+
+    /// Packages the formats of a plugin.
+    fn plugin(&self, session: &Session<'_>, options: PackageOptions, plugin: &PluginPackage) -> Result<()> {
+        match self {
+            Self::Windows(tools) => windows::package_plugin(session, tools, options, plugin),
+            Self::MacOs(tools) => macos::package_plugin(session, tools, options, plugin),
         }
     }
 }
@@ -201,32 +245,24 @@ pub fn rust_application(session: &Session<'_>, options: Options) -> Result<()> {
         notices::require_tools()?;
     }
     let project = session.project;
-    let (target, flags) = match project.platform {
-        Platform::MacOs => ("aarch64-apple-darwin", "-C\x1ftarget-cpu=apple-m1"),
-        Platform::Windows => (
-            "x86_64-pc-windows-msvc",
-            "-C\x1ftarget-cpu=x86-64-v3\x1f-C\x1ftarget-feature=+crt-static",
-        ),
-        Platform::Other => bail!("Installers are supported only on macOS and Windows"),
-    };
-    let profile = ["--profile", "dist", "--target", target];
+    let distribution = Distribution::new(project.platform)?;
     if options.clean {
-        session.run(&cargo::command(session, "clean").args(profile))?;
+        session.run(&cargo::command(session, "clean").args(distribution.selection()))?;
     }
     if !options.no_build {
-        // The encoded flags replace the native CPU of .cargo/config.toml.
-        // With an explicit target they apply to the shipped binaries and not to the build scripts.
-        let mut command = cargo::command(session, "build")
-            .arg("--locked")
-            .args(profile)
-            .args(["-p", "audiobatch-cli", "-p", "audiobatch-gui", "--bins"])
-            .env("CARGO_ENCODED_RUSTFLAGS", flags);
+        let mut command = distribution.configure(cargo::command(session, "build")).args([
+            "-p",
+            "audiobatch-cli",
+            "-p",
+            "audiobatch-gui",
+            "--bins",
+        ]);
         if project.platform == Platform::MacOs {
             command = command.env("MACOSX_DEPLOYMENT_TARGET", apple::MINIMUM_VERSION);
         }
         session.run(&command)?;
     }
-    let directory = project.target.join(target).join("dist");
+    let directory = distribution.directory(&project.target);
     let built = |name: &str| directory.join(format!("{name}{}", project.platform.executable_suffix()));
     let gui = built(rust::GUI);
     let cli = built(rust::CLI);
@@ -265,27 +301,34 @@ pub fn cpp_plugins(session: &Session<'_>, options: Options) -> Result<()> {
     let options = options.package;
     let packager = Packager::new(session, options)?;
     let macos = session.project.platform == Platform::MacOs;
-    let formats = options.formats.names(session.project.platform)?;
+    let formats = options.formats.cpp(session.project.platform)?;
+    if formats.is_empty() {
+        return session.note("The C++ plugins have no CLAP");
+    }
+    let names: Vec<&str> = formats.iter().map(|&format| juce_name(format)).collect();
     let mut workspace = distribution_workspace(session, CppProject::Plugins).define("IMAGE_CONTROL_BUILD_TESTS", "OFF");
     if macos {
-        workspace = workspace.define("IMAGE_CONTROL_FORMATS", &formats.join(";"));
+        workspace = workspace.define("IMAGE_CONTROL_FORMATS", &names.join(";"));
     }
     let signed = if macos { "Sign" } else { "" };
     let targets: Vec<String> = plugins
         .iter()
         .flat_map(|plugin| {
-            formats
+            names
                 .iter()
-                .map(move |format| format!("{}_{format}{signed}", plugin.target))
+                .map(move |name| format!("{}_{name}{signed}", plugin.target))
         })
         .collect();
     let targets: Vec<&str> = targets.iter().map(String::as_str).collect();
     build_workspace(session, &workspace, options, &targets)?;
     for plugin in plugins {
         let version = declared_version(session, plugin.version)?;
-        let bundles: Vec<(&str, PathBuf)> = formats
+        let bundles: Vec<(PluginFormat, PathBuf)> = formats
             .iter()
-            .map(|&format| (format, plugin.bundle(&workspace.outputs, "Release", format)))
+            .map(|&format| {
+                let bundle = plugin.bundle(&workspace.outputs, "Release", juce_name(format));
+                (format, bundle)
+            })
             .collect();
         for (_, bundle) in &bundles {
             verify_artifact(session, bundle, &workspace.directory, &version, options.no_build)?;
@@ -294,18 +337,94 @@ pub fn cpp_plugins(session: &Session<'_>, options: Options) -> Result<()> {
             .executes()
             .then(|| notices::cpp_plugin(session.project, plugin.name))
             .transpose()?;
-        match &packager {
-            Packager::Windows(tools) => {
-                for (_, bundle) in &bundles {
-                    windows::package_plugin(session, tools, options, plugin, &version, bundle, notices.as_ref())?;
-                }
-            }
-            Packager::MacOs(tools) => {
-                macos::package_plugin(session, tools, options, plugin, &version, &bundles, notices.as_ref())?;
+        let package = PluginPackage {
+            name: plugin.name,
+            installer: plugin.target,
+            identifier: plugin.identifier,
+            version,
+            guide: plugin.guide,
+            notices,
+            bundles,
+            // The VST3 is the only format of the C++ plugins on Windows.
+            partial: macos && options.formats != Formats::All,
+        };
+        packager.plugin(session, options, &package)?;
+    }
+    Ok(())
+}
+
+/// Packages each selected Rust plugin into an installer of its own.
+/// The installer of the first plugin is finished before the second one builds.
+///
+/// # Errors
+///
+/// Returns an error when a tool is missing, or a build, signing, or packaging step fails.
+pub fn rust_plugins(session: &Session<'_>, options: Options) -> Result<()> {
+    let products = bundle::products(options.build.plugins);
+    let options = options.package;
+    let packager = Packager::new(session, options)?;
+    if session.executes() {
+        notices::require_tools()?;
+    }
+    let contexts = products
+        .map(|product| BuildContext::distribution(session.project, product))
+        .collect::<Result<Vec<_>>>()?;
+    if options.clean {
+        clean_rust_plugins(session, &contexts)?;
+    }
+    for context in contexts {
+        let formats = options.formats.rust().formats(session.project.platform)?;
+        let paths = bundle::run(session, &context, options.formats.rust(), options.no_build)?;
+        for path in &paths {
+            verify_artifact(session, path, &context.bundles(), &context.version, options.no_build)?;
+        }
+        let audio_unit = context
+            .audio_unit_build()
+            .filter(|_| formats.contains(&PluginFormat::AudioUnit));
+        let product = context.product;
+        let package = PluginPackage {
+            name: product.name,
+            installer: product.installer,
+            identifier: product.installer_id,
+            notices: notices::rust_plugin(session, product, audio_unit.as_deref())?,
+            version: context.version,
+            guide: product.guide,
+            bundles: formats.into_iter().zip(paths).collect(),
+            partial: options.formats != Formats::All,
+        };
+        packager.plugin(session, options, &package)?;
+    }
+    Ok(())
+}
+
+/// Deletes the distribution builds of the Rust plugins.
+/// The dependencies stay, because the build of the Rust application shares them.
+fn clean_rust_plugins(session: &Session<'_>, contexts: &[BuildContext]) -> Result<()> {
+    let packages = PLUGIN_PACKAGES.iter().flat_map(|package| ["-p", package]);
+    let distribution = Distribution::new(session.project.platform)?;
+    session.run(
+        &cargo::command(session, "clean")
+            .args(distribution.selection())
+            .args(packages),
+    )?;
+    if session.executes() {
+        for directory in contexts.iter().filter_map(BuildContext::audio_unit_build) {
+            if directory.exists() {
+                std::fs::remove_dir_all(&directory)
+                    .with_context(|| format!("Failed to delete {}", directory.display()))?;
             }
         }
     }
     Ok(())
+}
+
+/// Returns the name that JUCE gives a format.
+const fn juce_name(format: PluginFormat) -> &'static str {
+    match format {
+        PluginFormat::Vst3 => "VST3",
+        PluginFormat::Clap => "CLAP",
+        PluginFormat::AudioUnit => "AU",
+    }
 }
 
 /// Selects the distribution build of a C++ project, whose binaries run on every supported machine
@@ -394,11 +513,13 @@ fn hash_artifact(path: &Path, hasher: &mut DefaultHasher) -> Result<()> {
 
 #[cfg(test)]
 mod test_packages {
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
 
     use anyhow::Result;
 
-    use super::{Formats, PackageOptions, cpp_application, cpp_plugins, rust_application, verify_artifact};
+    use super::{
+        Formats, PackageOptions, cpp_application, cpp_plugins, rust_application, rust_plugins, verify_artifact,
+    };
     use crate::options::{Options, PluginSelection};
     use crate::paths::{Platform, Project};
     use crate::session::Session;
@@ -409,10 +530,12 @@ mod test_packages {
         options: Options,
         package: impl FnOnce(&Session<'_>, Options) -> Result<()>,
     ) -> Vec<String> {
+        // The versions of the Rust plugins come from their manifests, also while only planning commands.
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let project = Project {
-            root: PathBuf::from("/repo"),
+            target: root.join("target"),
+            root,
             platform,
-            target: PathBuf::from("/repo/target"),
         };
         let session = Session::recording(&project, 4);
         package(&session, options).expect("the commands are planned");
@@ -458,6 +581,46 @@ mod test_packages {
         );
         assert!(commands[1].ends_with("--target ImageControl_VST3 MSControl_VST3"));
         assert_eq!(commands.iter().filter(|command| command.contains(".iss")).count(), 2);
+    }
+
+    #[test]
+    fn the_cpp_plugins_have_no_clap() {
+        let options = plugins(PluginSelection::All, Formats::Clap);
+        assert_eq!(plan(Platform::MacOs, options, cpp_plugins), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_rust_plugin_is_packaged_before_the_next_one_builds() {
+        let commands = plan(
+            Platform::MacOs,
+            plugins(PluginSelection::All, Formats::All),
+            rust_plugins,
+        );
+        let position = |text: &str| {
+            let found = commands.iter().position(|command| command.contains(text));
+            found.unwrap_or_else(|| panic!("{text} runs"))
+        };
+        assert!(position("cargo build -p image-control-plugin-rs") < position("/ImageControlRS-"));
+        assert!(position("/ImageControlRS-") < position("cargo build -p ms-control-plugin-rs"));
+        assert!(position("cargo build -p ms-control-plugin-rs") < position("/MSControlRS-"));
+        for package in ["vst3", "clap", "au"] {
+            position(&format!("--identifier com.esgrove.mscontrol-rs.pkg.{package} "));
+        }
+    }
+
+    #[test]
+    fn the_windows_installer_of_a_rust_plugin_gets_the_selected_formats() {
+        let compiled = |formats: Formats| {
+            let options = plugins(PluginSelection::MsControl, formats);
+            let mut commands = plan(Platform::Windows, options, rust_plugins);
+            commands.retain(|command| command.contains("MSControlRS.iss"));
+            assert_eq!(commands.len(), 1);
+            commands.remove(0)
+        };
+        let all = compiled(Formats::All);
+        assert!(all.contains("-dIncludeVst3 -dIncludeClap") && !all.contains("-dPackageSuffix"));
+        let clap = compiled(Formats::Clap);
+        assert!(clap.contains("-dIncludeClap -dPackageSuffix=-clap") && !clap.contains("-dIncludeVst3"));
     }
 
     #[test]

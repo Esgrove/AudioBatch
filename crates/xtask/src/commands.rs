@@ -189,7 +189,7 @@ pub struct PackageArguments {
     /// Package only this plugin
     #[arg(short = 'P', long, value_enum, default_value_t)]
     plugin: PluginSelection,
-    /// Plugin formats to include on macOS
+    /// Plugin formats to include. Only the Rust plugins have a CLAP, and only macOS has Audio Units
     #[arg(short, long, value_enum, default_value_t)]
     formats: Formats,
     /// Delete the distribution builds first
@@ -249,7 +249,7 @@ pub enum Command {
     Parity(ParityArguments),
     /// Install both applications and all plugins for this user, or the projects of a scope, after building them
     Install(InstallArguments),
-    /// Build the installers of both applications and the C++ plugins for distribution, or of the projects of a scope
+    /// Build the installers of both applications and all plugins for distribution, or of the projects of a scope
     Package(PackageArguments),
     /// Bump the version of the applications or of a plugin, by default the patch version of both applications
     Bump(BumpArguments),

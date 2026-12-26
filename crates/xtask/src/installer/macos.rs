@@ -7,13 +7,12 @@ use anyhow::{Result, ensure};
 use cli_tools_xtask::{CommandSpec, require_command};
 
 use crate::apple::{self, Identities, Signed};
-use crate::cpp_plugins::Plugin;
-use crate::notices::Notices;
+use crate::bundle::PluginFormat;
 use crate::paths::slashed;
 use crate::session::{Output, Session};
 use crate::user_guide;
 
-use super::{Application, BUNDLE_RESOURCES, PackageOptions};
+use super::{Application, BUNDLE_RESOURCES, PackageOptions, PluginPackage};
 
 /// Size of the logo in the installer window, in points.
 const LOGO_SIZE: u32 = 120;
@@ -176,7 +175,7 @@ pub fn package_application(
     assemble(session, tools, options, &stage, &distribution, &installer)
 }
 
-/// Packages the selected formats of a plugin, whose JUCE names come with the built bundles.
+/// Packages the formats of a plugin, each as a choice of its own.
 ///
 /// # Errors
 ///
@@ -185,52 +184,54 @@ pub fn package_plugin(
     session: &Session<'_>,
     tools: &Tools,
     options: PackageOptions,
-    plugin: Plugin,
-    version: &str,
-    bundles: &[(&str, PathBuf)],
-    notices: Option<&Notices>,
+    plugin: &PluginPackage,
 ) -> Result<()> {
+    let PluginPackage {
+        name,
+        installer,
+        identifier,
+        version,
+        ..
+    } = plugin;
     let stage = Stage::new(session)?;
     let mut choices = Vec::new();
-    for (format, bundle) in bundles {
-        let audio_unit = *format == "AU";
-        let (id, title, extension, directory) = if audio_unit {
-            ("au", "Audio Unit", "component", "Components")
-        } else {
-            ("vst3", "VST3", "vst3", "VST3")
+    for (format, bundle) in &plugin.bundles {
+        let (id, title, directory) = match format {
+            PluginFormat::Vst3 => ("vst3", "VST3", "VST3"),
+            PluginFormat::Clap => ("clap", "CLAP", "CLAP"),
+            PluginFormat::AudioUnit => ("au", "Audio Unit", "Components"),
         };
-        let file = format!("{}.{extension}", plugin.name);
+        let file = format!("{name}.{}", format.extension());
         let directory = format!("Library/Audio/Plug-Ins/{directory}");
         let choice = Choice {
             id,
-            title: format!("{} {title}", plugin.name),
+            title: format!("{name} {title}"),
             description: format!("Install {file} into /{directory}."),
-            package: format!("{}.pkg.{id}", plugin.identifier),
-            file: format!("{}-{id}.pkg", plugin.target),
+            package: format!("{identifier}.pkg.{id}"),
+            file: format!("{installer}-{id}.pkg"),
         };
         let root = stage.root(id);
         let staged = root.join(directory).join(file);
         create_directory(session, staged.parent())?;
         copy_bundle(session, bundle, &staged)?;
-        if let Some(notices) = notices {
+        if let Some(notices) = &plugin.notices {
             notices.write_into_bundle(&staged)?;
             plugin
                 .guide
                 .copy_into(&session.project.root, &staged.join(BUNDLE_RESOURCES))?;
         }
         apple::sign(session, &tools.identities, Signed::Plugin, &staged)?;
-        let scripts = audio_unit.then_some(REFRESH_AUDIO_UNITS);
+        let scripts = (*format == PluginFormat::AudioUnit).then_some(REFRESH_AUDIO_UNITS);
         build_bundle_package(session, &stage, &root, &choice, version, scripts)?;
         choices.push(choice);
     }
     let suffix = match choices.as_slice() {
-        [only] => format!("-{}", only.id),
+        [only] if plugin.partial => format!("-{}", only.id),
         _ => String::new(),
     };
     let scripts = choices.iter().any(|choice| choice.id == "au");
-    let title = format!("{} {version}", plugin.name);
-    let distribution = distribution_xml(&title, version, &choices, false, scripts);
-    let installer = options.installer(session, &format!("{}-{version}{suffix}.pkg", plugin.target))?;
+    let distribution = distribution_xml(&format!("{name} {version}"), version, &choices, false, scripts);
+    let installer = options.installer(session, &format!("{installer}-{version}{suffix}.pkg"))?;
     assemble(session, tools, options, &stage, &distribution, &installer)
 }
 

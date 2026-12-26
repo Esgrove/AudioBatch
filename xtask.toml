@@ -308,8 +308,13 @@ help = "Build the test plugin and the Rust Release CLI, and find the corpus and 
 tasks = ["normalization-corpus", "build-test-plugin", "cpp-artifacts", "build-rust-cli-release"]
 
 [groups.package]
-help = "Build the installers of both applications and the C++ plugins. The package subcommand has further options"
-tasks = ["package-cpp", "package-rust", "package-plugins"]
+help = "Build the installers of both applications and all plugins. The package subcommand has further options"
+tasks = [
+  "package-cpp",
+  "package-rust",
+  "package-plugins",
+  "package-plugins-rust",
+]
 
 [groups.update]
 help = "Update the lockfiles within the current requirements, then run the check group"
@@ -585,6 +590,17 @@ platforms = ["macos", "windows"]
 locks = ["plugins-dist"]
 require_commands = [{ name = "cmake", hint = "Install it with: brew install cmake" }]
 builtin = "package-plugins"
+
+# The clean option of the application's task deletes the whole distribution profile, so that one goes first.
+[tasks.package-plugins-rust]
+label = "Rust plugin installers"
+priority = 3
+scopes = ["plugins-rust"]
+platforms = ["macos", "windows"]
+after = ["package-rust"]
+locks = ["cargo-target"]
+require_commands = [{ name = "cargo", hint = "Install Rust with rustup" }]
+builtin = "package-plugins-rust"
 
 [tasks.build-plugins-rust-release]
 label = "Rust plugins Release packages"

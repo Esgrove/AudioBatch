@@ -38,6 +38,9 @@ cargo xtask test --scope plugins-rust --validate
 cargo xtask cross-plugins-parity
 # Install only this plugin
 cargo xtask install --scope plugins-rust --plugin ms-control
+
+# Build only the installer of this plugin into dist/
+cargo xtask package --scope plugins-rust --plugin ms-control
 ```
 
 `cargo xtask plugins-rust-rtsan-ms-control` checks the audio callback with RealtimeSanitizer on macOS.

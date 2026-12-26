@@ -609,7 +609,7 @@ Example:
   `ms-control` bumps only the MS Control version in `cpp/ms-control/MSControl.cmake`,
   and `ms-control-rs` only the MS Control RS version in `crates/ms-control/Cargo.toml`.
   Both release independently.
-- `cargo xtask package --scope plugins` builds one installer per plugin, each with its own version,
+- `cargo xtask package --scope plugins-cpp` builds one installer per plugin, each with its own version,
   or only one with `--plugin image-control` or `--plugin ms-control`.
   The Windows product scripts in `installer/windows/` share their layout through `plugin.iss`,
   and each keeps a fixed AppId of its own.

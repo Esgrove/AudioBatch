@@ -15,7 +15,7 @@ use crate::session::Session;
 use crate::{audits, cpp, cpp_plugins, format, installer, lint, miri, mutants, nextest, rtsan, rust, user_guide};
 
 /// Every task with its name.
-pub const TASKS: [(&str, Task); 81] = [
+pub const TASKS: [(&str, Task); 82] = [
     // Formatting
     ("format-cpp", |session, options| {
         format::cpp(session, options.write_format)
@@ -123,6 +123,7 @@ pub const TASKS: [(&str, Task); 81] = [
     ("package-cpp", installer::cpp_application),
     ("package-rust", installer::rust_application),
     ("package-plugins", installer::cpp_plugins),
+    ("package-plugins-rust", installer::rust_plugins),
     // Audits
     ("deny-rust", audits::applications),
     ("deny-plugins-rust", audits::plugins),

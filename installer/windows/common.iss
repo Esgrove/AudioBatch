@@ -1,4 +1,4 @@
-; Setup settings shared by the AudioBatch, AudioBatchRs, ImageControl, and MS Control Windows installers.
+; Setup settings shared by the Windows installers of the applications and the plugins.
 ; Each product script defines ProductName and ProductAppId before including this file.
 ; cargo xtask package compiles each product script with ISCC from Inno Setup 7, passing these defines:
 ;   AppVersion  the product version, such as 2.0.1

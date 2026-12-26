@@ -35,6 +35,7 @@ cargo xtask bundle ms-control --release
 # Install the local builds, or build the installers for distribution
 cargo xtask install --scope cpp --app-only
 cargo xtask package --scope plugins
+cargo xtask package --scope plugins-rust --plugin ms-control --notarize
 ```
 
 See [Editing and building the user guides](../../docs/user-guide/README.md) for shared sections,

@@ -40,10 +40,11 @@ AudioBatch's application GPUI dependencies remain separate.
 Use `cargo xtask build`, `test`, `lint`, and `format --check` with `--scope plugins-rust` for both plugins
 and the shared crates.
 `cargo xtask install --scope plugins-rust` installs them,
+`cargo xtask package --scope plugins-rust` builds an installer for each,
 and `../../scripts/image_control_benchmark.sh` measures the processing of ImageControl RS.
 `cargo xtask cross-plugins-parity` compares them with the C++ versions,
 and the `plugins-rust-rtsan-*` tasks check their callbacks.
-`--plugin image-control` or `--plugin ms-control` limits the build and the installation to one plugin.
+`--plugin image-control` or `--plugin ms-control` limits the build, the installation, and the packaging to one plugin.
 A change in the `plugin-*` crates affects both plugins, so test both.
 To look at an editor design by eye,
 run its ignored snapshot test with `EDITOR_SNAPSHOTS` set to an absolute directory outside the repository,

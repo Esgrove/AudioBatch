@@ -283,7 +283,7 @@ Pass `--notarize` on macOS to Developer ID sign, notarize, and staple both local
 `cargo xtask bump image-control` bumps the C++ and Rust plugin versions,
 and `image-control-cpp` or `image-control-rs` only one of them.
 MS Control releases on its own version, which `cargo xtask bump ms-control` bumps.
-`cargo xtask package --scope plugins` builds one installer per plugin,
+`cargo xtask package --scope plugins-cpp` builds one installer per plugin,
 or only ImageControl's with `--plugin image-control`.
 On macOS, it builds `dist/macos/ImageControl-<version>.pkg` for Apple Silicon
 (`apple-m1`, macOS 15+) with interactive Installer Customize checkboxes for `ImageControl VST3`

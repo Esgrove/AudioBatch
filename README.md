@@ -46,9 +46,11 @@ Select a project to run just its part, for example `./build.sh rust` or `./insta
 The build copies the finished applications to `build/bin/`.
 Use `--debug` for Debug application builds and each command's `--help` for its options.
 `cargo xtask list` shows every build, test, lint, and audit task.
-`cargo xtask package` builds the distribution installers of both applications, ImageControl, and MS Control.
+`cargo xtask package` builds the distribution installers of both applications
+and of the C++ and Rust versions of ImageControl and MS Control.
+It detects the platform, and `--scope`, `--plugin`, and `--formats` limit what it packages.
 On macOS, these are Apple Silicon `.pkg` installers in `dist/macos/` with customizable App/CLI
-and VST3/Audio Unit checkboxes, supporting `--sign` and `--notarize`.
+and VST3/Audio Unit checkboxes, with CLAP for the Rust plugins, supporting `--sign` and `--notarize`.
 Distribution has a fixed `apple-m1` baseline. Local builds remain native.
 Each app, CLI, and plugin includes a generated `THIRD-PARTY-NOTICES.txt` in its `licenses/` directory,
 and the installers add the user guide.
@@ -60,7 +62,7 @@ They install for all users or only the current user, with App/CLI components and
 Distribution targets AVX2 (`x86-64-v3`) and links the Visual C++ runtime statically,
 so no redistributable is needed.
 It requires Inno Setup 7 (`winget install JRSoftware.InnoSetup.7`).
-The Rust installer also needs cargo-about.
+The Rust installers also need cargo-about.
 `--sign` signs the binaries, setups, and uninstallers with signtool,
 using `WINDOWS_SIGN_CERT_SHA1`, or `WINDOWS_SIGN_PFX` with `WINDOWS_SIGN_PFX_PASSWORD`.
 
