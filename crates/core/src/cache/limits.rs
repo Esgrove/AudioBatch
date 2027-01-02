@@ -272,25 +272,27 @@ fn remove_oldest_spectrograms(connection: &Connection, excess: u64) -> rusqlite:
 }
 
 /// Removes one batch of the files analyzed first from every table, keeping those with a custom gain.
+/// The paths stay inside SQLite, because JUCE can store one that is not valid UTF-8 and cannot be read as text.
 fn remove_oldest_files(connection: &Connection) -> rusqlite::Result<usize> {
-    let paths: Vec<String> = connection
+    let rows: Vec<i64> = connection
         .prepare_cached(
-            "SELECT file_path FROM file_analysis WHERE has_custom_gain = 0 AND typeof(file_path) = 'text'
+            "SELECT rowid FROM file_analysis WHERE has_custom_gain = 0 AND typeof(file_path) = 'text'
             ORDER BY rowid LIMIT ?1",
         )?
         .query_map([EVICTION_BATCH_ROWS], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
-    for path in &paths {
+    for row in &rows {
+        // The row that holds the path goes last, since the other tables are matched through it.
         for query in [
-            "DELETE FROM file_analysis WHERE file_path = ?1",
-            "DELETE FROM serato_tag_cache WHERE file_path = ?1",
-            "DELETE FROM rust_waveform_cache WHERE file_path = ?1",
-            "DELETE FROM spectrogram_cache WHERE file_path = ?1",
+            "DELETE FROM serato_tag_cache WHERE file_path = (SELECT file_path FROM file_analysis WHERE rowid = ?1)",
+            "DELETE FROM rust_waveform_cache WHERE file_path = (SELECT file_path FROM file_analysis WHERE rowid = ?1)",
+            "DELETE FROM spectrogram_cache WHERE file_path = (SELECT file_path FROM file_analysis WHERE rowid = ?1)",
+            "DELETE FROM file_analysis WHERE rowid = ?1",
         ] {
-            connection.prepare_cached(query)?.execute([path])?;
+            connection.prepare_cached(query)?.execute([row])?;
         }
     }
-    Ok(paths.len())
+    Ok(rows.len())
 }
 
 /// Removes one batch of uncompressed spectrograms, which earlier versions stored for every analyzed file.

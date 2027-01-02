@@ -498,13 +498,19 @@ impl AnalysisCache {
                     AND typeof(modified_time_ms) = 'integer'",
             )?;
             let rows = statement.query_map([], |row| {
-                Ok(CachedFileVersion {
-                    path: PathBuf::from(row.get::<_, String>(0)?),
+                // JUCE can store a path that is not valid UTF-8, which names no file that this pass could check.
+                let Ok(path) = row.get_ref(0)?.as_str() else {
+                    return Ok(None);
+                };
+                Ok(Some(CachedFileVersion {
+                    path: PathBuf::from(path),
                     file_size: row.get(1)?,
                     modified_time_ms: row.get(2)?,
-                })
+                }))
             })?;
-            Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+            Ok(rows
+                .filter_map(rusqlite::Result::transpose)
+                .collect::<rusqlite::Result<Vec<_>>>()?)
         })?;
         let mut missing = Vec::new();
         for CachedFileVersion {

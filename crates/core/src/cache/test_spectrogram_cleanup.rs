@@ -189,6 +189,33 @@ fn prune_keeps_rows_whose_folder_is_missing_and_honours_stop() {
     assert_eq!(artifact_count(&connection), 0);
 }
 
+/// JUCE stores a Windows name with half of a surrogate pair as bytes that are not valid UTF-8.
+/// Such a row is left alone, and the rows of deleted files are still removed.
+#[test]
+fn prune_skips_rows_whose_path_is_not_utf8() {
+    let directory = TempDir::new().expect("temporary directory");
+    let cache = temporary_cache(&directory);
+    let unreadable = analyze_fixture_copy(&directory, "sine_stereo_44100_16.wav");
+    cache.store_analysis(&unreadable).expect("measurements");
+    let connection = Connection::open(temporary_cache_path(&directory)).expect("independent connection");
+    for table in ["file_analysis", "rust_waveform_cache"] {
+        connection
+            .execute(
+                &format!("UPDATE {table} SET file_path = CAST(x'433A5CEDB2802E776176' AS TEXT)"),
+                [],
+            )
+            .expect("path with an encoded surrogate");
+    }
+    let deleted = analyze_fixture_copy(&directory, "sine_mono_24000_16.wav");
+    cache.store_analysis(&deleted).expect("measurements");
+    std::fs::remove_file(&deleted.path).expect("delete source");
+    assert_eq!(cache.prune_missing_files(&|| false).expect("prune"), 2);
+    let remaining: i64 = connection
+        .query_row("SELECT count(*) FROM file_analysis", [], |row| row.get(0))
+        .expect("row count");
+    assert_eq!(remaining, 1);
+}
+
 /// A path that the system refuses to resolve does not tell that its file was deleted, so its row survives pruning.
 #[test]
 fn prune_keeps_rows_of_files_that_cannot_be_checked() {

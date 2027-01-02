@@ -140,6 +140,35 @@ fn total_limit_removes_oldest_files_and_keeps_custom_gains() {
     );
 }
 
+/// JUCE stores a Windows name with half of a surrogate pair as bytes that are not valid UTF-8.
+/// The total limit removes such rows from every table like any other.
+#[test]
+fn total_limit_removes_rows_whose_path_is_not_utf8() {
+    let directory = TempDir::new().expect("temporary directory");
+    let cache = temporary_cache(&directory);
+    let record = stored_records(&directory, &cache, 1).remove(0);
+    assert!(cache.store_spectrogram(&record, &artifact(&record)).expect("artifact"));
+    let connection = Connection::open(temporary_cache_path(&directory)).expect("independent connection");
+    let tables = ["file_analysis", "rust_waveform_cache", "spectrogram_cache"];
+    for table in tables {
+        let moved = connection
+            .execute(
+                &format!("UPDATE {table} SET file_path = CAST(x'433A5CEDB2802E776176' AS TEXT)"),
+                [],
+            )
+            .expect("path with an encoded surrogate");
+        assert_eq!(moved, 1, "{table}");
+    }
+    cache.set_limits(CacheLimits::new(UNLIMITED, 1)).expect("tiny total");
+    cache.maintain(&|| false).expect("maintenance");
+    for table in tables {
+        let rows: i64 = connection
+            .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| row.get(0))
+            .expect("row count");
+        assert_eq!(rows, 0, "{table}");
+    }
+}
+
 /// Removal stops below the limit, so files analyzed last stay cached.
 #[test]
 fn total_limit_keeps_the_newest_files_that_fit() {
