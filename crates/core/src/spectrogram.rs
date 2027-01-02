@@ -3,6 +3,7 @@
 //! Centered symmetric-Hann windows retain independent mono or stereo channel powers.
 //! Quantized maxima are merged in place, bounding the image to two MiB regardless of source duration.
 //! The explicit 72-byte `SPEC` header pins every DSP profile field before a payload is allocated.
+//! A zstd frame of the differences between adjacent mel rows follows it, which stores the grid losslessly.
 
 #![expect(
     clippy::suboptimal_flops,
@@ -26,7 +27,7 @@ pub const MAXIMUM_COLUMNS: usize = 4096;
 /// Revision of the window, power, frequency support, quantization, and time reduction contract.
 pub const ALGORITHM_VERSION: u32 = 1;
 /// Revision of the explicit little-endian cache envelope.
-pub const SERIALIZATION_VERSION: u32 = 1;
+pub const SERIALIZATION_VERSION: u32 = 2;
 /// Silence and smaller powers map to intensity zero.
 pub const MINIMUM_DECIBELS: f64 = -120.0;
 /// Powers at or above this ceiling map to intensity 255.
@@ -40,6 +41,10 @@ const MAXIMUM_LENGTH: u64 = i64::MAX as u64;
 const MAXIMUM_PAYLOAD_BYTES: usize = MAXIMUM_COLUMNS * FREQUENCY_ROWS;
 const HEADER_BYTES: usize = 72;
 const SERIALIZATION_MAGIC: u32 = 0x4345_5053;
+/// Largest serialized artifact, where incompressible data grows by far less than the allowance beside the grid.
+pub(crate) const MAXIMUM_SERIALIZED_BYTES: usize = MAXIMUM_PAYLOAD_BYTES + 16 * 1024;
+/// zstd level that encodes a whole track in a few milliseconds, while higher levels save little more.
+const COMPRESSION_LEVEL: i32 = 3;
 const MEL_SCALE: f64 = 2595.0;
 const MEL_FREQUENCY: f64 = 700.0;
 const DECIBEL_STEPS: f64 = 255.0;
@@ -127,11 +132,11 @@ impl SpectrogramData {
         })
     }
 
-    /// Decodes a supported `SPEC` envelope, rejecting every incompatible field and extra or missing byte.
-    /// Complete geometry validation happens before allocating the bounded intensity payload.
+    /// Decodes a supported `SPEC` envelope, rejecting every incompatible field and a damaged or mismatched payload.
+    /// Complete geometry validation happens before decompressing into the bounded intensity payload.
     #[must_use]
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
-        if !(HEADER_BYTES..=HEADER_BYTES + MAXIMUM_PAYLOAD_BYTES).contains(&bytes.len()) {
+        if !(HEADER_BYTES..=MAXIMUM_SERIALIZED_BYTES).contains(&bytes.len()) {
             return None;
         }
         let mut reader = ByteReader { bytes };
@@ -156,16 +161,20 @@ impl SpectrogramData {
         if reader.u64()? != MINIMUM_DECIBELS.to_bits()
             || reader.u64()? != MAXIMUM_DECIBELS.to_bits()
             || columns != expected_columns(sample_rate, channels, length, stride)?
-            || reader.bytes.len() != columns * FREQUENCY_ROWS
         {
             return None;
         }
+        let mut intensities = zstd::bulk::decompress(reader.bytes, columns * FREQUENCY_ROWS).ok()?;
+        if intensities.len() != columns * FREQUENCY_ROWS {
+            return None;
+        }
+        restore_rows(&mut intensities);
         Some(Self {
             sample_rate,
             channels,
             length_in_frames: length,
             samples_per_column: stride,
-            intensities: reader.bytes.to_vec(),
+            intensities,
         })
     }
 
@@ -211,10 +220,15 @@ impl SpectrogramData {
         self.sample_rate == rate && self.length_in_frames == length && self.channels == channels
     }
 
-    /// Serializes the validated artifact using explicit little-endian fields and unchanged intensity bytes.
+    /// Serializes the validated artifact as explicit little-endian fields and a checksummed zstd frame.
+    /// The compressed bytes depend on the zstd release, so compare decoded artifacts instead of them.
+    /// Returns no bytes in the unlikely case that zstd cannot allocate its working memory.
     #[must_use]
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut bytes = Vec::with_capacity(HEADER_BYTES + self.intensities.len());
+        let Ok(payload) = compress(&row_differences(&self.intensities)) else {
+            return Vec::new();
+        };
+        let mut bytes = Vec::with_capacity(HEADER_BYTES + payload.len());
         for value in [
             SERIALIZATION_MAGIC,
             SERIALIZATION_VERSION,
@@ -237,7 +251,7 @@ impl SpectrogramData {
         ] {
             bytes.extend_from_slice(&value.to_le_bytes());
         }
-        bytes.extend_from_slice(&self.intensities);
+        bytes.extend_from_slice(&payload);
         bytes
     }
 }
@@ -517,6 +531,39 @@ fn quantize_power(power: f64) -> u8 {
     let normalized =
         (decibels.clamp(MINIMUM_DECIBELS, MAXIMUM_DECIBELS) - MINIMUM_DECIBELS) / (MAXIMUM_DECIBELS - MINIMUM_DECIBELS);
     (normalized * DECIBEL_STEPS + 0.5).floor() as u8
+}
+
+/// Replaces every intensity by its difference from the mel row below, which compresses far better than the levels.
+/// Each column starts from zero, so columns stay independent of each other.
+fn row_differences(intensities: &[u8]) -> Vec<u8> {
+    let mut differences = Vec::with_capacity(intensities.len());
+    for column in intensities.chunks(FREQUENCY_ROWS) {
+        let mut previous = 0_u8;
+        differences.extend(column.iter().map(|&intensity| {
+            let difference = intensity.wrapping_sub(previous);
+            previous = intensity;
+            difference
+        }));
+    }
+    differences
+}
+
+/// Restores the intensities from their row differences in place.
+fn restore_rows(differences: &mut [u8]) {
+    for column in differences.chunks_mut(FREQUENCY_ROWS) {
+        let mut previous = 0_u8;
+        for value in column {
+            previous = previous.wrapping_add(*value);
+            *value = previous;
+        }
+    }
+}
+
+/// Compresses a payload into one zstd frame, whose checksum turns damaged data into a cache miss.
+fn compress(payload: &[u8]) -> std::io::Result<Vec<u8>> {
+    let mut compressor = zstd::bulk::Compressor::new(COMPRESSION_LEVEL)?;
+    compressor.include_checksum(true)?;
+    compressor.compress(payload)
 }
 
 /// Validates signed shared source fields and the smallest stride that bounds the complete image.

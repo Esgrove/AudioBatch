@@ -20,7 +20,6 @@ use crate::analysis::analyze_file_with_observer_catching_panics;
 use crate::cache::AnalysisCache;
 use crate::decode::StreamInfo;
 use crate::discovery::{collect_input_files, normalize_path};
-use crate::format::format_error_chain;
 use crate::meter::BlockMeter;
 use crate::output_file::SourceIdentity;
 use crate::record::{AnalysisOptions, AnalysisRecord, file_identity};
@@ -516,14 +515,8 @@ fn analyze_stale_file(path: &Path, context: &RunContext, pending: &AtomicUsize, 
     }
     // A failed store only costs a re-analysis on the next run, so the result is still published.
     let _ = context.cache.store_analysis(&record);
-    if let Some(spectrogram) = &record.spectrogram
-        && let Err(error) = context.cache.store_spectrogram(&record, spectrogram)
-    {
-        tracing::warn!("Could not cache the spectrogram: {}", format_error_chain(&error));
-    }
     context.clear_preview(path);
     // Table events carry measurement metadata only, selected artifacts reload independently from the cache.
-    record.spectrogram = None;
     record.waveform = None;
     context.publish(AnalysisEvent::Finished {
         run_id: context.run_id,

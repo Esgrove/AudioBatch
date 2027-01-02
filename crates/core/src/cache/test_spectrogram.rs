@@ -11,38 +11,21 @@ use crate::record::{AnalysisRecord, MeasurementProducer};
 use crate::spectrogram::SpectrogramData;
 use crate::test_helpers::{analyze_fixture_copy, temporary_cache, temporary_cache_path, update_cached_measurements};
 
-/// Constructs a deterministic valid shared envelope without depending on FFT output or builder behavior.
+/// Constructs a deterministic valid artifact without depending on FFT output or builder behavior.
 pub(super) fn artifact(record: &AnalysisRecord) -> SpectrogramData {
     let mut stride = 1024_u64;
     while record.length_in_samples.div_ceil(stride) > 4096 {
         stride *= 2;
     }
-    let columns = u32::try_from(record.length_in_samples.div_ceil(stride)).expect("bounded fixture columns");
-    let mut bytes = Vec::new();
-    for value in [
-        0x4345_5053_u32,
-        1,
-        1,
-        4096,
-        1024,
-        512,
-        4096,
+    let cells = record.length_in_samples.div_ceil(stride) * 512;
+    SpectrogramData::new(
         record.sample_rate,
         record.channels,
-        columns,
-    ] {
-        bytes.extend_from_slice(&value.to_le_bytes());
-    }
-    for value in [
         record.length_in_samples,
         stride,
-        (-120.0_f64).to_bits(),
-        24.0_f64.to_bits(),
-    ] {
-        bytes.extend_from_slice(&value.to_le_bytes());
-    }
-    bytes.extend((0..columns * 512).map(|index| u8::try_from(index % 251).expect("bounded intensity")));
-    SpectrogramData::from_bytes(&bytes).expect("valid independent shared envelope")
+        (0..cells).map(|index| (index % 251) as u8).collect(),
+    )
+    .expect("valid artifact")
 }
 
 /// Counts spectral revisions without requiring successful measurement adoption.
@@ -161,7 +144,7 @@ fn corrupt_and_oversized_spectra_do_not_invalidate_measurements() {
     let connection = Connection::open(temporary_cache_path(&directory)).expect("independent connection");
     for assignment in [
         "spectrogram_data = x'00'",
-        "spectrogram_data = zeroblob(2097409)",
+        "spectrogram_data = zeroblob(2113537)",
         "spectrogram_data = CAST(spectrogram_data AS TEXT)",
         "spectrogram_data = substr(spectrogram_data, 1, length(spectrogram_data) - 1)",
         "spectrogram_data = CAST(spectrogram_data || x'00' AS BLOB)",

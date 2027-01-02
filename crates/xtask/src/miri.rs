@@ -23,9 +23,9 @@ const UI_THREAD_TESTS: &str = concat!(
 const CALLBACK_TESTS: &str =
     "test(/^callback_access::/) | test(/^callback_lifecycle_tests::/) | test(/^callback_transport_tests::/)";
 /// Selects the readers of the cache blobs.
-/// The rest of the core decodes audio files, uses `SQLite`, or runs minutes of DSP, which Miri cannot do in time.
-const CACHE_TESTS: &str = "(kind(lib) & (test(/^overload::/) | test(/^waveform::/))) \
-                           | (binary(spectrogram) & test(/^test_codec::/))";
+/// The rest of the core decodes audio files, calls `SQLite` or zstd, or runs minutes of DSP,
+/// which Miri cannot run at all or not in time.
+const CACHE_TESTS: &str = "kind(lib) & (test(/^overload::/) | test(/^waveform::/))";
 /// Allows allocations that live until the process ends, for the tests whose UI thread still runs then.
 /// The checks of pointers and aliasing stay as strict.
 const IGNORE_LEAKS: &str = "-Zmiri-ignore-leaks";

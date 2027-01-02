@@ -49,7 +49,7 @@ mod test_helpers;
 pub mod waveform;
 
 pub use analysis::analyze_file;
-pub use cache::AnalysisCache;
+pub use cache::{AnalysisCache, CacheLimits};
 pub use coordinator::{AnalysisCoordinator, AnalysisEvent, AnalysisRun};
 pub use normalize_coordinator::{NormalizeCoordinator, NormalizeEvent, NormalizeRun};
 pub use operation::{OperationOutcome, OperationResult};

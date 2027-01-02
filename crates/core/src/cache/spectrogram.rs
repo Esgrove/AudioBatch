@@ -8,15 +8,13 @@ use std::sync::Arc;
 
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
-use super::{ANALYSIS_VERSION, AnalysisCache, Result, path_key, read_nonnegative_integer};
+use super::{ANALYSIS_VERSION, AnalysisCache, Result, limits, path_key, read_nonnegative_integer};
 use crate::output_file::SourceIdentity;
 use crate::record::{AnalysisRecord, FileIdentity, file_identity};
-use crate::spectrogram::{ALGORITHM_VERSION, SERIALIZATION_VERSION, SpectrogramData};
+use crate::spectrogram::{ALGORITHM_VERSION, MAXIMUM_SERIALIZED_BYTES, SERIALIZATION_VERSION, SpectrogramData};
 
-/// SQLite's signed integer form of the largest intensity grid plus a bounded allowance for its header.
-const MAXIMUM_SPECTROGRAM_SQL_BYTES: i64 = 2 * 1024 * 1024 + 256;
-/// The same bounded payload limit as a byte length.
-const MAXIMUM_SPECTROGRAM_BYTES: usize = MAXIMUM_SPECTROGRAM_SQL_BYTES.unsigned_abs() as usize;
+/// SQLite's signed integer form of the largest serialized artifact.
+const MAXIMUM_SPECTROGRAM_SQL_BYTES: i64 = MAXIMUM_SERIALIZED_BYTES.cast_signed() as i64;
 
 /// Shared spectral table, independent of the measurement contract and native waveform layouts.
 pub(super) const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS spectrogram_cache (
@@ -53,7 +51,8 @@ const LOOKUP_SQL: &str = "SELECT s.spectrogram_data, s.sample_rate, s.num_channe
         AND a.length_in_samples = s.length_in_samples";
 
 /// Publishes only the current artifact revision against matching successful measurement geometry.
-const STORE_SQL: &str = "INSERT INTO spectrogram_cache (
+/// Replacing a row gives it the newest rowid, and the size limit removes the lowest rowids first.
+const STORE_SQL: &str = "INSERT OR REPLACE INTO spectrogram_cache (
         file_path, algorithm_version, serialization_version, file_size, modified_time_ms,
         sample_rate, num_channels, length_in_samples, producer, spectrogram_data
     ) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'rust', ?9
@@ -64,12 +63,7 @@ const STORE_SQL: &str = "INSERT INTO spectrogram_cache (
         AND typeof(a.status) = 'integer' AND a.analysis_version = ?10 AND a.status IN (1, 2)
         AND a.analysis_producer IN ('cpp', 'rust')
         AND a.file_size = ?4 AND a.modified_time_ms = ?5
-        AND a.sample_rate = ?6 AND a.channels = ?7 AND a.length_in_samples = ?8)
-    ON CONFLICT(file_path, algorithm_version, serialization_version) DO UPDATE SET
-        file_size = excluded.file_size, modified_time_ms = excluded.modified_time_ms,
-        sample_rate = excluded.sample_rate, num_channels = excluded.num_channels,
-        length_in_samples = excluded.length_in_samples, producer = excluded.producer,
-        spectrogram_data = excluded.spectrogram_data";
+        AND a.sample_rate = ?6 AND a.channels = ?7 AND a.length_in_samples = ?8)";
 
 impl AnalysisCache {
     /// Loads only the current spectral artifact, independently of measurement histories and native waveforms.
@@ -116,6 +110,7 @@ impl AnalysisCache {
 
     /// Publishes a spectral artifact without modifying gains, measurement provenance, or required histories.
     /// Missing or changed sources and incompatible successful measurement geometry return false.
+    /// An artifact larger than the spectrogram limit returns false too, and others make room for it.
     /// The final source check remains inside the short transaction so stale publication rolls back.
     ///
     /// # Errors
@@ -132,6 +127,9 @@ impl AnalysisCache {
             return Ok(false);
         };
         self.with_connection(|connection| {
+            if bytes.len() as u64 > limits::read(connection)?.spectrogram_bytes {
+                return Ok(false);
+            }
             let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
             if !record.matches_file_on_disk() || !identity.owns(&record.path) {
                 return Ok(false);
@@ -141,6 +139,7 @@ impl AnalysisCache {
                 return Ok(false);
             }
             transaction.commit()?;
+            limits::enforce_best_effort(connection, limits::enforce);
             Ok(true)
         })
     }
@@ -175,7 +174,7 @@ fn encoded_artifact(record: &AnalysisRecord, data: &SpectrogramData) -> Option<V
         return None;
     }
     let bytes = data.to_bytes();
-    (!bytes.is_empty() && bytes.len() <= MAXIMUM_SPECTROGRAM_BYTES).then_some(bytes)
+    (!bytes.is_empty() && bytes.len() <= MAXIMUM_SERIALIZED_BYTES).then_some(bytes)
 }
 
 /// Stores a prepared artifact without reading or rewriting any other cache payload.

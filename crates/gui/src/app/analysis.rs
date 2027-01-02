@@ -316,7 +316,6 @@ impl AppView {
                         finished.push(record.path.clone());
                         selected_finished |= selected == Some(record.path.as_path());
                         let mut record = *record;
-                        record.spectrogram = None;
                         if selected != Some(record.path.as_path()) {
                             record.waveform = None;
                         }

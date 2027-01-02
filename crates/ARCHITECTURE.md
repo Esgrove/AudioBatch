@@ -476,7 +476,7 @@ with optional subdued vertical lines that Options and Audio Settings toggle inde
 Projection merges flags per screen column so isolated subpixel warnings stay visible,
 and extends true peak coverage conservatively across interpolation boundaries without shifting sample regions.
 
-`spectrogram.rs` builds the source spectrogram from the same blocks, so fresh analysis needs no second decode.
+`spectrogram.rs` builds the source spectrogram when a file is opened in the preview, and analysis never builds one.
 Centered 4096-point symmetric Hann windows advance by 1024 frames through a `realfft` plan owned by each builder.
 The plan is single precision, because double precision makes the analysis of a whole file about 10 percent slower
 and corrects only single intensity steps in a few quiet cells.
@@ -490,6 +490,8 @@ Cached bands end at source Nyquist, while the GUI axis extends to at least 20 kH
 leaving the region above a lower Nyquist empty.
 `SpectrogramData` validates its canonical geometry and owns the little-endian `SPEC` codec,
 whose 72-byte header pins every profile field before the payload is allocated.
+The payload is one zstd frame of the differences between adjacent mel rows, with a checksum,
+which stores the grid losslessly in a little over half of its size.
 The C++ application uses `juce::dsp::FFT`, also in single precision,
 so grids may differ by one intensity step in at most one cell per hundred.
 `crates/core/tests/shared_cache.rs` measures that bound against the C++ test executable when `AUDIOBATCH_CPP_TESTS` is set.
@@ -531,12 +533,23 @@ Spectral writes require matching successful measurement geometry and a still-cur
 and incompatible rows are removed only after the measurement commit.
 A missing native waveform, spectrogram, or corrupt optional preview is not a measurement-cache miss.
 Measurement reads do not hydrate every waveform or spectrogram, and selected artifacts are loaded asynchronously.
-After initial loading, one active enrichment job fills missing native waveforms, spectrograms, and Serato outcomes,
-decoding once for every missing audio artifact,
-prioritizing selection and yielding to foreground file operations.
+After initial loading, one active enrichment job fills missing native waveforms and Serato outcomes.
+Only the selected file also loads, builds, and stores its spectrogram, which makes up most of the size of a cached file.
+An analysis run lets the selected file be decoded meanwhile, while runs that replace files do not.
+The job decodes once for every missing audio artifact,
+prioritizes selection, and yields to foreground file operations.
 `prune_missing_files` removes rows of every cache table whose source file no longer exists.
 Valid absent, unsupported, and invalid Serato source-tag outcomes complete that work without repeated retries.
 The parser-result revision is independent of the shared `SOVR` raster encoding revision.
+
+`cache/limits.rs` keeps the database within the limits of the `cache_settings` table,
+which are 1 GiB for spectrograms and 5 GiB in total by default.
+The limits are in the database, so both applications and their CLIs follow the same choice.
+Storing a spectrogram or a measurement removes the rows added first once a limit is exceeded.
+Spectrograms go before measurements, and files with a custom gain are never removed.
+`maintain` runs on a background thread at the start of the GUI and after a limit changes.
+It removes spectrograms of older serialization revisions, applies the limits,
+and rewrites the database when at least 64 MiB and a fifth of the file are unused.
 
 The GUI shows `Cached (C++)` for foreign measurements and `Cached` for its own, without changing CLI status output.
 The origin describes the decoder and meter that supplied measurements, including overload flags.

@@ -14,7 +14,6 @@ use crate::loudness::gating::LoudnessMeter;
 use crate::loudness::true_peak::TruePeak;
 use crate::overload::{OverloadHistory, OverloadHistoryBuilder, SAMPLE_OVER, TRUE_PEAK_OVER};
 use crate::record::{NEGATIVE_INFINITY_LOUDNESS, ShortTermLoudnessHistory, normalize_loudness};
-use crate::spectrogram::{SpectrogramBuilder, SpectrogramData};
 use crate::waveform::{WaveformBuilder, WaveformOverview};
 
 /// Largest supported channel count, which sizes the fixed per-channel state of every measurement.
@@ -36,7 +35,6 @@ pub struct BlockMeter {
     max_short_term_lufs: f64,
     history: Vec<f32>,
     waveform: WaveformBuilder,
-    spectrogram: Option<SpectrogramBuilder>,
     overloads: OverloadHistoryBuilder,
     signal_metrics: crate::signal_metrics::SignalMetricsAccumulator,
 }
@@ -63,8 +61,6 @@ pub struct MeterOutput {
     pub samples_per_point: u32,
     /// Waveform overview of the stream.
     pub waveform: Arc<WaveformOverview>,
-    /// Same-pass bounded spectrum for mono or stereo streams, absent for unsupported streams.
-    pub spectrogram: Option<Arc<SpectrogramData>>,
     /// Bounded source overload flags measured at the same fixed block boundaries.
     pub overloads: Arc<OverloadHistory>,
     /// Source-only whole-file statistics from the same PCM.
@@ -110,7 +106,6 @@ impl BlockMeter {
                     .min(MAXIMUM_RESERVED_HISTORY_POINTS)
             })),
             waveform: WaveformBuilder::new(channel_count, expected_frames),
-            spectrogram: (channel_count <= 2).then(|| SpectrogramBuilder::new(channel_count, sample_rate)),
             overloads: OverloadHistoryBuilder::new(channels, sample_rate),
             signal_metrics: crate::signal_metrics::SignalMetricsAccumulator::new(channel_count),
         })
@@ -239,7 +234,6 @@ impl BlockMeter {
             history: self.history,
             samples_per_point: self.block_size as u32,
             waveform: self.waveform.finish(self.sample_rate, length_in_samples),
-            spectrogram: self.spectrogram.and_then(SpectrogramBuilder::finish),
             overloads: Arc::new(self.overloads.finish(length_in_samples)),
         }
     }
@@ -301,9 +295,6 @@ impl BlockMeter {
             }
         }
         self.waveform.push_extrema(planes, &block_minima, &block_maxima);
-        if let Some(spectrogram) = &mut self.spectrogram {
-            spectrogram.push(planes);
-        }
         if let Some(true_peak) = &mut self.true_peak {
             true_peak.push(planes);
             for (flag, &peak) in flags.iter_mut().zip(true_peak.previous_peaks()) {
@@ -336,9 +327,6 @@ mod test_chunk_size_invariance {
             "overloads.blob",
             &output.overloads.to_bytes().expect("valid overload history"),
         );
-        if let Some(spectrogram) = &output.spectrogram {
-            text.blob("spectrogram.blob", &spectrogram.to_bytes());
-        }
         text.text().to_string()
     }
 

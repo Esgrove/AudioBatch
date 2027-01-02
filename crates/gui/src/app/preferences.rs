@@ -7,11 +7,11 @@
 //! and syncs an open settings window with what was actually applied.
 
 use std::path::Path;
-#[cfg(target_os = "macos")]
 use std::sync::Arc;
 #[cfg(target_os = "macos")]
 use std::time::{Duration, Instant};
 
+use audiobatch_core::CacheLimits;
 use audiobatch_playback::{OutputConfig, Player, ResumePoint, device_capabilities};
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, Bounds, Context, Entity, Subscription, TitlebarOptions, WeakEntity, Window,
@@ -75,7 +75,7 @@ impl Default for DeviceRefresh {
 
 impl AppView {
     /// Reports the actual open settings view for hardware-free observation of its controls.
-    #[cfg(all(test, target_os = "macos"))]
+    #[cfg(test)]
     pub(super) fn test_settings_view(&self) -> Entity<SettingsView> {
         self.settings_window
             .as_ref()
@@ -153,6 +153,7 @@ impl AppView {
         {
             return;
         }
+        self.refresh_cache_limits(cx);
         let snapshot = self.settings_snapshot();
         let display_id = window.display(cx).map(|display| display.id());
         let dimensions = self
@@ -415,6 +416,11 @@ impl AppView {
         cx.notify();
     }
 
+    /// Reads the cache limits again, since the other application can change them in the shared database.
+    pub(super) fn refresh_cache_limits(&mut self, cx: &Context<Self>) {
+        self.update_cache_limits(None, cx);
+    }
+
     /// Shows the current devices, output configuration, and settings in an open settings window.
     fn sync_settings_window(&self, cx: &mut Context<Self>) {
         let Some(settings_window) = &self.settings_window else {
@@ -443,7 +449,58 @@ impl AppView {
             sample_rate: self.player.as_ref().map(Player::output_rate),
             buffer_size: self.player.as_ref().and_then(Player::buffer_size),
             settings: self.settings.clone(),
+            cache_limits: self.cache_limits,
         }
+    }
+
+    /// Stores changed limits in the background, then shows the limits that the database holds.
+    /// Updates run in the order they were requested, and removing rows never blocks the window.
+    fn update_cache_limits(&mut self, changed: Option<CacheLimits>, cx: &Context<Self>) {
+        let Some(cache) = self
+            .coordinator
+            .as_ref()
+            .map(|coordinator| Arc::clone(coordinator.cache()))
+        else {
+            return;
+        };
+        let previous = self.cache_limits_task.take();
+        self.cache_limits_task = Some(cx.spawn(async move |this, cx| {
+            if let Some(previous) = previous {
+                previous.await;
+            }
+            let worker_cache = Arc::clone(&cache);
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    if let Some(limits) = changed {
+                        worker_cache.set_limits(limits)?;
+                    }
+                    worker_cache.limits()
+                })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                match result {
+                    Ok(limits) => view.cache_limits = limits,
+                    Err(error) => {
+                        tracing::warn!("Could not access the cache limits: {error}");
+                        if changed.is_some() {
+                            view.status = format!("Could not change the cache limits: {error}").into();
+                            cx.notify();
+                        }
+                    }
+                }
+                view.sync_settings_window(cx);
+            });
+            if changed.is_some() {
+                cx.background_executor()
+                    .spawn(async move {
+                        if let Err(error) = cache.maintain(&|| false) {
+                            tracing::warn!("Could not apply the cache limits: {error}");
+                        }
+                    })
+                    .await;
+            }
+        }));
     }
 
     /// Applies the settings the user changed in the settings window.
@@ -454,6 +511,7 @@ impl AppView {
                 let settings = merge_settings_window(&self.settings, previous, settings);
                 self.apply_settings(settings, cx);
             }
+            SettingsEvent::CacheLimitsChanged(limits) => self.update_cache_limits(Some(*limits), cx),
             SettingsEvent::Resized(dimensions) => self.settings_window_size = Some(*dimensions),
         }
     }

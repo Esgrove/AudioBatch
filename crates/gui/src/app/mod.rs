@@ -43,7 +43,7 @@ use audiobatch_core::output_file::FileDisposer;
 #[cfg(not(test))]
 use audiobatch_core::output_file::trash_disposer;
 use audiobatch_core::storage::StoragePaths;
-use audiobatch_core::{AnalysisCoordinator, FileTags, NormalizeCoordinator};
+use audiobatch_core::{AnalysisCoordinator, CacheLimits, FileTags, NormalizeCoordinator};
 use audiobatch_playback::Player;
 use audiobatch_plugins::ProcessingCoordinator;
 use gpui_kit::base::ResizableState;
@@ -185,6 +185,10 @@ pub struct AppView {
     enrichment_task: Option<Task<()>>,
     /// Analysis receiver drains still owning workers, including cancelled or replaced runs.
     analysis_workers: usize,
+    /// Size limits of the shared cache, as last read from its database.
+    cache_limits: CacheLimits,
+    /// Orders the reads and writes of the cache limits.
+    cache_limits_task: Option<Task<()>>,
     /// Ordered, coalescing persistence for new explicit gain edits only.
     gain_writer: Option<gain_writer::GainWriter>,
     /// Album artwork thumbnail of the selected file, read in the background after selection.
@@ -417,6 +421,8 @@ impl AppView {
             enrichment: enrichment::EnrichmentQueue::default(),
             enrichment_task: None,
             analysis_workers: 0,
+            cache_limits: CacheLimits::default(),
+            cache_limits_task: None,
             gain_writer,
             selected_artwork: None,
             artwork_requests: ArtworkRequests::default(),
@@ -536,6 +542,9 @@ impl AppView {
         let task = cx.background_executor().spawn(async move {
             if let Err(error) = cache.prune_missing_files(&|| worker_stop.load(Ordering::Acquire)) {
                 tracing::warn!("Could not prune cache rows of missing files: {error}");
+            }
+            if let Err(error) = cache.maintain(&|| worker_stop.load(Ordering::Acquire)) {
+                tracing::warn!("Could not maintain the cache: {error}");
             }
         });
         self.cache_prune = Some((stop, task));

@@ -1,8 +1,10 @@
 //! Post-load preview enrichment with one admitted blocking reader and source-scoped publication.
 //!
 //! Cancelling invalidates stages but retains the active slot until the reader actually returns.
-//! Pending work contains identities only, and generated unselected audio previews are persisted and released.
-//! Selected cache hits can display during loading, but missing-artifact readers wait for completed-event reconciliation.
+//! Pending work contains identities only, and generated unselected waveforms are persisted and released.
+//! Spectrograms are built and cached only for the selected file.
+//! Selected cache hits can display during loading, and an analysis run lets the selected file decode what is missing.
+//! All other missing-artifact readers wait for completed-event reconciliation.
 
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -97,6 +99,8 @@ struct EnrichmentRequest {
     generation: u64,
     mode: EnrichmentMode,
     artifacts_attempted: bool,
+    /// Lets a cache-only request of the selected file decode it, while an analysis run reads files but replaces none.
+    decodes_selected: bool,
 }
 
 /// Independent audio artifacts produced by a single optional decode pass.
@@ -132,6 +136,7 @@ struct WakingSender {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum EnrichmentMode {
     /// Loads existing artifacts without invoking tag readers, decoding, or cache writes.
+    /// A selected file is still decoded for its missing previews when the request allows it.
     CacheOnly,
     /// Repairs missing artifacts after completed-event reconciliation.
     Repair,
@@ -300,6 +305,7 @@ impl EnrichmentQueue {
             generation: self.generation,
             mode,
             artifacts_attempted,
+            decodes_selected: false,
         };
         self.active = Some(request.clone());
         Some(request)
@@ -309,8 +315,9 @@ impl EnrichmentQueue {
     fn select(&mut self, identity: EnrichmentIdentity, preview: Option<&PreviewToken>) {
         if let Some(active) = &self.active {
             let matching = active.identity == identity;
-            active.selected.store(matching, Ordering::Release);
-            if !matching || active.preview.as_ref() != preview {
+            let was_selected = active.selected.swap(matching, Ordering::AcqRel);
+            // A background reader builds no spectrogram, so the selected file needs a request of its own.
+            if !matching || !was_selected || active.preview.as_ref() != preview {
                 // A reader captures its preview token once.
                 // Reauthorizing it would let queued A → B → A deliveries target the new preview.
                 active.cancelled.store(true, Ordering::Release);
@@ -603,6 +610,7 @@ impl AppView {
             generation: self.enrichment.generation,
             mode: EnrichmentMode::Repair,
             artifacts_attempted: false,
+            decodes_selected: false,
         };
         move |view, cx| view.adopt_enrichment(&request, EnrichmentPart::Tags(Some(tags)), cx)
     }
@@ -611,10 +619,12 @@ impl AppView {
     /// Continues on a later update when it reaches the limit of checks for this one.
     fn admit_enrichment(&mut self, cx: &Context<Self>) -> Option<(EnrichmentRequest, AnalysisRecord)> {
         let repair_allowed = !self.is_running() && self.analysis_workers == 0;
+        // Normalization and processing replace files, which an open decoder would prevent on Windows.
+        let decodes_selected = !self.is_normalizing() && !self.is_processing() && self.artwork_rewrites.is_empty();
         let mut stale = HashSet::new();
         let mut admitted = None;
         while admitted.is_none() && stale.len() < STALE_SOURCES_PER_UPDATE {
-            let Some(request) =
+            let Some(mut request) =
                 self.enrichment
                     .take_next(self.selected.as_deref(), self.preview_source.token(), repair_allowed)
             else {
@@ -629,6 +639,7 @@ impl AppView {
                 .filter(|record| request.identity.matches_record(record))
                 .cloned();
             if let Some(record) = record {
+                request.decodes_selected = decodes_selected && request.selected.load(Ordering::Acquire);
                 admitted = Some((request, record));
             } else {
                 self.enrichment.active = None;
@@ -790,7 +801,10 @@ fn enrich_with_readers(
         .waveform
         .clone()
         .or_else(|| cache.and_then(|cache| cache.get_waveform(&record.path)));
+    // Spectrograms are large and quickly rebuilt, so only files the user opens get one.
+    let opened = request.selected.load(Ordering::Acquire);
     let mut spectrogram = cache
+        .filter(|_| opened)
         .and_then(|cache| cache.get_spectrogram(&record.path))
         .filter(|data| data.matches_stream(record.sample_rate, record.length_in_samples, record.channels));
     if !request.is_current() {
@@ -806,9 +820,11 @@ fn enrich_with_readers(
             sender.deliver(EnrichmentPart::Spectrogram(Some(Arc::clone(data))));
         }
     }
-    let repair_audio = request.mode == EnrichmentMode::Repair && !request.artifacts_attempted;
-    if repair_audio && (waveform.is_none() || spectrogram.is_none()) && request.is_current() {
-        let artifacts = read_audio(waveform.is_none(), spectrogram.is_none());
+    let spectrogram_missing = opened && spectrogram.is_none();
+    let repair_audio =
+        (request.mode == EnrichmentMode::Repair || request.decodes_selected) && !request.artifacts_attempted;
+    if repair_audio && (waveform.is_none() || spectrogram_missing) && request.is_current() {
+        let artifacts = read_audio(waveform.is_none(), spectrogram_missing);
         if !request.is_current() {
             return;
         }
@@ -844,7 +860,7 @@ fn enrich_with_readers(
             sender.deliver(EnrichmentPart::Waveform(waveform));
         }
         // A missing foreground-cache artifact is still pending, not a terminal unavailable result.
-        if !cached_spectrogram && (spectrogram.is_some() || request.mode == EnrichmentMode::Repair) {
+        if opened && !cached_spectrogram && (spectrogram.is_some() || request.mode == EnrichmentMode::Repair) {
             sender.deliver(EnrichmentPart::Spectrogram(spectrogram));
         }
     }

@@ -1,4 +1,4 @@
-//! Same-pass analysis artifacts and bounded provisional waveform contracts on the public core API.
+//! Same-pass analysis waveforms and bounded provisional waveform contracts on the public core API.
 
 use std::cell::Cell;
 use std::fs::{FileTimes, read};
@@ -13,6 +13,7 @@ use audiobatch_core::meter::BlockMeter;
 use audiobatch_core::normalize::{NormalizationOptions, normalize_file};
 use audiobatch_core::operation::update_cache;
 use audiobatch_core::record::{AnalysisError, file_identity};
+use audiobatch_core::spectrogram::{FREQUENCY_ROWS, HOP_SIZE, SpectrogramData};
 use audiobatch_core::{
     AnalysisCache, AnalysisCoordinator, AnalysisEvent, AnalysisOptions, OperationOutcome, analyze_file,
 };
@@ -45,10 +46,9 @@ mod test_observed_snapshots {
         assert_eq!(output.true_peaks, expected.true_peaks);
         assert_eq!(output.history, expected.history);
         assert_eq!(output.integrated_lufs.to_bits(), expected.integrated_lufs.to_bits());
-        assert_eq!(output.spectrogram, expected.spectrogram);
     }
 
-    /// Every observed decoded prefix has correct frame geometry, and a final result carries both artifacts.
+    /// Every observed decoded prefix has correct frame geometry, and a final result carries the waveform.
     #[test]
     fn observer_sees_same_pass_prefixes_and_final_artifacts() {
         let path = test_fixtures::fixture("sine_stereo_44100_16.wav");
@@ -64,8 +64,6 @@ mod test_observed_snapshots {
         assert_ne!(positions, [] as [u64; 0]);
         assert!(positions.windows(2).all(|pair| pair[0] <= pair[1]));
         assert_eq!(positions.last(), Some(&record.length_in_samples));
-        let spectrogram = record.spectrogram.as_ref().expect("same-pass spectrum");
-        assert!(spectrogram.matches_stream(record.sample_rate, record.length_in_samples, record.channels));
         assert!(record.waveform.is_some());
     }
 
@@ -87,7 +85,6 @@ mod test_observed_snapshots {
         assert!(observed);
         assert_eq!(record.error, Some(AnalysisError::Cancelled));
         assert!(record.waveform.is_none());
-        assert!(record.spectrogram.is_none());
         assert!(record.overloads.is_none());
     }
 }
@@ -113,7 +110,6 @@ mod test_source_replacement {
         assert!(replaced);
         assert_eq!(record.error, Some(AnalysisError::Unreadable));
         assert!(record.waveform.is_none());
-        assert!(record.spectrogram.is_none());
     }
 
     /// Completion callbacks cannot replace a source with equal cache stats and inherit its decoded measurements.
@@ -134,7 +130,6 @@ mod test_source_replacement {
         assert!(record.source_identity.is_some());
         assert!(!record.matches_file_on_disk());
         assert!(record.waveform.is_none());
-        assert!(record.spectrogram.is_none());
         let cache = AnalysisCache::with_path(directory.path().join("analysis.db"));
         cache.store_analysis(&record).expect("stale failure is not persisted");
         assert!(cache.get_analysis(&path).is_none());
@@ -150,6 +145,15 @@ mod test_source_replacement {
         assert!(record.is_ready());
         assert!(record.source_identity.is_some());
         assert!(record.matches_file_on_disk());
+        let columns = record.length_in_samples.div_ceil(HOP_SIZE as u64) as usize;
+        let spectrogram = SpectrogramData::new(
+            record.sample_rate,
+            record.channels,
+            record.length_in_samples,
+            HOP_SIZE as u64,
+            vec![0; columns * FREQUENCY_ROWS],
+        )
+        .expect("source-matching spectrum");
         replace_with_matching_stats(&path);
         assert!(!record.matches_file_on_disk());
         let cache = AnalysisCache::with_path(directory.path().join("analysis.db"));
@@ -162,7 +166,7 @@ mod test_source_replacement {
         );
         assert!(
             !cache
-                .store_spectrogram(&record, record.spectrogram.as_deref().expect("spectrum"))
+                .store_spectrogram(&record, &spectrogram)
                 .expect("stale spectrum rejected")
         );
         assert!(cache.get_waveform(&path).is_none());
@@ -197,7 +201,6 @@ mod test_source_replacement {
         let output = result.output().expect("committed replacement remains visible");
         assert_eq!(output.error, Some(AnalysisError::Unreadable));
         assert!(output.waveform.is_none());
-        assert!(output.spectrogram.is_none());
         let cache = AnalysisCache::with_path(directory.path().join("analysis.db"));
         update_cache(&cache, &source, &result);
         assert!(cache.get_analysis(&output_path).is_none());
@@ -258,7 +261,6 @@ mod test_artifact_persistence {
                 AnalysisEvent::Finished { record, .. } => {
                     assert!(record.is_ready(), "{}", record.error_message);
                     assert!(record.waveform.is_none());
-                    assert!(record.spectrogram.is_none());
                     assert_eq!(
                         record.path, normalized_path,
                         "discovery normalizes cache and preview identity"
@@ -266,11 +268,11 @@ mod test_artifact_persistence {
                     let waveform = cache
                         .get_waveform(&record.path)
                         .expect("waveform persisted under the finished record's normalized path before event");
-                    let spectrum = cache
-                        .get_spectrogram(&record.path)
-                        .expect("spectrum persisted under the finished record's normalized path before event");
+                    assert!(
+                        cache.get_spectrogram(&record.path).is_none(),
+                        "analysis stores no spectrograms, which only opened files get"
+                    );
                     assert_eq!(waveform.length_in_frames(), record.length_in_samples);
-                    assert!(spectrum.matches_stream(record.sample_rate, record.length_in_samples, record.channels));
                     assert!(coordinator.take_preview().is_none());
                     finished = true;
                 }
@@ -283,12 +285,11 @@ mod test_artifact_persistence {
             .get_analysis(&normalized_path)
             .expect("normalized measurement identity hits");
         assert!(cached.waveform.is_none());
-        assert!(cached.spectrogram.is_none());
     }
 
-    /// Normalization spectra describe the writer's quantized PCM and survive independent cache publication.
+    /// Normalization waveforms describe the writer's quantized PCM and survive independent cache publication.
     #[test]
-    fn normalized_spectrum_matches_committed_pcm_and_can_be_dropped_after_persistence() {
+    fn normalized_waveform_matches_committed_pcm_and_can_be_dropped_after_persistence() {
         let directory = tempfile::tempdir().expect("temporary directory");
         let path = directory.path().join("source.wav");
         std::fs::copy(test_fixtures::fixture("sine_stereo_44100_16.wav"), &path).expect("source copy");
@@ -303,37 +304,27 @@ mod test_artifact_persistence {
         let output = result.output().expect("committed analysis");
         let expected = analyze_file(&output.path, &|| false, &mut |_| {});
         assert!(expected.is_ready(), "{}", expected.error_message);
-        assert!(output.spectrogram.is_some());
-        assert_eq!(output.spectrogram, expected.spectrogram);
         assert_eq!(output.waveform, expected.waveform);
         let output_path = output.path.clone();
         let cache = AnalysisCache::with_path(directory.path().join("analysis.db"));
         update_cache(&cache, &source, &result);
-        assert_eq!(cache.get_spectrogram(&output_path), expected.spectrogram);
+        assert!(cache.get_spectrogram(&output_path).is_none());
         assert_eq!(cache.get_waveform(&output_path), expected.waveform);
         result.clear_preview_artifacts();
         let output = result.output().expect("measurement result retained");
         assert!(output.waveform.is_none());
-        assert!(output.spectrogram.is_none());
         assert!(output.overloads.is_some());
         assert!(output.short_term_loudness.is_some());
     }
 
-    /// Unsupported multichannel spectral geometry does not prevent existing levels and waveform analysis.
+    /// Streams with more channels than a spectrogram supports keep their levels and waveform.
     #[test]
-    fn multichannel_measurement_omits_only_optional_spectrum() {
+    fn multichannel_measurement_keeps_levels_and_waveform() {
         let mut meter = BlockMeter::new(3, 48_000, Some(17)).expect("supported meter geometry");
         meter.push(&[vec![0.25; 17], vec![-0.5; 17], vec![0.75; 17]]);
         let output = meter.finish(17);
-        assert!(output.spectrogram.is_none());
         assert_eq!(output.waveform.channels(), 3);
         assert_eq!(output.signed_peaks, [0.25, -0.5, 0.75]);
-        let record = analyze_file(
-            &test_fixtures::fixture("sine_mono_48000_24.aif"),
-            &|| false,
-            &mut |_| {},
-        );
-        assert!(record.spectrogram.is_some());
     }
 }
 

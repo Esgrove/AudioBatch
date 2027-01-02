@@ -10,7 +10,6 @@ use std::time::UNIX_EPOCH;
 
 use crate::output_file::SourceIdentity;
 use crate::overload::OverloadHistory;
-use crate::spectrogram::SpectrogramData;
 use crate::waveform::WaveformOverview;
 
 /// Loudness reported for silence and other unmeasurable signals, in LUFS.
@@ -76,8 +75,6 @@ pub struct AnalysisRecord {
     pub short_term_loudness: Option<Arc<ShortTermLoudnessHistory>>,
     /// Min and max overview of the decoded samples, absent for failed records.
     pub waveform: Option<Arc<WaveformOverview>>,
-    /// Same-pass spectral artifact, transient until persisted independently of measurement rows.
-    pub spectrogram: Option<Arc<SpectrogramData>>,
     /// Bounded per-channel source overload flags, absent when analysis is unavailable.
     pub overloads: Option<Arc<OverloadHistory>>,
     /// File size in bytes when the record was made.

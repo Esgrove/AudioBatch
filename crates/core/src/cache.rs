@@ -17,12 +17,15 @@ use crate::record::{
     file_identity,
 };
 
+mod limits;
 pub(crate) mod path_spelling;
 mod schema;
 mod serato;
 mod spectrogram;
 mod waveform_cache;
 
+#[cfg(test)]
+mod test_limits;
 #[cfg(test)]
 mod test_migration;
 #[cfg(test)]
@@ -37,6 +40,8 @@ mod test_shared;
 mod test_spectrogram;
 #[cfg(test)]
 mod test_spectrogram_cleanup;
+
+pub use limits::CacheLimits;
 
 /// Version of the analysis rules. Rows written with another version are re-analyzed.
 const ANALYSIS_VERSION: i64 = 17;
@@ -346,6 +351,7 @@ impl AnalysisCache {
             if let Err(error) = spectrogram::prune_incompatible(connection, record) {
                 tracing::warn!(path = %record.path.display(), %error, "Could not remove obsolete spectrogram artifacts");
             }
+            limits::enforce_best_effort(connection, limits::enforce_total);
             Ok(())
         })
     }

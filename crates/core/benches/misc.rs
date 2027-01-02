@@ -20,9 +20,11 @@ use std::sync::{Arc, Barrier};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use audiobatch_core::decode::AudioFileDecoder;
 use audiobatch_core::overload::{OverloadHistoryBuilder, SAMPLE_OVER};
 use audiobatch_core::record::file_identity;
 use audiobatch_core::sorting::{compare_natural, sort_records};
+use audiobatch_core::spectrogram::{SpectrogramBuilder, SpectrogramData};
 use audiobatch_core::waveform::WaveformBuilder;
 use audiobatch_core::{
     AnalysisCache, AnalysisRecord, MeasurementProducer, ShortTermLoudnessHistory, SortMode, analyze_file,
@@ -35,6 +37,16 @@ const CACHED_ROWS: usize = 500;
 
 /// Number of records sorted.
 const SORTED_RECORDS: usize = 5000;
+
+/// Builds the spectrogram of a source with the production decoder and builder.
+fn build_spectrogram(path: &Path) -> Arc<SpectrogramData> {
+    let mut decoder = AudioFileDecoder::open(path).expect("opens source");
+    let mut builder = SpectrogramBuilder::new(decoder.info().channels as usize, decoder.info().sample_rate);
+    while let Some(planes) = decoder.next_chunk().expect("decodes source") {
+        builder.push(planes);
+    }
+    builder.finish().expect("valid spectrogram")
+}
 
 /// Returns a varied file name, with numbers so the natural order differs from the byte order.
 fn file_name(index: usize) -> String {
@@ -382,7 +394,7 @@ fn bench_spectrogram_cache(criterion: &mut Criterion) {
         let cache = AnalysisCache::with_path(&database);
         let mut record = analyze_file(&path, &|| false, &mut |_| {});
         assert!(record.is_ready(), "{name}: {}", record.error_message);
-        let data = record.spectrogram.take().expect("same-pass spectral artifact");
+        let data = build_spectrogram(&path);
         record.waveform = None;
         cache
             .store_analysis(&record)
@@ -397,7 +409,7 @@ fn bench_spectrogram_cache(criterion: &mut Criterion) {
         assert_eq!(loaded, data, "{name}: cache must preserve every spectral byte");
         assert!(loaded.matches_stream(record.sample_rate, record.length_in_samples, record.channels));
         let measurements = cache.get_analysis(&path).expect("measurements remain available");
-        assert!(measurements.waveform.is_none() && measurements.spectrogram.is_none());
+        assert!(measurements.waveform.is_none());
         let blob_bytes = data.to_bytes().len();
         let parameter = format!("{name}_{blob_bytes}bytes");
         group.throughput(Throughput::Bytes(blob_bytes as u64));

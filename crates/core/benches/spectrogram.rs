@@ -432,15 +432,10 @@ fn bench_backfill(criterion: &mut Criterion) {
         let mut record = analyze_file(&path, &|| false, &mut |_| {});
         assert!(record.is_ready(), "{name}: {}", record.error_message);
         let expected_waveform = record.waveform.take().expect("analyzed waveform");
-        let expected_spectrogram = record.spectrogram.take().expect("analyzed spectrogram");
         let DecodedPreviews { waveform, spectrogram } = decode_previews(&path);
         assert_eq!(
             waveform, expected_waveform,
             "{name}: waveform must match same-pass analysis"
-        );
-        assert_eq!(
-            spectrogram, expected_spectrogram,
-            "{name}: spectrum must match same-pass analysis"
         );
         check_data(
             &spectrogram,
@@ -472,7 +467,7 @@ fn bench_backfill(criterion: &mut Criterion) {
         assert_eq!(cache.get_waveform(&path).as_deref(), Some(waveform.as_ref()));
         assert_eq!(cache.get_spectrogram(&path).as_deref(), Some(spectrogram.as_ref()));
         let measurements = cache.get_analysis(&path).expect("preview writes preserve measurements");
-        assert!(measurements.waveform.is_none() && measurements.spectrogram.is_none());
+        assert!(measurements.waveform.is_none());
 
         group.throughput(Throughput::Elements(record.length_in_samples));
         group.bench_function(BenchmarkId::new("decode_build", name), |bencher| {

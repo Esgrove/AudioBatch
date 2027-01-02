@@ -213,6 +213,7 @@ pub fn cpp_application(project: &Project, build: &Path) -> Result<Notices> {
     notices.license("utfcpp (BSL-1.0)", &[taglib.join("3rdparty/utfcpp/LICENSE")])?;
     notices.license("libebur128 (MIT)", &[dependencies.join("libebur128-src/COPYING")])?;
     notices.license("{fmt} (MIT)", &[dependencies.join("fmt-src/LICENSE")])?;
+    notices.license("zstd (BSD-3-Clause)", &[dependencies.join("zstd-src/LICENSE")])?;
     // Builds without a system SQLite compile the fetched amalgamation into the binaries.
     if dependencies.join("sqlite3-src").is_dir() {
         notices.statement("SQLite (public domain)", SQLITE);

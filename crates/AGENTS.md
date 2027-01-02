@@ -113,7 +113,7 @@ and the coordinated `vst3` and Clack pins described below.
   - `record.rs` holds `AnalysisRecord`, its status, and the short-term loudness history.
     `overload.rs` builds and validates bounded per-channel source overload flags and their independent cache blob.
   - `waveform.rs` holds the min/max peak overview and its resolution levels.
-  - `spectrogram.rs` builds the optional mono/stereo mel spectrogram from measurement blocks with `realfft`,
+  - `spectrogram.rs` builds the optional mono/stereo mel spectrogram of an opened file with `realfft`,
     and holds `SpectrogramData` with its little-endian `SPEC` codec shared with the C++ application.
     Cached bands extend to source Nyquist, while the GUI frequency axis extends to at least 20 kHz.
   - `gain_loudness.rs` remeasures gain-and-hard-clip loudness and applies the empirical integrated limiter estimate.
@@ -123,6 +123,7 @@ and the coordinated `vst3` and Clack pins described below.
   - `cache.rs` is the SQLite result cache, with its Serato tag table in `cache/serato.rs`,
     the Rust waveform table in `cache/waveform_cache.rs`,
     the shared `spectrogram_cache` table in `cache/spectrogram.rs`,
+    the size limits and the maintenance of the database in `cache/limits.rs`,
     and the spelling of the paths in the tables in `cache/path_spelling.rs`,
     while the `cache/test_*.rs` files hold its tests by area,
     `coordinator.rs` runs analysis in parallel with cancellation and progress events,
@@ -413,12 +414,19 @@ Keep plugin code out of them too, so the preview engine knows plugins only throu
   Successful measurements are reusable in either direction, while decoder failures are producer-specific.
   Rust waveforms use `rust_waveform_cache`, leaving JUCE waveform columns untouched for compatible unchanged sources.
   Both applications share `spectrogram_cache` and its `SPEC` codec.
+  Its payload is a zstd frame of the differences between adjacent mel rows,
+  so compare decoded grids, because the compressed bytes depend on the zstd release.
   Grids may differ by one intensity step in at most one cell per hundred,
   because the two single-precision FFT libraries round differently.
   `crates/core/tests/shared_cache.rs` measures that documented bound
   when `AUDIOBATCH_CPP_TESTS` names the C++ test executable.
   Missing or corrupt waveforms, spectrograms, and Serato cache payloads are artifact misses, not measurement misses.
-- The GUI fills missing native waveforms, spectrograms, and Serato outcomes after initial loading.
+- Both applications follow the spectrogram and total size limits in the shared `cache_settings` table.
+  Writes remove the rows added first when a limit is exceeded, but never a file with a custom gain.
+  Keep the choices, defaults, labels, and eviction order equal in `cache/limits.rs`
+  and the C++ `AnalysisCacheLimits.cpp`.
+- Only the file that is open in the preview gets a spectrogram, never analysis, normalization, or background filling.
+- The GUI fills missing native waveforms and Serato outcomes after initial loading.
   A bounded background queue does it, decoding once for every missing audio artifact.
   Keep selected-file work within the same admission limit,
   retain stable negative tag outcomes, and reject stale identities.

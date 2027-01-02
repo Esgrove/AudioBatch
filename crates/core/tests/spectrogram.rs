@@ -196,7 +196,7 @@ mod test_streaming {
 mod test_codec {
     use super::*;
 
-    /// The byte-exact fixed envelope round trips without changing the column-major payload.
+    /// The fixed header precedes one zstd frame of row differences, which restores the column-major payload.
     #[test]
     fn shared_spec_header_is_explicit_little_endian_and_exactly_72_bytes() {
         let data = codec_data();
@@ -221,12 +221,72 @@ mod test_codec {
         }
         assert_eq!(header.len(), HEADER_BYTES);
         assert_eq!(bytes.get(..HEADER_BYTES), Some(header.as_slice()));
-        assert_eq!(bytes.get(HEADER_BYTES..), Some(data.intensities()));
+        let payload = bytes.get(HEADER_BYTES..).expect("payload");
+        assert_eq!(
+            payload.get(..4),
+            Some([0x28, 0xB5, 0x2F, 0xFD].as_slice()),
+            "zstd magic"
+        );
+        let differences = zstd::bulk::decompress(payload, 2 * FREQUENCY_ROWS).expect("zstd frame");
+        let expected: Vec<u8> = (0..2 * FREQUENCY_ROWS)
+            .map(|index| u8::from(index % FREQUENCY_ROWS != 0))
+            .collect();
+        assert_eq!(
+            differences, expected,
+            "each column starts from zero, and its levels rise by one"
+        );
         assert_eq!(SpectrogramData::from_bytes(&bytes), Some(data.clone()));
         assert!(data.matches_stream(SAMPLE_RATE, 1025, 2));
         assert!(!data.matches_stream(44_100, 1025, 2));
         assert!(!data.matches_stream(SAMPLE_RATE, 1026, 2));
         assert!(!data.matches_stream(SAMPLE_RATE, 1025, 1));
+    }
+
+    /// Falling and wrapping levels survive, and a smooth grid takes a fraction of its uncompressed size.
+    #[test]
+    fn row_differences_are_lossless_and_compress_smooth_grids() {
+        for levels in [[0_u8, 255, 0, 1], [255, 0, 128, 127], [7, 7, 7, 7]] {
+            let data = SpectrogramData::new(
+                SAMPLE_RATE,
+                1,
+                HOP_SIZE as u64,
+                HOP_SIZE as u64,
+                levels.into_iter().cycle().take(FREQUENCY_ROWS).collect(),
+            )
+            .expect("one column");
+            assert_eq!(SpectrogramData::from_bytes(&data.to_bytes()), Some(data));
+        }
+        let columns = 1000;
+        let smooth = SpectrogramData::new(
+            SAMPLE_RATE,
+            2,
+            (columns * HOP_SIZE) as u64,
+            HOP_SIZE as u64,
+            (0..columns * FREQUENCY_ROWS)
+                .map(|cell| (200 - cell % FREQUENCY_ROWS / 4 + cell / FREQUENCY_ROWS % 3) as u8)
+                .collect(),
+        )
+        .expect("smooth grid");
+        assert!(smooth.to_bytes().len() < columns * FREQUENCY_ROWS / 10);
+    }
+
+    /// Payloads of another size, without compression, or with a changed byte are rejected.
+    #[test]
+    fn codec_rejects_mismatched_and_damaged_payloads() {
+        let data = codec_data();
+        let bytes = data.to_bytes();
+        let header = bytes.get(..HEADER_BYTES).expect("header");
+        for length in [0, 1, FREQUENCY_ROWS, 2 * FREQUENCY_ROWS - 1, 2 * FREQUENCY_ROWS + 1] {
+            let payload = zstd::bulk::compress(&vec![0; length], 3).expect("zstd frame");
+            assert!(
+                SpectrogramData::from_bytes(&[header, &payload].concat()).is_none(),
+                "{length}"
+            );
+        }
+        assert!(SpectrogramData::from_bytes(&[header, data.intensities()].concat()).is_none());
+        let mut damaged = bytes;
+        *damaged.last_mut().expect("checksum") ^= 1;
+        assert!(SpectrogramData::from_bytes(&damaged).is_none());
     }
 
     /// Unknown profiles, every truncation, and trailing bytes are rejected before adoption.

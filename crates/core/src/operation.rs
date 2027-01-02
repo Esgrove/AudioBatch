@@ -68,7 +68,6 @@ impl OperationResult {
             OperationOutcome::Failed { .. } => {}
             OperationOutcome::CommittedButUnanalyzed { output, .. } | OperationOutcome::Succeeded { output, .. } => {
                 output.waveform = None;
-                output.spectrogram = None;
             }
         }
     }
@@ -97,7 +96,7 @@ impl OperationResult {
 /// Keeps the cache in step with a committed output.
 ///
 /// A converted source leaves the cache, and a newly analyzed output is stored.
-/// Reused cached measurements do not overwrite newer measurements, provenance, gains, or spectral artifacts.
+/// Reused cached measurements do not overwrite newer measurements, provenance, or gains.
 /// A failed cache write only costs a re-analysis later, so it is reported and otherwise ignored.
 pub fn update_cache(cache: &AnalysisCache, source: &AnalysisRecord, result: &OperationResult) {
     let Some(output) = result.output() else {
@@ -108,15 +107,11 @@ pub fn update_cache(cache: &AnalysisCache, source: &AnalysisRecord, result: &Ope
     {
         tracing::warn!("Could not update the cache: {}", format_error_chain(&error));
     }
-    if !output.from_cache && matches!(result.outcome, OperationOutcome::Succeeded { .. }) {
-        if let Err(error) = cache.store_analysis(output) {
-            tracing::warn!("Could not update the cache: {}", format_error_chain(&error));
-        }
-        if let Some(spectrogram) = &output.spectrogram
-            && let Err(error) = cache.store_spectrogram(output, spectrogram)
-        {
-            tracing::warn!("Could not cache the spectrogram: {}", format_error_chain(&error));
-        }
+    if !output.from_cache
+        && matches!(result.outcome, OperationOutcome::Succeeded { .. })
+        && let Err(error) = cache.store_analysis(output)
+    {
+        tracing::warn!("Could not update the cache: {}", format_error_chain(&error));
     }
 }
 
@@ -299,10 +294,7 @@ mod test_operation_cache {
         let source = cache.get_analysis(&original.path).expect("cached native source");
         assert!(source.from_cache);
         assert_eq!(source.measurement_producer, MeasurementProducer::Rust);
-        let mut output = source.clone();
-        output.spectrogram = original.spectrogram.clone();
-        assert!(output.spectrogram.is_some());
-        let result = OperationResult::success(&source.path, output, None);
+        let result = OperationResult::success(&source.path, source.clone(), None);
 
         let mut newer = original;
         newer.measurement_producer = MeasurementProducer::Cpp;
@@ -324,12 +316,11 @@ mod test_operation_cache {
         assert!((retained.overall_true_peak - newer.overall_true_peak).abs() < f64::EPSILON);
         assert!((retained.integrated_lufs - newer.integrated_lufs).abs() < f64::EPSILON);
         assert!(retained.custom_gain_db.is_none());
-        assert!(cache.get_spectrogram(&source.path).is_none());
     }
 
     /// A fresh native measurement remains publishable even when normalization does not rewrite the source.
     #[test]
-    fn native_remeasurement_persists_same_path_measurements_and_spectrogram() {
+    fn native_remeasurement_persists_same_path_measurements() {
         let directory = TempDir::new().expect("temporary directory");
         let cache = temporary_cache(&directory);
         let writer = AnalysisCache::with_path(temporary_cache_path(&directory));
@@ -345,7 +336,6 @@ mod test_operation_cache {
         assert!(output.is_ready(), "{}", output.error_message);
         assert!(!output.from_cache);
         assert_eq!(output.measurement_producer, MeasurementProducer::Rust);
-        let spectrogram = output.spectrogram.clone().expect("native spectral artifact");
         assert!(writer.store_custom_gain_for_record(&source, None).expect("clears gain"));
 
         update_cache(
@@ -360,13 +350,6 @@ mod test_operation_cache {
         assert!((cached.overall_true_peak - output.overall_true_peak).abs() < f64::EPSILON);
         assert!((cached.integrated_lufs - output.integrated_lufs).abs() < f64::EPSILON);
         assert!(cached.custom_gain_db.is_none());
-        assert_eq!(
-            cache
-                .get_spectrogram(&source.path)
-                .expect("native spectral artifact persisted")
-                .to_bytes(),
-            spectrogram.to_bytes()
-        );
     }
 
     #[test]

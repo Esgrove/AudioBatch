@@ -5,6 +5,7 @@
 //! Each input goes to the waveform, overload, spectrogram, and Serato Overview readers,
 //! which tell their formats apart by their magic.
 //! A blob that a reader accepts must be canonical, so writing it back must give the same bytes.
+//! Only a spectrogram is compared decoded, because different zstd frames can hold the same data.
 
 #![no_main]
 
@@ -26,7 +27,11 @@ fuzz_target!(|input: &[u8]| {
         );
     }
     if let Some(spectrogram) = SpectrogramData::from_bytes(input) {
-        assert_eq!(spectrogram.to_bytes(), input, "the spectrogram blob is not canonical");
+        assert_eq!(
+            SpectrogramData::from_bytes(&spectrogram.to_bytes()),
+            Some(spectrogram),
+            "the spectrogram does not survive its own blob"
+        );
     }
     if let Some(overview) = Overview::deserialize(input) {
         assert_eq!(overview.serialize(), input, "the Serato Overview blob is not canonical");

@@ -52,6 +52,7 @@ pub(super) fn request(record: &AnalysisRecord, selected: bool) -> EnrichmentRequ
         generation: 0,
         mode: EnrichmentMode::Repair,
         artifacts_attempted: false,
+        decodes_selected: false,
     }
 }
 

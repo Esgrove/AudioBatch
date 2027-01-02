@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use audiobatch_core::record::same_custom_gain;
 use audiobatch_core::storage::StoragePaths;
-use audiobatch_core::{AnalysisCache, AnalysisStatus};
+use audiobatch_core::{AnalysisCache, AnalysisStatus, CacheLimits};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::test::{TestAppContextExt as _, TestEventExt as _, TestQueryExt as _, TestWindowExt as _};
 use gpui_kit::{
@@ -36,6 +36,7 @@ use crate::menus::{
 };
 use crate::results::{ResultRow, RowState};
 use crate::settings::{GuiSettings, NormalizeMode, PreviewViewMode, ThemePreference};
+use crate::settings_window::SettingsEvent;
 use crate::test_helpers::{open_test_window, plugin_dispatcher};
 use crate::waveform::WaveformEvent;
 
@@ -1035,6 +1036,44 @@ fn integration_audio_settings_opens_without_audio_hardware(cx: &mut TestAppConte
         assert!(view.settings_window.is_some());
         assert!(view.player.is_none());
     });
+}
+
+/// A limit chosen in the settings window reaches the shared database, and the window shows what it holds.
+#[gpui_kit::test]
+async fn integration_cache_limits_from_settings_are_stored_and_shown(cx: &mut TestAppContext) {
+    let workflow = Workflow::new(cx);
+    let cache = cx.read(|cx| {
+        Arc::clone(
+            workflow
+                .view
+                .read(cx)
+                .coordinator
+                .as_ref()
+                .expect("coordinator")
+                .cache(),
+        )
+    });
+    let external = CacheLimits::new(2 << 30, 10 << 30);
+    cache
+        .set_limits(external)
+        .expect("limits stored by the other application");
+    workflow.focus(cx);
+    cx.dispatch_action(workflow.window, OpenAudioSettings);
+    cx.wait_for(workflow.window, Duration::from_secs(5), |_, cx| {
+        let view = workflow.view.read(cx);
+        view.settings_window.is_some() && view.cache_limits == external
+    })
+    .await;
+    let chosen = CacheLimits::new(0, 1 << 30);
+    cx.update(|cx| {
+        let settings = workflow.view.read(cx).test_settings_view();
+        settings.update(cx, |_, cx| cx.emit(SettingsEvent::CacheLimitsChanged(chosen)));
+    });
+    cx.wait_for(workflow.window, Duration::from_secs(5), |_, cx| {
+        workflow.view.read(cx).cache_limits == chosen
+    })
+    .await;
+    assert_eq!(cache.limits().expect("stored limits"), chosen);
 }
 
 /// Delivers the shared primary-A and primary-P key events through the installed bindings to the root handlers.
@@ -3606,9 +3645,10 @@ fn integration_preview_actions_sync_open_settings_and_independent_overload_choic
     });
 }
 
-/// Requires same-pass previews by the root's completed notification, then loads the selected raster from that cache.
+/// Requires the same-pass waveform by the root's completed notification.
+/// Only opening the file then builds and caches its spectrogram.
 #[gpui_kit::test]
-async fn integration_fresh_analysis_has_cached_previews_at_completion_and_selected_raster(cx: &mut TestAppContext) {
+async fn integration_fresh_analysis_caches_waveform_and_opening_builds_the_spectrogram(cx: &mut TestAppContext) {
     let workflow = Workflow::new(cx);
     let source = workflow.copy("spectrogram_expected/antiphase_48000.wav", "antiphase.wav");
     let completed = Rc::new(Cell::new(false));
@@ -3625,19 +3665,13 @@ async fn integration_fresh_analysis_has_cached_previews_at_completion_and_select
             let waveform = cache
                 .get_waveform(&path)
                 .expect("waveform cached before completed notification");
-            let spectrogram = cache
-                .get_spectrogram(&path)
-                .expect("spectrum cached before completed notification");
+            assert!(cache.get_spectrogram(&path).is_none(), "analysis builds no spectrogram");
             assert_eq!(record.sample_rate, 48_000);
             assert_eq!(record.channels, 2);
             assert_eq!(record.length_in_samples, 9600);
             assert_eq!(waveform.sample_rate(), record.sample_rate);
             assert_eq!(waveform.channels(), record.channels);
             assert_eq!(waveform.length_in_frames(), record.length_in_samples);
-            assert!(spectrogram.matches_stream(48_000, 9600, 2));
-            assert_eq!(spectrogram.column_count(), 10);
-            // Independent anti-phase fixture powers must not cancel as summed stereo samples would.
-            assert!(spectrogram.intensities().iter().any(|&intensity| intensity > 0));
             observed.set(true);
         })
     });
@@ -3657,7 +3691,14 @@ async fn integration_fresh_analysis_has_cached_previews_at_completion_and_select
         let view = workflow.view.read(cx);
         let record = view.selected_record(cx).expect("selected measured record");
         assert!(!record.from_cache, "first run measured the copied source");
-        assert!(record.spectrogram.is_none(), "table rows do not own image payloads");
+        let cache = view.coordinator.as_ref().expect("coordinator").cache();
+        let spectrogram = cache
+            .get_spectrogram(&source)
+            .expect("opened file cached its spectrogram");
+        assert!(spectrogram.matches_stream(48_000, 9600, 2));
+        assert_eq!(spectrogram.column_count(), 10);
+        // Independent anti-phase fixture powers must not cancel as summed stereo samples would.
+        assert!(spectrogram.intensities().iter().any(|&intensity| intensity > 0));
         assert_eq!(view.waveform.read(cx).waveform_source(), Some(source.as_path()));
         assert!(view.waveform.read(cx).has_spectrogram_raster());
         assert!(view.player.is_none());

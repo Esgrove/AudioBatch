@@ -686,7 +686,8 @@ in its own workspace because the targets build only on nightly.
 - `serato_tags` runs the Serato tag parsers and the Overview cache round trip.
   It shares its input layout with the C++ `SeratoTagFuzzer` and replays that corpus too.
 - `cli_arguments` parses each input line as one argument, like the C++ `CliArgumentsFuzzer`, and replays its corpus.
-- `cache_blobs` reads the input as each cache blob type and requires accepted blobs to round trip unchanged.
+- `cache_blobs` reads the input as each cache blob type and requires accepted blobs to round trip unchanged,
+  comparing spectrograms after decompression.
 - `decode_audio` writes the input to a file whose extension the first byte selects, then decodes and seeks it,
   with bounded file size, channels, sample rate, and decoded frames.
   Ordinary decode errors are accepted outcomes.

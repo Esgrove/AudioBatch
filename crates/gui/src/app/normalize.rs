@@ -246,7 +246,6 @@ impl AppView {
             match result.outcome {
                 OperationOutcome::Failed { error } => delegate.fail_operation(&source, &error),
                 OperationOutcome::CommittedButUnanalyzed { mut output, error } => {
-                    output.spectrogram = None;
                     if self.selected.as_deref() != Some(output.path.as_path()) {
                         output.waveform = None;
                     }
@@ -257,7 +256,6 @@ impl AppView {
                     delegate.replace_after_operation(&source, output, Some(message));
                 }
                 OperationOutcome::Succeeded { mut output, notice } => {
-                    output.spectrogram = None;
                     if self.selected.as_deref() != Some(output.path.as_path()) {
                         output.waveform = None;
                     }

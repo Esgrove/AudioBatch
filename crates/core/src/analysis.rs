@@ -13,7 +13,6 @@ use crate::meter::{BlockMeter, MeterError, MeterOutput};
 use crate::output_file::SourceIdentity;
 use crate::overload::OverloadHistory;
 use crate::record::{AnalysisError, AnalysisFailure, AnalysisRecord, AnalysisStatus, ShortTermLoudnessHistory};
-use crate::spectrogram::SpectrogramData;
 use crate::waveform::WaveformOverview;
 
 /// Error message of a cancelled analysis, which callers must not cache.
@@ -40,7 +39,6 @@ struct DecodeMeasurements {
     max_short_term_lufs: f64,
     short_term_loudness: Arc<ShortTermLoudnessHistory>,
     waveform: Arc<WaveformOverview>,
-    spectrogram: Option<Arc<SpectrogramData>>,
     overloads: Arc<OverloadHistory>,
     signal_metrics: crate::signal_metrics::SignalMetrics,
 }
@@ -130,7 +128,6 @@ pub fn analyze_file_with_observer(
             record.signal_metrics = measurements.signal_metrics;
             record.short_term_loudness = Some(measurements.short_term_loudness);
             record.waveform = Some(measurements.waveform);
-            record.spectrogram = measurements.spectrogram;
             record.overloads = Some(measurements.overloads);
             record.status = AnalysisStatus::Analyzed;
             record.from_cache = false;
@@ -206,7 +203,6 @@ pub(crate) fn record_from_meter(
         samples_per_point: output.samples_per_point,
     }));
     record.waveform = Some(output.waveform);
-    record.spectrogram = output.spectrogram;
     record.overloads = Some(output.overloads);
     record.status = AnalysisStatus::Analyzed;
     record
@@ -275,7 +271,6 @@ fn measure_file(
         max_short_term_lufs: output.max_short_term_lufs,
         short_term_loudness,
         waveform: output.waveform,
-        spectrogram: output.spectrogram,
         overloads: output.overloads,
     })
 }

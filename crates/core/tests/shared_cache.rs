@@ -5,12 +5,14 @@ use std::env;
 use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use audiobatch_core::decode::AudioFileDecoder;
 use audiobatch_core::discovery::normalize_path;
 use audiobatch_core::record::MeasurementProducer;
-use audiobatch_core::spectrogram::{FREQUENCY_ROWS, HOP_SIZE, SpectrogramData};
+use audiobatch_core::spectrogram::{FREQUENCY_ROWS, HOP_SIZE, SpectrogramBuilder, SpectrogramData};
 use audiobatch_core::{AnalysisCache, analyze_file};
 use rusqlite::Connection;
 use rusqlite::types::Value;
@@ -96,18 +98,6 @@ fn persisted_row(database: &Path, table: &str, source: &Path) -> Vec<Value> {
         .expect("persisted row snapshot")
 }
 
-/// Reads the actual stored codec bytes rather than regenerating the source through another analyzer.
-fn persisted_spectrum(database: &Path, source: &Path) -> Vec<u8> {
-    Connection::open(database)
-        .expect("opens isolated database")
-        .query_row(
-            "SELECT spectrogram_data FROM spectrogram_cache WHERE file_path = ?1",
-            [source.to_string_lossy().as_ref()],
-            |row| row.get(0),
-        )
-        .expect("persisted spectral bytes")
-}
-
 /// Confirms that the artifact writer is recorded independently of measurement provenance.
 fn assert_spectrum_producer(database: &Path, source: &Path, expected: &str) {
     let producer: String = Connection::open(database)
@@ -121,7 +111,7 @@ fn assert_spectrum_producer(database: &Path, source: &Path, expected: &str) {
     assert_eq!(producer, expected);
 }
 
-/// Decodes the helper's text-safe export of C++ deserialization followed by serialization.
+/// Decodes the helper's text-safe export of an artifact that C++ deserialized, as its header and plain intensities.
 fn cpp_spectrum(executable: &Path, mode: &str, database: &Path, source: &Path) -> Vec<u8> {
     let output = cpp_output(executable, mode, database, source);
     let text = std::str::from_utf8(&output).expect("hexadecimal helper output").trim();
@@ -135,6 +125,24 @@ fn cpp_spectrum(executable: &Path, mode: &str, database: &Path, source: &Path) -
                 .expect("valid hexadecimal byte")
         })
         .collect()
+}
+
+/// Returns the codec header and the plain intensities, the form that the C++ helper exports.
+fn uncompressed(data: &SpectrogramData) -> Vec<u8> {
+    let mut bytes = data.to_bytes();
+    bytes.truncate(SPECTRAL_HEADER_BYTES);
+    bytes.extend_from_slice(data.intensities());
+    bytes
+}
+
+/// Builds the spectrogram of a source with the production decoder and builder.
+fn build_spectrum(source: &Path) -> Arc<SpectrogramData> {
+    let mut decoder = AudioFileDecoder::open(source).expect("opens source");
+    let mut builder = SpectrogramBuilder::new(decoder.info().channels as usize, decoder.info().sample_rate);
+    while let Some(planes) = decoder.next_chunk().expect("decodes source") {
+        builder.push(planes);
+    }
+    builder.finish().expect("production Rust spectrum")
 }
 
 /// Creates a source-matching grid covering every byte value independently of either FFT implementation.
@@ -212,19 +220,14 @@ fn both_implementations_reuse_production_spectra_without_reanalysis() {
     cache.open().expect("Rust opens C++ spectral cache");
     let measurement = persisted_row(&database, "file_analysis", &source);
     let artifact = persisted_row(&database, "spectrogram_cache", &source);
-    let cpp_bytes = persisted_spectrum(&database, &source);
     assert_spectrum_producer(&database, &source, "cpp");
     let foreign = cache.get_analysis(&source).expect("foreign measurements");
     assert_eq!(foreign.measurement_producer, MeasurementProducer::Cpp);
-    assert!(
-        foreign.spectrogram.is_none(),
-        "measurement read does not hydrate spectra"
-    );
     let loaded = cache.get_spectrogram(&source).expect("C++ spectrum reused in Rust");
     assert_eq!(
-        loaded.to_bytes(),
-        cpp_bytes,
-        "C++ encoded bytes round-trip exactly in Rust"
+        cpp_spectrum(&executable, "read-spectrum", &database, &source),
+        uncompressed(&loaded),
+        "both applications decode the C++ blob to the same artifact"
     );
     assert_eq!(persisted_row(&database, "file_analysis", &source), measurement);
     assert_eq!(persisted_row(&database, "spectrogram_cache", &source), artifact);
@@ -237,11 +240,11 @@ fn both_implementations_reuse_production_spectra_without_reanalysis() {
     check_antiphase_calibration(&loaded, expected);
     let native = analyze_file(&source, &|| false, &mut |_| {});
     assert!(native.is_ready(), "{}", native.error_message);
-    let native_data = native.spectrogram.as_deref().expect("production Rust spectrum");
-    check_antiphase_calibration(native_data, expected);
+    let native_data = build_spectrum(&source);
+    check_antiphase_calibration(&native_data, expected);
     assert!(
         cache
-            .store_spectrogram(&foreign, native_data)
+            .store_spectrogram(&foreign, &native_data)
             .expect("Rust writes optional spectrum")
     );
     let rust_artifact = persisted_row(&database, "spectrogram_cache", &source);
@@ -249,8 +252,8 @@ fn both_implementations_reuse_production_spectra_without_reanalysis() {
     assert_eq!(persisted_row(&database, "file_analysis", &source), measurement);
     assert_eq!(
         cpp_spectrum(&executable, "read-spectrum", &database, &source),
-        native_data.to_bytes(),
-        "Rust encoded bytes round-trip exactly in C++ without reanalysis",
+        uncompressed(&native_data),
+        "C++ decodes the Rust blob to the same artifact without reanalysis",
     );
     assert_eq!(persisted_row(&database, "file_analysis", &source), measurement);
     assert_eq!(persisted_row(&database, "spectrogram_cache", &source), rust_artifact);
@@ -293,13 +296,7 @@ fn both_implementations_produce_matching_spectra_from_the_same_pcm() {
     let mut mismatches = Vec::new();
     for name in &names {
         let source = normalize_path(&test_fixtures::fixture(&format!("spectrogram_expected/{name}")));
-        let native = analyze_file(&source, &|| false, &mut |_| {});
-        assert!(native.is_ready(), "{name}: {}", native.error_message);
-        let rust_bytes = native
-            .spectrogram
-            .as_deref()
-            .expect("production Rust spectrum")
-            .to_bytes();
+        let rust_bytes = uncompressed(&build_spectrum(&source));
         let cpp_bytes = cpp_spectrum(&executable, "analyze-spectrum", &unused_database, &source);
         assert_eq!(rust_bytes.len(), cpp_bytes.len(), "{name}: spectral geometry");
         let (rust_header, rust_grid) = rust_bytes.split_at(SPECTRAL_HEADER_BYTES);
@@ -333,9 +330,10 @@ fn both_implementations_produce_matching_spectra_from_the_same_pcm() {
     );
 }
 
-/// Every payload byte and the complete codec envelope survive C++ to Rust and Rust to C++ unchanged.
+/// Every intensity and the geometry survive C++ to Rust and Rust to C++ unchanged.
+/// The compressed bytes are not compared, since the applications can link different zstd releases.
 #[test]
-fn deterministic_spectral_codec_is_byte_exact_in_both_directions() {
+fn deterministic_spectral_codec_is_lossless_in_both_directions() {
     let Some(executable) = cpp_executable() else {
         return;
     };
@@ -360,7 +358,6 @@ fn deterministic_spectral_codec_is_byte_exact_in_both_directions() {
         let data = cache.get_spectrogram(&source).expect("C++ pattern read by Rust");
         let pattern = patterned_spectrum(&data);
         assert_eq!(*data, pattern, "C++ pattern preserves all byte values and geometry");
-        assert_eq!(persisted_spectrum(&database, &source), pattern.to_bytes());
         assert_eq!(persisted_row(&database, "spectrogram_cache", &source), cpp_artifact);
         cache
             .store_custom_gain_for_record(&record, Some(-2.0))
@@ -371,7 +368,7 @@ fn deterministic_spectral_codec_is_byte_exact_in_both_directions() {
         assert_spectrum_producer(&database, &source, "rust");
         assert_eq!(
             cpp_spectrum(&executable, "read-spectrum-pattern", &database, &source),
-            pattern.to_bytes(),
+            uncompressed(&pattern),
         );
         assert_eq!(
             persisted_row(&database, "file_analysis", &source),

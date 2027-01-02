@@ -337,16 +337,14 @@ fn completed_missing_artifacts_are_terminal_for_the_current_preview_attempt() {
     assert!(receiver.is_empty());
 }
 
-/// Unselected spectra are persisted and released, not retained in the queue or published to a row.
+/// A file the user never opened gets its waveform from the background pass, but no spectrogram in the cache.
 #[test]
-fn unselected_spectrum_is_cached_then_released() {
+fn unselected_files_are_never_decoded_for_or_given_a_spectrogram() {
     let file = tempfile::NamedTempFile::new().expect("source");
     let record = record(file.path());
     let cache = AnalysisCache::in_memory();
-    cache_parts(&cache, &record, &SeratoOverviewState::Absent, true, false);
+    cache_parts(&cache, &record, &SeratoOverviewState::Absent, false, false);
     let request = request(&record, false);
-    let data = spectrogram();
-    let weak = Arc::downgrade(&data);
     let (sender, receiver) = unbounded();
     enrich_with_readers(
         &request,
@@ -355,15 +353,86 @@ fn unselected_spectrum_is_cached_then_released() {
         None,
         &sender,
         |_| panic!("terminal background tags"),
-        |_, _| AudioArtifacts {
-            spectrogram: Some(data),
-            ..AudioArtifacts::default()
+        |waveform_missing, spectrogram_missing| {
+            assert!(waveform_missing);
+            assert!(!spectrogram_missing);
+            AudioArtifacts {
+                waveform: Some(waveform()),
+                ..AudioArtifacts::default()
+            }
         },
     );
-    assert!(weak.upgrade().is_none());
+    assert!(cache.get_waveform(&record.path).is_some());
+    enrich_with_readers(
+        &request,
+        &record,
+        Some(&cache),
+        None,
+        &sender,
+        |_| panic!("terminal background tags"),
+        |_, _| panic!("a missing spectrogram is no reason to decode an unopened file"),
+    );
+    assert!(cache.get_spectrogram(&record.path).is_none());
+    assert!(
+        receiver
+            .try_iter()
+            .all(|part| matches!(part, EnrichmentPart::Overview(_)))
+    );
+}
+
+/// Opening a file during an analysis run shows and caches its spectrogram without waiting for the run to end.
+#[test]
+fn selected_file_is_decoded_during_analysis_without_reading_tags() {
+    let file = tempfile::NamedTempFile::new().expect("source");
+    let record = record(file.path());
+    let cache = AnalysisCache::in_memory();
+    cache_parts(&cache, &record, &SeratoOverviewState::Absent, true, false);
+    let mut request = request(&record, true);
+    request.mode = EnrichmentMode::CacheOnly;
+    request.decodes_selected = true;
+    let (sender, receiver) = unbounded();
+    enrich_with_readers(
+        &request,
+        &record,
+        Some(&cache),
+        None,
+        &sender,
+        |_| panic!("foreground tags must not parse"),
+        |waveform_missing, spectrogram_missing| {
+            assert!(!waveform_missing);
+            assert!(spectrogram_missing);
+            AudioArtifacts {
+                spectrogram: Some(spectrogram()),
+                ..AudioArtifacts::default()
+            }
+        },
+    );
     assert!(cache.get_spectrogram(&record.path).is_some());
-    assert!(matches!(receiver.try_recv(), Ok(EnrichmentPart::Overview(_))));
-    assert!(receiver.is_empty());
+    assert!(
+        receiver
+            .try_iter()
+            .any(|part| matches!(part, EnrichmentPart::Spectrogram(Some(_))))
+    );
+}
+
+/// Selecting the file that the background pass is reading restarts it, since that pass builds no spectrogram.
+#[test]
+fn selecting_the_active_background_source_requests_its_spectrogram() {
+    let file = tempfile::NamedTempFile::new().expect("source");
+    let identity = EnrichmentIdentity::from_record(&record(file.path()));
+    let mut queue = EnrichmentQueue::default();
+    queue.gate_open = true;
+    queue.enqueue(identity.clone(), false);
+    let background = queue.take_next(None, None, true).expect("background reader");
+    queue.select(identity.clone(), None);
+    assert!(!background.is_running());
+    queue.complete(&background);
+    let selected = queue.take_next(Some(file.path()), None, true).expect("selected reader");
+    assert_eq!(selected.identity, identity);
+    assert!(selected.selected.load(Ordering::Acquire));
+    assert!(!selected.artifacts_attempted);
+    queue.select(identity, None);
+    assert!(selected.is_running(), "a selected reader is joined");
 }
 
 /// A request cannot borrow another row's valid on-disk identity to authorize source readers.

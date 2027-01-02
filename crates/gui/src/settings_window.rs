@@ -1,14 +1,17 @@
 //! The Audio Settings window: the output device and the preview preferences.
 //!
-//! It is a separate window with groups for audio output, preview preferences, and source overload indicators.
+//! It is a separate window with groups for audio output,
+//! preview preferences, source overload indicators, and the cache.
 //! "Audio interface and playback" chooses the output device, its sample rate, and its buffer size.
 //! "Preview preferences" holds the plugin chain preview, the playback options,
 //! the source visualization, the waveform colours, and the loudness graph range.
+//! "Cache" limits the size of the analysis cache that both applications share.
 //! "Source overload indicators" keeps both warning types beside their shared vertical-line option.
 //! The main view stays the owner of the settings.
 //! This view sends every change with the previously displayed settings,
 //! so the main view applies only edited fields before syncing back what it actually opened.
 
+use audiobatch_core::CacheLimits;
 use audiobatch_core::format::format_kilohertz;
 use audiobatch_playback::DeviceCapabilities;
 use gpui_kit::component::checkbox::Checkbox;
@@ -78,6 +81,14 @@ const PREVIEW_VIEW_TOOLTIP: &str = "Choose the source visualization and its arra
 /// Tooltip of the theme choice.
 const THEME_TOOLTIP: &str = "Choose the colours of the application. System follows the appearance of the computer.";
 
+/// Tooltip of the spectrogram limit choice.
+const SPECTROGRAM_LIMIT_TOOLTIP: &str = "Space for the spectrograms of opened files. \
+     A full cache drops the oldest ones, which are rebuilt when a file is opened again.";
+
+/// Tooltip of the limit of the whole cache.
+const TOTAL_LIMIT_TOOLTIP: &str = "Space for the whole analysis cache, including spectrograms. \
+     A full cache drops the files analyzed first, except files with a custom gain.";
+
 /// Tooltip of the Serato waveform colours option.
 const SERATO_COLOURS_TOOLTIP: &str =
     "Use Serato spectral waveform colours where available, without changing cues or playback.";
@@ -138,6 +149,8 @@ pub struct SettingsSnapshot {
     pub buffer_size: Option<u32>,
     /// The saved settings.
     pub settings: GuiSettings,
+    /// Size limits of the cache, which the shared database stores instead of the settings file.
+    pub cache_limits: CacheLimits,
 }
 
 /// The content of the Audio Settings window.
@@ -154,6 +167,10 @@ pub struct SettingsView {
     preview_view_select: Entity<SelectState<Vec<SharedString>>>,
     /// Choice of the interface theme.
     theme_select: Entity<SelectState<Vec<SharedString>>>,
+    /// Choice of the spectrogram limit.
+    spectrogram_limit_select: Entity<SelectState<Vec<SharedString>>>,
+    /// Choice of the limit of the whole cache.
+    total_limit_select: Entity<SelectState<Vec<SharedString>>>,
     /// Field for the bottom of the loudness graph axis in LUFS.
     minimum_input: Entity<InputState>,
     /// Field for the top of the loudness graph axis in LUFS.
@@ -166,6 +183,8 @@ pub struct SettingsView {
     output_rate: Option<u32>,
     /// The settings the window shows, the base of each requested change.
     settings: GuiSettings,
+    /// The cache limits the window shows.
+    cache_limits: CacheLimits,
     /// Notice shown while the typed loudness range is not valid.
     range_error: Option<SharedString>,
     /// Keeps the subscriptions to the controls, the window size, and the reduce motion setting alive.
@@ -177,6 +196,8 @@ pub struct SettingsView {
 pub enum SettingsEvent {
     /// User-controlled window dimensions, retained by the main view for this session only.
     Resized(Size<Pixels>),
+    /// The requested size limits of the shared cache.
+    CacheLimitsChanged(CacheLimits),
     /// The requested settings and the snapshot they were edited from, allowing stale fields to be ignored.
     Changed {
         /// Settings the window displayed before this edit.
@@ -212,6 +233,8 @@ impl SettingsView {
                 cx,
             )
         });
+        let spectrogram_limit_select = cx.new(|cx| SelectState::new(Vec::new(), None, window, cx));
+        let total_limit_select = cx.new(|cx| SelectState::new(Vec::new(), None, window, cx));
         let minimum_input = cx.new(|cx| InputState::new(window, cx));
         let maximum_input = cx.new(|cx| InputState::new(window, cx));
         let subscriptions = vec![
@@ -224,6 +247,8 @@ impl SettingsView {
             cx.subscribe_in(&buffer_select, window, Self::on_buffer_selected),
             cx.subscribe_in(&preview_view_select, window, Self::on_preview_view_selected),
             cx.subscribe_in(&theme_select, window, Self::on_theme_selected),
+            cx.subscribe_in(&spectrogram_limit_select, window, Self::on_spectrogram_limit_selected),
+            cx.subscribe_in(&total_limit_select, window, Self::on_total_limit_selected),
             cx.subscribe_in(&minimum_input, window, Self::on_limit_input),
             cx.subscribe_in(&maximum_input, window, Self::on_limit_input),
         ];
@@ -236,12 +261,15 @@ impl SettingsView {
             buffer_select,
             preview_view_select,
             theme_select,
+            spectrogram_limit_select,
+            total_limit_select,
             minimum_input,
             maximum_input,
             sample_rates: Vec::new(),
             buffer_sizes: Vec::new(),
             output_rate: None,
             settings: snapshot.settings.clone(),
+            cache_limits: snapshot.cache_limits,
             range_error: None,
             _subscriptions: subscriptions,
         };
@@ -327,6 +355,24 @@ impl SettingsView {
         self.theme_select.update(cx, |state, cx| {
             state.set_selected_index(theme_index.map(IndexPath::new), window, cx);
         });
+
+        self.cache_limits = snapshot.cache_limits;
+        for (select, choices, limit) in [
+            (
+                &self.spectrogram_limit_select,
+                &CacheLimits::SPECTROGRAM_CHOICES[..],
+                self.cache_limits.spectrogram_bytes,
+            ),
+            (
+                &self.total_limit_select,
+                &CacheLimits::TOTAL_CHOICES[..],
+                self.cache_limits.total_bytes,
+            ),
+        ] {
+            let labels = choices.iter().map(|&bytes| limit_label(bytes)).collect();
+            let index = choices.iter().position(|&bytes| bytes == limit);
+            set_choices(select, labels, index, window, cx);
+        }
 
         set_text(
             &self.minimum_input,
@@ -459,6 +505,41 @@ impl SettingsView {
             let mut settings = self.settings.clone();
             settings.theme = preference;
             self.send(settings, cx);
+        }
+    }
+
+    /// Requests another limit of the cached spectrograms.
+    fn on_spectrogram_limit_selected(
+        &mut self,
+        _select: &Entity<SelectState<Vec<SharedString>>>,
+        event: &SelectEvent<Vec<SharedString>>,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(bytes) = selected_limit(event, &CacheLimits::SPECTROGRAM_CHOICES) {
+            self.send_cache_limits(CacheLimits::new(bytes, self.cache_limits.total_bytes), cx);
+        }
+    }
+
+    /// Requests another limit of the whole cache.
+    fn on_total_limit_selected(
+        &mut self,
+        _select: &Entity<SelectState<Vec<SharedString>>>,
+        event: &SelectEvent<Vec<SharedString>>,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(bytes) = selected_limit(event, &CacheLimits::TOTAL_CHOICES) {
+            self.send_cache_limits(CacheLimits::new(self.cache_limits.spectrogram_bytes, bytes), cx);
+        }
+    }
+
+    /// Sends changed cache limits to the main view, which stores and applies them.
+    fn send_cache_limits(&mut self, limits: CacheLimits, cx: &mut Context<Self>) {
+        if limits != self.cache_limits {
+            self.cache_limits = limits;
+            cx.emit(SettingsEvent::CacheLimitsChanged(limits));
+            cx.notify();
         }
     }
 
@@ -668,6 +749,29 @@ impl SettingsView {
         ))
     }
 
+    /// Renders the cache group with the limits of the spectrograms and of the whole database.
+    fn render_cache_group(&self, cx: &App) -> Div {
+        group("Cache", cx)
+            .child(choice_row(
+                "Spectrograms",
+                SPECTROGRAM_LIMIT_TOOLTIP,
+                Select::new(&self.spectrogram_limit_select)
+                    .id("spectrogram-cache-limit")
+                    .small()
+                    .accessibility_label("Spectrogram cache limit"),
+                cx,
+            ))
+            .child(choice_row(
+                "Total size",
+                TOTAL_LIMIT_TOOLTIP,
+                Select::new(&self.total_limit_select)
+                    .id("total-cache-limit")
+                    .small()
+                    .accessibility_label("Total cache limit"),
+                cx,
+            ))
+    }
+
     /// Renders the loudness graph toggle and its two associated axis limits.
     fn render_loudness_range(&self, cx: &Context<Self>) -> Div {
         let enabled = self.settings.show_loudness_graph;
@@ -754,7 +858,8 @@ impl Render for SettingsView {
                     .child(self.render_device_group(cx))
                     .child(self.render_preview_group(cx))
                     .child(self.render_overload_group(cx))
-                    .child(self.render_appearance_group(cx)),
+                    .child(self.render_appearance_group(cx))
+                    .child(self.render_cache_group(cx)),
             )
     }
 }
@@ -780,6 +885,18 @@ fn set_text(input: &Entity<InputState>, text: String, window: &mut Window, cx: &
             state.set_value(text, window, cx);
         }
     });
+}
+
+/// Returns the label of a cache limit.
+fn limit_label(bytes: u64) -> SharedString {
+    SharedString::from(CacheLimits::label(bytes))
+}
+
+/// Returns the limit that a confirmed choice stands for.
+fn selected_limit(event: &SelectEvent<Vec<SharedString>>, choices: &[u64]) -> Option<u64> {
+    let SelectEvent::Confirm(label) = event;
+    let label = label.as_ref()?;
+    choices.iter().copied().find(|&bytes| limit_label(bytes) == *label)
 }
 
 /// Returns the label of a sample rate, for example "44.1 kHz".
@@ -923,7 +1040,15 @@ mod integration_tests {
             cx.update_window(handle, |_, window, cx| {
                 view.update(cx, |view, cx| view.sync(&snapshot, window, cx));
                 window.render_frame(cx);
-                for label in ["Output", "Sample rate", "Buffer size", "Preview view", "Theme"] {
+                for label in [
+                    "Output",
+                    "Sample rate",
+                    "Buffer size",
+                    "Preview view",
+                    "Theme",
+                    "Spectrogram cache limit",
+                    "Total cache limit",
+                ] {
                     let control = window.find_by_label(label);
                     assert_eq!(control.role(), Some(gpui_kit::Role::ComboBox), "{label}");
                 }
