@@ -363,6 +363,7 @@ math {
 <li class="section"><a href="#compare-a-chain-with-the-original">Compare a chain with the original</a></li>
 <li class="chapter"><a href="#command-line">Command line</a></li>
 <li class="chapter"><a href="#settings">Settings</a></li>
+<li class="section"><a href="#cache-size">Cache size</a></li>
 <li class="chapter"><a href="#keyboard-shortcuts">Keyboard shortcuts</a></li>
 <li class="chapter"><a href="#troubleshooting">Troubleshooting</a></li>
 <li class="chapter"><a href="#how-it-works">How it works</a></li>
@@ -687,6 +688,17 @@ On Windows, choose an ASIO device for playback.</p>
 <tr><td><strong>Output Device</strong></td><td>Choose where to play the audio</td></tr>
 </tbody></table>
 </div>
+<h3 id="cache-size">Cache size</h3>
+<p>AudioBatch remembers the results of every file it has analyzed, so unchanged files load at once.
+Set how much disk space this cache can use under <strong>Cache</strong> in <strong>Audio Settings</strong>:</p>
+<div class="table"><table><thead><tr><th>Setting</th><th>What it does</th></tr></thead><tbody>
+<tr><td><strong>Spectrograms</strong></td><td>Space for the spectrograms of the files you open, 1 GB by default. Choose <strong>Off</strong> to draw them again every time</td></tr>
+<tr><td><strong>Total size</strong></td><td>Space for the whole cache, 5 GB by default. Files with a custom gain stay in the cache, even when it is full</td></tr>
+</tbody></table>
+</div>
+<p>A full cache drops its oldest entries first.
+AudioBatch analyzes those files again when you next add them, and draws a spectrogram again when you open the file.
+Both versions of AudioBatch share the cache and its limits, and so does the command line.</p>
 <h2 id="keyboard-shortcuts">Keyboard shortcuts</h2>
 <div class="table"><table><thead><tr><th>Action</th><th>macOS</th><th>Windows</th></tr></thead><tbody>
 <tr><td>Choose a folder</td><td>Cmd+O</td><td>Ctrl+O</td></tr>

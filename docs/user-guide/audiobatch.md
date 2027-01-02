@@ -316,6 +316,20 @@ You’ll also find these settings in **Options**, along with the following contr
 | **Columns**                 | Choose which columns appear in the list                                                                                    |
 | **Output Device**           | Choose where to play the audio                                                                                             |
 
+### Cache size
+
+AudioBatch remembers the results of every file it has analyzed, so unchanged files load at once.
+Set how much disk space this cache can use under **Cache** in **Audio Settings**:
+
+| Setting          | What it does                                                                                                       |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------ |
+| **Spectrograms** | Space for the spectrograms of the files you open, 1 GB by default. Choose **Off** to draw them again every time    |
+| **Total size**   | Space for the whole cache, 5 GB by default. Files with a custom gain stay in the cache, even when it is full       |
+
+A full cache drops its oldest entries first.
+AudioBatch analyzes those files again when you next add them, and draws a spectrogram again when you open the file.
+Both versions of AudioBatch share the cache and its limits, and so does the command line.
+
 ## Keyboard shortcuts
 
 | Action                           | macOS               | Windows              |
