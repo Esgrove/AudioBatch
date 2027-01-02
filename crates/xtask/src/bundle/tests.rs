@@ -271,9 +271,12 @@ fn the_distribution_has_its_own_baseline_and_directories() {
     );
     assert!(!cargo.args.contains(&"--release".to_owned()));
     assert_eq!(cargo.env_set["CARGO_ENCODED_RUSTFLAGS"], "-C\x1ftarget-cpu=apple-m1");
+    // Joined by component, because the argument is compared as text with the separators of the host.
     let archive = context
         .target
-        .join("aarch64-apple-darwin/dist/libimage_control_plugin_rs.a");
+        .join("aarch64-apple-darwin")
+        .join("dist")
+        .join("libimage_control_plugin_rs.a");
     for required in [
         format!("-DIMAGE_CONTROL_RUST_LIBRARY={}", archive.display()),
         "-DIMAGE_CONTROL_AU_BUILD_TESTS=OFF".to_owned(),
