@@ -2,8 +2,13 @@
 //!
 //! Directories are walked one level deep or recursively, dot-prefixed entries are skipped,
 //! and the result is de-duplicated and sorted in natural order by full path.
+//! Files whose path is not valid Unicode are listed separately and never analyzed.
 
 use std::collections::HashSet;
+#[cfg(all(test, windows))]
+use std::ffi::OsString;
+#[cfg(all(test, windows))]
+use std::os::windows::ffi::OsStringExt as _;
 #[cfg(windows)]
 use std::os::windows::fs::MetadataExt as _;
 use std::path::{Component, Path, PathBuf};
@@ -22,6 +27,15 @@ pub(crate) const SUPPORTED_EXTENSIONS: [&str; 10] =
 #[cfg(windows)]
 const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
 
+/// Audio files found in the input paths, each list de-duplicated and in natural order.
+#[derive(Debug, Default)]
+pub(crate) struct InputFiles {
+    /// Supported files to analyze.
+    pub(crate) files: Vec<PathBuf>,
+    /// Supported files that are left out because their path is not valid Unicode.
+    pub(crate) invalid_names: Vec<PathBuf>,
+}
+
 /// Returns true when the path has a supported audio file extension, without touching the file system.
 #[must_use]
 pub fn has_supported_extension(path: &Path) -> bool {
@@ -38,6 +52,16 @@ pub fn has_supported_extension(path: &Path) -> bool {
 #[must_use]
 pub fn is_hidden_path(path: &Path) -> bool {
     is_hidden(path)
+}
+
+/// Returns true when the whole path is valid Unicode, so its text form names exactly this file.
+///
+/// Windows allows half of a surrogate pair in a name, which no text encoding can represent.
+/// The text form of such names is the same for different files,
+/// so they could not be told apart in the cache or the results.
+#[must_use]
+pub fn has_valid_name(path: &Path) -> bool {
+    path.to_str().is_some()
 }
 
 /// Returns the absolute form of a path with `.` and `..` components resolved lexically.
@@ -65,21 +89,26 @@ pub(crate) fn is_supported_audio_file(path: &Path) -> bool {
     path.is_file() && has_supported_extension(path)
 }
 
-/// Expands the input paths into a de-duplicated, naturally sorted list of supported files.
+/// Expands the input paths into de-duplicated, naturally sorted lists of supported files.
 ///
+/// Files with a path that is not valid Unicode are kept apart, so the caller can tell the user about them.
 /// The directory walk checks `is_cancelled` between entries and returns the files found so far when it is set,
 /// so a scan of a large or slow folder can be abandoned quickly.
 pub(crate) fn collect_input_files(
     input_paths: &[PathBuf],
     recursive: bool,
     is_cancelled: &dyn Fn() -> bool,
-) -> Vec<PathBuf> {
-    let mut files = Vec::new();
+) -> InputFiles {
+    let mut found = InputFiles::default();
     let mut seen = HashSet::new();
     let mut insert_file = |path: &Path| {
         let absolute = normalize_path(path);
         if seen.insert(absolute.clone()) {
-            files.push(absolute);
+            if has_valid_name(&absolute) {
+                found.files.push(absolute);
+            } else {
+                found.invalid_names.push(absolute);
+            }
         }
     };
 
@@ -111,8 +140,10 @@ pub(crate) fn collect_input_files(
         }
     }
 
-    files.sort_by(|first, second| compare_natural(&first.to_string_lossy(), &second.to_string_lossy()));
-    files
+    for paths in [&mut found.files, &mut found.invalid_names] {
+        paths.sort_by(|first, second| compare_natural(&first.to_string_lossy(), &second.to_string_lossy()));
+    }
+    found
 }
 
 /// Returns true when the final path component starts with a dot or carries the Windows hidden attribute.
@@ -177,7 +208,7 @@ mod test_collect_input_files {
         create(directory.path(), ".hidden.wav");
         create(directory.path(), "._visible.wav");
         create(directory.path(), "notes.txt");
-        let files = collect_input_files(&[directory.path().to_path_buf()], false, &|| false);
+        let files = collect_input_files(&[directory.path().to_path_buf()], false, &|| false).files;
         assert_eq!(files.len(), 1);
         assert!(files[0].ends_with("visible.wav"));
     }
@@ -188,7 +219,7 @@ mod test_collect_input_files {
         for name in ["upper.WAV", "mixed.Flac", "song.AiFf", "track.Mp3", "notes.TXT"] {
             create(directory.path(), name);
         }
-        let files = collect_input_files(&[directory.path().to_path_buf()], false, &|| false);
+        let files = collect_input_files(&[directory.path().to_path_buf()], false, &|| false).files;
         let names: Vec<String> = files
             .iter()
             .filter_map(|file| file.file_name().map(|name| name.to_string_lossy().into_owned()))
@@ -196,7 +227,7 @@ mod test_collect_input_files {
         assert_eq!(names, ["mixed.Flac", "song.AiFf", "track.Mp3", "upper.WAV"]);
         let explicit = create(directory.path(), "explicit.AIFC");
         assert_eq!(
-            collect_input_files(std::slice::from_ref(&explicit), false, &|| false),
+            collect_input_files(std::slice::from_ref(&explicit), false, &|| false).files,
             vec![normalize_path(&explicit)]
         );
         assert!(has_supported_extension(Path::new("a.M4A")));
@@ -208,7 +239,10 @@ mod test_collect_input_files {
     fn explicit_hidden_file_is_skipped() {
         let directory = TempDir::new().expect("temp dir");
         let hidden = create(directory.path(), ".hidden.wav");
-        assert_eq!(collect_input_files(&[hidden], false, &|| false), Vec::<PathBuf>::new());
+        assert_eq!(
+            collect_input_files(&[hidden], false, &|| false).files,
+            Vec::<PathBuf>::new()
+        );
     }
 
     #[test]
@@ -217,9 +251,9 @@ mod test_collect_input_files {
         create(directory.path(), "top.wav");
         create(directory.path(), "nested/inner.flac");
         create(directory.path(), ".git/ignored.wav");
-        let flat = collect_input_files(&[directory.path().to_path_buf()], false, &|| false);
+        let flat = collect_input_files(&[directory.path().to_path_buf()], false, &|| false).files;
         assert_eq!(flat.len(), 1);
-        let recursive = collect_input_files(&[directory.path().to_path_buf()], true, &|| false);
+        let recursive = collect_input_files(&[directory.path().to_path_buf()], true, &|| false).files;
         assert_eq!(recursive.len(), 2);
     }
 
@@ -228,7 +262,7 @@ mod test_collect_input_files {
         let directory = TempDir::new().expect("temp dir");
         let second = create(directory.path(), "track 10.wav");
         let first = create(directory.path(), "track 2.wav");
-        let files = collect_input_files(&[second.clone(), first, second], false, &|| false);
+        let files = collect_input_files(&[second.clone(), first, second], false, &|| false).files;
         assert_eq!(files.len(), 2);
         assert!(files[0].ends_with("track 2.wav"));
         assert!(files[1].ends_with("track 10.wav"));
@@ -239,7 +273,7 @@ mod test_collect_input_files {
         let directory = TempDir::new().expect("temp dir");
         let file = create(directory.path(), "nested/tone.wav");
         let indirect = directory.path().join("nested/../nested/./tone.wav");
-        let files = collect_input_files(&[indirect], false, &|| false);
+        let files = collect_input_files(&[indirect], false, &|| false).files;
         assert_eq!(files, vec![normalize_path(&file)]);
         assert!(!files[0].to_string_lossy().contains(".."));
     }
@@ -254,7 +288,7 @@ mod test_collect_input_files {
         std::os::unix::fs::symlink(&target, scanned.join("linked.wav")).expect("link file");
         std::os::unix::fs::symlink(directory.path().join("library"), scanned.join("folder")).expect("link folder");
         std::os::unix::fs::symlink(&scanned, scanned.join("loop")).expect("link loop");
-        let files = collect_input_files(std::slice::from_ref(&scanned), true, &|| false);
+        let files = collect_input_files(std::slice::from_ref(&scanned), true, &|| false).files;
         assert_eq!(
             files,
             vec![
@@ -264,12 +298,37 @@ mod test_collect_input_files {
         );
     }
 
+    /// Only the file systems of Windows store such names, and a literal U+FFFD is an ordinary character.
+    #[cfg(windows)]
+    #[test]
+    fn names_that_are_not_valid_unicode_are_kept_apart() {
+        let directory = TempDir::new().expect("temp dir");
+        let invalid_name = |suffix: &str| {
+            let mut name = OsString::from_wide(&[u16::from(b'a'), 0xdc80]);
+            name.push(suffix);
+            directory.path().join(name)
+        };
+        let valid = create(directory.path(), "a\u{fffd}.wav");
+        let invalid = invalid_name(".wav");
+        let nested = invalid_name("").join("nested.wav");
+        std::fs::create_dir(invalid_name("")).expect("create folder");
+        for path in [&invalid, &nested, &invalid_name(".txt")] {
+            std::fs::write(path, b"data").expect("write file");
+        }
+        let inputs = [directory.path().to_path_buf(), invalid.clone()];
+        let found = collect_input_files(&inputs, true, &|| false);
+        assert_eq!(found.files, [valid]);
+        assert_eq!(found.invalid_names.len(), 2);
+        assert!(found.invalid_names.contains(&invalid));
+        assert!(found.invalid_names.contains(&nested));
+    }
+
     #[test]
     fn cancellation_stops_the_scan() {
         let directory = TempDir::new().expect("temp dir");
         create(directory.path(), "a.wav");
         assert_eq!(
-            collect_input_files(&[directory.path().to_path_buf()], false, &|| true),
+            collect_input_files(&[directory.path().to_path_buf()], false, &|| true).files,
             Vec::<PathBuf>::new()
         );
     }

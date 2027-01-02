@@ -7,7 +7,11 @@
 )]
 
 use std::cell::{Cell, RefCell};
+#[cfg(windows)]
+use std::ffi::OsString;
 use std::fs;
+#[cfg(windows)]
+use std::os::windows::ffi::OsStringExt as _;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -2988,6 +2992,33 @@ async fn integration_removed_files_stay_out_of_later_scans(cx: &mut TestAppConte
     workflow.add(vec![listed], cx);
     workflow.idle(cx).await;
     assert_listed(&[&kept, &removed, &removed_later], "after the list was cleared", cx);
+}
+
+/// Opens a folder with a name that holds half of a surrogate pair, which only Windows file systems store.
+/// The file stays out of the list, and the status bar says so.
+#[cfg(windows)]
+#[gpui_kit::test]
+async fn integration_names_that_are_not_valid_unicode_are_skipped(cx: &mut TestAppContext) {
+    let workflow = Workflow::new(cx);
+    let folder = workflow.directory.path().join("names");
+    fs::create_dir(&folder).expect("source folder");
+    let invalid = folder.join(OsString::from_wide(&[0xdc80])).with_extension("wav");
+    let valid = folder.join("\u{fffd}.wav");
+    fs::copy(test_fixtures::fixture("sine_mono_44100_16.wav"), &invalid).expect("source copy");
+    let assert_status = |expected: &str, cx: &TestAppContext| {
+        cx.read(|cx| assert_eq!(workflow.view.read(cx).status.as_ref(), expected));
+    };
+    workflow.add(vec![folder.clone()], cx);
+    workflow.idle(cx).await;
+    assert_status(
+        "No supported audio files found, 1 skipped because the name is not valid Unicode",
+        cx,
+    );
+    fs::copy(&invalid, &valid).expect("valid name");
+    workflow.dispatch(Rescan, cx);
+    workflow.idle(cx).await;
+    assert_status("Loaded 1 files, 1 skipped because the name is not valid Unicode", cx);
+    cx.read(|cx| assert_eq!(workflow.view.read(cx).table.read(cx).delegate().len(), 1));
 }
 
 /// Selecting a file that cannot be decoded reports the failure once, and a gain step on it reports nothing more.

@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use audiobatch_core::discovery::normalize_path;
+use audiobatch_core::discovery::{has_supported_extension, has_valid_name, is_hidden_path, normalize_path};
 use audiobatch_core::normalize::{NormalizationOptions, find_batch_output_conflicts};
 use audiobatch_core::operation::{OperationOutcome, OperationResult};
 use audiobatch_core::output_file::{FileDisposer, delete_disposer};
@@ -40,6 +40,9 @@ pub const EXIT_FAILURES: u8 = 2;
 /// Exit code after Ctrl-C, the shell convention of 128 plus the signal number of SIGINT.
 pub const EXIT_INTERRUPTED: u8 = 130;
 
+/// Reason for leaving out a file whose path is not valid Unicode, worded like in the C++ CLI.
+const INVALID_NAME_REASON: &str = "Names that are not valid Unicode are not analyzed";
+
 /// How often the analysis wait checks for Ctrl-C.
 const INTERRUPT_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
@@ -49,6 +52,15 @@ pub struct NormalizedRecords {
     pub records: Vec<AnalysisRecord>,
     /// Operation failures, excluding analysis failures already counted by the caller.
     pub failure_count: usize,
+}
+
+/// What an analysis run produced.
+#[derive(Default)]
+struct AnalysisResults {
+    /// Every record of the run.
+    records: Vec<AnalysisRecord>,
+    /// Files left out of the run because their path is not valid Unicode.
+    invalid_names: Vec<PathBuf>,
 }
 
 /// Runs the analysis workflow and returns the process exit code.
@@ -122,7 +134,10 @@ pub fn run_workflow(
     };
 
     let started = Instant::now();
-    let mut records = analyze_with_progress(&coordinator, options, progress_target(), is_interrupted);
+    let AnalysisResults {
+        mut records,
+        invalid_names,
+    } = analyze_with_progress(&coordinator, options, progress_target(), is_interrupted);
     if is_interrupted() {
         write_warning!(log, "Interrupted. Analysis cancelled.")?;
         return Ok(EXIT_INTERRUPTED);
@@ -146,11 +161,7 @@ pub fn run_workflow(
     let mut failure_count = failures.len();
 
     sort_records(&mut records, args.sort, !args.reverse);
-    let skipped_inputs = find_skipped_inputs(&args.paths, &records);
-    for error in &skipped_inputs {
-        write_failure!(log, "{error}")?;
-    }
-    failure_count += skipped_inputs.len();
+    failure_count += report_skipped_files(&args.paths, &records, &invalid_names, log)?;
     let (mut reported, show_full_paths) = if let Some(processing) = processing {
         let processed = process_records(
             &records,
@@ -313,8 +324,30 @@ fn file_name_of(path: &Path) -> String {
         .map_or_default(|name| name.to_string_lossy().into_owned())
 }
 
+/// Reports the files that the analysis left out, and returns how many of them count as failures.
+///
+/// A file in a folder with a name that is not valid Unicode gets a warning,
+/// and a file that was named itself is reported as a failed input.
+fn report_skipped_files(
+    input_paths: &[PathBuf],
+    records: &[AnalysisRecord],
+    invalid_names: &[PathBuf],
+    log: &mut dyn Write,
+) -> Result<usize> {
+    let named: HashSet<PathBuf> = input_paths.iter().map(|path| normalize_path(path)).collect();
+    for path in invalid_names.iter().filter(|path| !named.contains(*path)) {
+        write_warning!(log, "{INVALID_NAME_REASON}: \"{}\"", path.display())?;
+    }
+    let skipped_inputs = find_skipped_inputs(input_paths, records);
+    for error in &skipped_inputs {
+        write_failure!(log, "{error}")?;
+    }
+    Ok(skipped_inputs.len())
+}
+
 /// Returns an error for every path named on the command line that produced no result:
-/// a path that does not exist, or a file the analysis skips because it is hidden or not a supported format.
+/// a path that does not exist, or a file the analysis skips
+/// because it is hidden, not a supported format, or has a name that is not valid Unicode.
 ///
 /// Inside a folder those files are skipped on purpose, but a file named on the command line was asked for,
 /// so skipping it silently would report success for work that was never done.
@@ -330,9 +363,10 @@ fn find_skipped_inputs(input_paths: &[PathBuf], records: &[AnalysisRecord]) -> V
         if input.is_dir() || analyzed.contains(full_path.as_path()) {
             continue;
         }
-        let hidden = audiobatch_core::discovery::is_hidden_path(input);
-        let reason = if hidden {
+        let reason = if is_hidden_path(input) {
             "Hidden files are not analyzed"
+        } else if has_supported_extension(input) && !has_valid_name(&full_path) {
+            INVALID_NAME_REASON
         } else {
             "Not a supported audio file"
         };
@@ -366,7 +400,7 @@ fn analyze_with_progress(
     options: AnalysisOptions,
     progress_target: ProgressDrawTarget,
     is_interrupted: &dyn Fn() -> bool,
-) -> Vec<AnalysisRecord> {
+) -> AnalysisResults {
     let progress = ProgressBar::with_draw_target(None, progress_target);
     progress.set_style(
         ProgressStyle::with_template("{spinner} [{elapsed_precise}] {bar:40} {pos}/{len} {wide_msg}")
@@ -374,7 +408,7 @@ fn analyze_with_progress(
     );
 
     let receiver = coordinator.start(options).receiver;
-    let mut records = Vec::new();
+    let mut results = AnalysisResults::default();
     loop {
         if is_interrupted() {
             coordinator.cancel();
@@ -386,7 +420,14 @@ fn analyze_with_progress(
             Err(RecvTimeoutError::Disconnected) => break,
         };
         match event {
-            AnalysisEvent::Planned { stale_count, .. } => progress.set_length(stale_count as u64),
+            AnalysisEvent::Planned {
+                stale_count,
+                invalid_names,
+                ..
+            } => {
+                progress.set_length(stale_count as u64);
+                results.invalid_names = invalid_names;
+            }
             AnalysisEvent::Started { path, .. } => {
                 progress.set_message(file_name_of(&path));
             }
@@ -394,14 +435,14 @@ fn analyze_with_progress(
                 if !record.from_cache {
                     progress.inc(1);
                 }
-                records.push(*record);
+                results.records.push(*record);
             }
             AnalysisEvent::Completed { .. } => break,
             AnalysisEvent::Progress { .. } => {}
         }
     }
     progress.finish_and_clear();
-    records
+    results
 }
 
 #[cfg(test)]

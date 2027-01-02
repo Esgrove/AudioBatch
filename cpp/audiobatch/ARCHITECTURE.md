@@ -345,6 +345,10 @@ sequenceDiagram
     Controller-->>Component: analysisCompleted reconciles pending rows
 ```
 
+- `collectInputFiles` leaves out files whose path is not valid Unicode, which Windows allows, and the plan lists them.
+  JUCE would otherwise store such a path in the shared cache as bytes that are not valid UTF-8.
+  The CLI warns about each one and fails for one that was named itself, and the GUI counts them in the status bar.
+  `getNormalizationOutputFile` drops the invalid parts, so every written name is valid UTF-8.
 - `analyzeFile` opens the file with `createAudioReader`, which uses a per-thread format manager
   and corrects the length of MP3 files without a Xing header.
 - `AudioMeasurement` sets up libebur128 for integrated loudness, short-term loudness, and true peak,

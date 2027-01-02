@@ -105,14 +105,17 @@ juce::File getDefaultBrowseDirectory();
 juce::String existingOutputMessage(const juce::File& outputFile);
 juce::String fileExtension(const juce::File& file);
 juce::String normalizeExtension(const juce::String& extension);
+juce::String printablePath(const juce::File& file);
 juce::String resolvedOutputKey(const juce::File& file);
 juce::String revealInFileManagerLabel();
+juce::String withoutInvalidCharacters(const juce::String& text);
 
 int openParentDirectories(const juce::Array<juce::File>& files);
 int revealFilesInFileManager(const juce::Array<juce::File>& files);
 
 [[nodiscard]] bool deleteFile(const juce::File& file);
 [[nodiscard]] bool disposeOfCopy(juce::File file, const FileDisposer& disposeFile);
+[[nodiscard]] bool hasValidName(const juce::File& file);
 bool isAiffFile(const juce::File& file);
 bool isConfirmedMissing(const juce::File& file);
 bool isHiddenBelow(const juce::File& root, const juce::File& file);

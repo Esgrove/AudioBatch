@@ -40,6 +40,17 @@ namespace
 /// Polling interval keeps cancellation responsive without busy waiting on the calling thread.
 constexpr int INTERRUPT_POLL_MILLISECONDS {20};
 
+/// Reason for leaving out a file whose path is not valid Unicode, worded like in the Rust CLI.
+constexpr auto INVALID_NAME_REASON = "Names that are not valid Unicode are not analyzed";
+
+/// What an analysis run produced.
+struct AnalysisResults {
+    /// Files left out of the run because their path is not valid Unicode.
+    juce::Array<juce::File> invalidNames;
+    /// Every record of the run.
+    std::vector<AudioAnalysisRecord> records;
+};
+
 /// Logs a message and prints it to stderr, where the CLI reports its progress apart from the results on stdout.
 void reportInfo(const juce::String& message)
 {
@@ -73,9 +84,9 @@ void reportAnalysisFailures(const std::vector<AudioAnalysisRecord>& results)
     }
 }
 
-/// Runs the analysis with a progress line on stderr, which counts only the files that are decoded,
-/// leaving out the results that came from the cache.
-std::vector<AudioAnalysisRecord> analyzeWithProgress(
+/// Runs the analysis with a progress line on stderr, and returns its records and the files it left out.
+/// The line counts only the files that are decoded, leaving out the results that came from the cache.
+AnalysisResults analyzeWithProgress(
     AnalysisCoordinator& coordinator,
     const AudioAnalysisOptions& options,
     const utils::CancellationCheck& isInterrupted
@@ -84,6 +95,7 @@ std::vector<AudioAnalysisRecord> analyzeWithProgress(
     console::ProgressLine progress;
     std::mutex staleMutex;
     std::set<juce::String> stalePaths;
+    AnalysisResults results;
 
     coordinator.setPlanCallback([&](const AnalysisPlan& plan) {
         {
@@ -91,6 +103,7 @@ std::vector<AudioAnalysisRecord> analyzeWithProgress(
             for (const auto& file : plan.staleFiles) {
                 stalePaths.insert(file.getFullPathName());
             }
+            results.invalidNames = plan.invalidNames;
         }
         progress.setTotal(plan.staleFiles.size());
     });
@@ -98,7 +111,7 @@ std::vector<AudioAnalysisRecord> analyzeWithProgress(
         progress.setMessage(file.getFileName());
     });
 
-    auto results = coordinator.analyzeBlocking(
+    results.records = coordinator.analyzeBlocking(
         options,
         [&](const AudioAnalysisRecord& record) {
             bool decoded {false};
@@ -288,7 +301,8 @@ void cli::persistOperationOutput(AnalysisCache& cache, const OperationOutcome& o
 }
 
 /// Returns an error for every path named on the command line that produced no result:
-/// a path that does not exist, or a file that the analysis skips because it is hidden or not a supported format.
+/// a path that does not exist, or a file that the analysis skips
+/// because it is hidden, not a supported format, or has a name that is not valid Unicode.
 /// Inside a folder those files are skipped on purpose, but a file named on the command line was asked for,
 /// so skipping it silently would report success for work that was never done.
 juce::StringArray cli::findSkippedInputs(
@@ -304,7 +318,7 @@ juce::StringArray cli::findSkippedInputs(
 
     for (const auto& input : inputPaths) {
         if (!input.exists()) {
-            errors.add(utils::format("Input not found: {}", input.getFullPathName().quoted()));
+            errors.add(utils::format("Input not found: {}", utils::printablePath(input).quoted()));
             continue;
         }
 
@@ -312,10 +326,13 @@ juce::StringArray cli::findSkippedInputs(
             continue;
         }
 
+        const auto path = utils::printablePath(input).quoted();
         if (utils::isHiddenFile(input)) {
-            errors.add(utils::format("Hidden files are not analyzed: {}", input.getFullPathName().quoted()));
+            errors.add(utils::format("Hidden files are not analyzed: {}", path));
+        } else if (isSupportedAudioFile(input) && !utils::hasValidName(input)) {
+            errors.add(utils::format("{}: {}", INVALID_NAME_REASON, path));
         } else {
-            errors.add(utils::format("Not a supported audio file: {}", input.getFullPathName().quoted()));
+            errors.add(utils::format("Not a supported audio file: {}", path));
         }
     }
 
@@ -364,7 +381,7 @@ int cli::runAnalysis(
     analysisOptions.refresh = command.refresh;
 
     const auto analysisStartedAtMs = juce::Time::getMillisecondCounterHiRes();
-    auto results = analyzeWithProgress(coordinator, analysisOptions, isInterrupted);
+    auto [invalidNames, results] = analyzeWithProgress(coordinator, analysisOptions, isInterrupted);
     if (utils::isCancellationRequested(isInterrupted)) {
         reportWarning("Interrupted. Analysis cancelled.");
         return EXIT_INTERRUPTED;
@@ -383,6 +400,13 @@ int cli::runAnalysis(
 
     sortRecords(results, command.sortMode, !command.reverse);
     reportAnalysisFailures(results);
+
+    // A file that was named itself is reported as a failed input instead.
+    for (const auto& file : invalidNames) {
+        if (!command.inputPaths.contains(file)) {
+            reportWarning(utils::format("{}: {}", INVALID_NAME_REASON, utils::printablePath(file).quoted()));
+        }
+    }
 
     const auto skippedInputs = findSkippedInputs(command.inputPaths, results);
 

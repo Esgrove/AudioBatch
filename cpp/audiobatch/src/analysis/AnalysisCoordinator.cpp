@@ -113,7 +113,9 @@ void AnalysisCoordinator::planRun(const AudioAnalysisOptions& options, const int
 
     AnalysisPlan plan;
     plan.runId = runId;
-    plan.files = collectInputFiles(options.inputPaths, options.recursive, isCancelled);
+    auto found = collectInputFiles(options.inputPaths, options.recursive, isCancelled);
+    plan.files = std::move(found.files);
+    plan.invalidNames = std::move(found.invalidNames);
     std::vector<AudioAnalysisRecord> cachedRecords;
 
     for (const auto& file : plan.files) {

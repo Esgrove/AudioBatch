@@ -786,11 +786,21 @@ void AudioBatchComponent::updateStatusLabel()
     }
 
     if (analysisResults.empty()) {
-        statusBar.setStatusText("No supported audio files found");
+        setListStatusText("No supported audio files found");
         return;
     }
 
-    statusBar.setStatusText(utils::format("Loaded {} files", analysisResults.size()));
+    setListStatusText(utils::format("Loaded {} files", analysisResults.size()));
+}
+
+/// Shows the summary of a scan, with the number of files it left out because of their name.
+void AudioBatchComponent::setListStatusText(const juce::String& text)
+{
+    statusBar.setStatusText(
+        invalidNameCount > 0
+            ? utils::format("{}, {} skipped because the name is not valid Unicode", text, invalidNameCount)
+            : text
+    );
 }
 
 /// Shows the overall progress of the running analysis, normalization, or processing pass in the window title

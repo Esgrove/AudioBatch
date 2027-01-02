@@ -19,7 +19,7 @@ use rayon::{ThreadPool, ThreadPoolBuilder};
 use crate::analysis::analyze_file_with_observer_catching_panics;
 use crate::cache::AnalysisCache;
 use crate::decode::StreamInfo;
-use crate::discovery::{collect_input_files, normalize_path};
+use crate::discovery::{InputFiles, collect_input_files, normalize_path};
 use crate::meter::BlockMeter;
 use crate::output_file::SourceIdentity;
 use crate::record::{AnalysisOptions, AnalysisRecord, file_identity};
@@ -108,6 +108,8 @@ pub enum AnalysisEvent {
         run_id: u64,
         /// Every file of the run, in natural order.
         files: Vec<PathBuf>,
+        /// Files left out of the run because their path is not valid Unicode, in natural order.
+        invalid_names: Vec<PathBuf>,
         /// Number of files that need decoding because the cache had no valid row.
         stale_count: usize,
     },
@@ -431,7 +433,8 @@ impl AnalysisEvent {
 /// Runs on a worker thread and stops early when the run is cancelled.
 fn plan_run(pool: &Arc<ThreadPool>, context: &Arc<RunContext>, options: &AnalysisOptions) {
     let is_cancelled = || context.is_cancelled();
-    let files = collect_input_files(&options.input_paths, options.recursive, &is_cancelled);
+    let InputFiles { files, invalid_names } =
+        collect_input_files(&options.input_paths, options.recursive, &is_cancelled);
     let mut cached = Vec::new();
     let mut stale = Vec::new();
     for file in &files {
@@ -448,6 +451,7 @@ fn plan_run(pool: &Arc<ThreadPool>, context: &Arc<RunContext>, options: &Analysi
     context.publish(AnalysisEvent::Planned {
         run_id: context.run_id,
         files,
+        invalid_names,
         stale_count: stale.len(),
     });
     for record in cached {

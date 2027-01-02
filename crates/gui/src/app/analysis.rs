@@ -43,6 +43,8 @@ pub(super) struct RunProgress {
     cached: usize,
     /// Results whose analysis failed during this run.
     failed: usize,
+    /// Files left out of the run because their path is not valid Unicode.
+    invalid_names: usize,
     /// Explicit gain revisions that this run's cache reads might not include.
     gains: AnalysisGainSnapshot,
 }
@@ -77,13 +79,31 @@ impl RunProgress {
             analyzed: 0,
             cached: 0,
             failed: 0,
+            invalid_names: 0,
             gains: AnalysisGainSnapshot::default(),
         }
     }
 
-    /// Counts every result, including files hidden from the table during the run.
+    /// Logs what the run found, and keeps the number of files it left out because of their name.
+    fn record_plan(&mut self, files: &[PathBuf], invalid_names: &[PathBuf]) {
+        tracing::info!("Found {} audio files", files.len());
+        for path in invalid_names {
+            tracing::warn!(
+                "Names that are not valid Unicode are not analyzed: \"{}\"",
+                path.display()
+            );
+        }
+        self.invalid_names = invalid_names.len();
+    }
+
+    /// Counts every result, including files hidden from the table during the run, and logs the failed ones.
     fn record(&mut self, record: &AnalysisRecord) {
         if record.status == AnalysisStatus::Failed {
+            tracing::warn!(
+                "Analysis failed for \"{}\": {}",
+                record.path.display(),
+                record.error_message
+            );
             self.failed += 1;
         } else if record.from_cache {
             self.cached += 1;
@@ -290,8 +310,10 @@ impl AppView {
             let delegate = state.delegate_mut();
             for event in events.into_iter().filter(|event| event.run_id() == run_id) {
                 match event {
-                    AnalysisEvent::Planned { files, .. } => {
-                        tracing::info!("Found {} audio files", files.len());
+                    AnalysisEvent::Planned {
+                        files, invalid_names, ..
+                    } => {
+                        run.record_plan(&files, &invalid_names);
                         let files: Vec<PathBuf> = files.into_iter().filter(|path| !excluded.contains(path)).collect();
                         planned_total = Some(files.len());
                         match kind {
@@ -303,13 +325,6 @@ impl AppView {
                     AnalysisEvent::Progress { path, fraction, .. } => delegate.mark_progress(&path, fraction),
                     AnalysisEvent::Finished { record, .. } => {
                         run.record(&record);
-                        if record.status == AnalysisStatus::Failed {
-                            tracing::warn!(
-                                "Analysis failed for \"{}\": {}",
-                                record.path.display(),
-                                record.error_message
-                            );
-                        }
                         if excluded.contains(&record.path) {
                             continue;
                         }
@@ -395,9 +410,13 @@ impl AppView {
             } else {
                 String::new()
             };
+            let skipped = match run.invalid_names {
+                0 => String::new(),
+                count => format!(", {count} skipped because the name is not valid Unicode"),
+            };
             self.status = match run.kind {
-                RunKind::Scan if listed == 0 => String::from("No supported audio files found"),
-                RunKind::Scan => format!("Loaded {listed} files{failures}"),
+                RunKind::Scan if listed == 0 => format!("No supported audio files found{skipped}"),
+                RunKind::Scan => format!("Loaded {listed} files{failures}{skipped}"),
                 RunKind::Reanalyze => format!("Analyzed {} files{failures}", run.total),
             }
             .into();
@@ -508,6 +527,7 @@ mod test_run_progress {
                         AnalysisEvent::Planned {
                             run_id: 1,
                             files: vec![path.clone()],
+                            invalid_names: Vec::new(),
                             stale_count: 0,
                         },
                         AnalysisEvent::Finished {

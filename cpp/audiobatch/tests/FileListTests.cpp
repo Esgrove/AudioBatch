@@ -105,6 +105,9 @@ private:
     void testFoldersDroppedWithFiles();
     void testGainDuringAnalysis();
     void testIndividualFiles();
+#if JUCE_WINDOWS
+    void testInvalidNames();
+#endif
     void testNestedRoots();
     void testRemovedFiles();
     void testRemovedFilesDuringAnalysis();
@@ -164,6 +167,9 @@ void FileListTests::runTest()
     testCancelledReanalysis();
     testClearedFolders();
     testIndividualFiles();
+#if JUCE_WINDOWS
+    testInvalidNames();
+#endif
     testFoldersDroppedWithFiles();
     testNestedRoots();
     testRemovedFiles();
@@ -256,6 +262,38 @@ void FileListTests::testClearedFolders()
     expect(waitUntilSettled(view));
     expectEquals(describeRows(view), juce::String("one.wav single.wav"));
 }
+
+#if JUCE_WINDOWS
+/// Opens a folder with a name that holds half of a surrogate pair, which only Windows file systems store.
+/// The file stays out of the list, and the status bar says so.
+void FileListTests::testInvalidNames()
+{
+    beginTest("Names that are not valid Unicode are skipped and counted in the status bar");
+    constexpr juce::juce_wchar lowSurrogate {0xdc80};
+    const TemporaryDirectory directory;
+    const auto invalid = directory.copyFixture(FIXTURE, juce::String::charToString(lowSurrogate) + ".wav");
+
+    AudioBatchComponent view;
+    const auto expectStatus = [this, &view](const juce::String& expected) {
+        juce::String status;
+        for (const auto* child : view.statusBar.getChildren()) {
+            if (child->getName() == "Status") {
+                status = dynamic_cast<const juce::Label&>(*child).getText();
+            }
+        }
+        expectEquals(status, expected);
+    };
+    view.openPaths({invalid.getParentDirectory().getFullPathName()}, false);
+    expect(waitUntilSettled(view));
+    expectStatus("No supported audio files found, 1 skipped because the name is not valid Unicode");
+
+    expect(directory.copyFixture(FIXTURE, "valid.wav").existsAsFile());
+    view.rescanCurrentRoot();
+    expect(waitUntilSettled(view));
+    expectEquals(describeRows(view), juce::String("valid.wav"));
+    expectStatus("Loaded 1 files, 1 skipped because the name is not valid Unicode");
+}
+#endif
 
 /// Rescans a list of a folder and a file from another folder.
 void FileListTests::testIndividualFiles()

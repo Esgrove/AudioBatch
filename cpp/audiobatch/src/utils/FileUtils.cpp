@@ -603,6 +603,20 @@ void revealFolderFiles(const juce::File& folder, const juce::Array<juce::File>& 
     // Explorer selects only one file per window.
     existing.getFirst().revealToUser();
 }
+
+/// Returns the text with the replacement in place of every surrogate, which JUCE only keeps when it is unpaired.
+juce::String replaceSurrogates(const juce::String& text, const juce::String& replacement)
+{
+    constexpr juce::juce_wchar firstSurrogate {0xd800};
+    constexpr juce::juce_wchar lastSurrogate {0xdfff};
+
+    juce::String result;
+    for (const auto character : text) {
+        const bool isSurrogate = character >= firstSurrogate && character <= lastSurrogate;
+        result += isSurrogate ? replacement : juce::String::charToString(character);
+    }
+    return result;
+}
 }  // namespace
 
 /// Captures the absolute path and current file stats.
@@ -846,6 +860,29 @@ juce::String normalizeExtension(const juce::String& extension)
 juce::String fileExtension(const juce::File& file)
 {
     return normalizeExtension(file.getFileExtension());
+}
+
+/// Returns true when the whole path is valid Unicode, so its text form is valid UTF-8.
+/// Windows allows half of a surrogate pair in a name, which no text encoding can represent,
+/// and JUCE keeps it as bytes that other programs and the shared cache cannot read as text.
+bool hasValidName(const juce::File& file)
+{
+    const auto& path = file.getFullPathName();
+    return juce::CharPointer_UTF8::isValidString(path.toRawUTF8(), static_cast<int>(path.getNumBytesAsUTF8()));
+}
+
+/// Returns the full path as valid UTF-8 for messages, with U+FFFD in place of each unpaired surrogate.
+/// The result of a path that is not valid Unicode does not name the file.
+juce::String printablePath(const juce::File& file)
+{
+    constexpr juce::juce_wchar replacementCharacter {0xfffd};
+    return replaceSurrogates(file.getFullPathName(), juce::String::charToString(replacementCharacter));
+}
+
+/// Returns the text without the unpaired surrogates that valid UTF-8 cannot hold, for the names of written files.
+juce::String withoutInvalidCharacters(const juce::String& text)
+{
+    return replaceSurrogates(text, {});
 }
 
 /// Returns true for a file that analysis skips as hidden: one with the hidden attribute or a name starting with a dot.

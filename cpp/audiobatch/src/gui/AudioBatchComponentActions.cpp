@@ -204,6 +204,7 @@ void AudioBatchComponent::clearAllRecords()
     listRoots.clear();
     updateCurrentRootLabel();
     analysisResults.clear();
+    invalidNameCount = 0;
     fileActivity.clearAllActive();
     fileActivity.clearAllMessages();
     clearCurrentAudioPreview();

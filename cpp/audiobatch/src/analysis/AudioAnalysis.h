@@ -36,6 +36,14 @@ struct GainAdjustedLoudness {
     const utils::CancellationCheck& isCancelled = {}
 );
 
+/// Audio files found in the input paths, each list de-duplicated and in natural order.
+struct InputFiles {
+    /// Supported files to analyze.
+    juce::Array<juce::File> files;
+    /// Supported files that are left out because their path is not valid Unicode.
+    juce::Array<juce::File> invalidNames;
+};
+
 /// Observes the decoder's measurement after each successful push, before progress is reported.
 /// The measurement is borrowed only for the call. Optional preview failures never fail analysis.
 using AnalysisPreviewObserver = std::function<void(const AudioMeasurement&, std::int64_t decodedFrames)>;
@@ -47,7 +55,7 @@ AudioAnalysisRecord analyzeFile(
     const AnalysisPreviewObserver& onPreview = {}
 );
 
-juce::Array<juce::File> collectInputFiles(
+InputFiles collectInputFiles(
     const juce::Array<juce::File>& inputPaths,
     bool recursive,
     const utils::CancellationCheck& isCancelled = {}

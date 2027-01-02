@@ -209,6 +209,9 @@ Try both modes on a kick drum after a pause. The pause makes it easier to hear r
 On Windows, AudioBatch can’t move originals to the recycle bin on drives that don’t have one, such as network shares.
 Copy the files to a local drive first.
 
+Windows also allows broken characters in file names that are not valid Unicode.
+AudioBatch skips such files and shows their number in the status bar. Rename them to add them to the list.
+
 ## Recipes
 
 ### Normalize an album

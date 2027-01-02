@@ -6,6 +6,7 @@
 
 #include "plugins/PluginChainPresets.h"
 
+#include "utils/FileUtils.h"
 #include "utils/Log.h"
 #include "utils/NaturalOrder.h"
 #include "utils/StringFormat.h"
@@ -162,11 +163,13 @@ juce::File getPresetDirectory(const juce::File& settingsFile)
 }
 
 /// Turns a preset name into a name that is valid as a file name on every platform.
-/// Characters that file systems reject are removed, along with surrounding spaces and dots.
+/// Characters that file systems reject or valid UTF-8 cannot hold are removed, along with surrounding spaces and dots.
 /// Returns an empty string when nothing usable is left.
 juce::String sanitizePresetName(const juce::String& name)
 {
-    return juce::File::createLegalFileName(name.trim()).trimCharactersAtStart(" .").trimCharactersAtEnd(" .");
+    return juce::File::createLegalFileName(utils::withoutInvalidCharacters(name).trim())
+        .trimCharactersAtStart(" .")
+        .trimCharactersAtEnd(" .");
 }
 
 /// Returns true when a sanitized preset name is a device name that Windows reserves,

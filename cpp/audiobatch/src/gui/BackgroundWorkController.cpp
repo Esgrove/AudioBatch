@@ -460,6 +460,9 @@ void BackgroundWorkController::handleAnalysisPlan(AnalysisPlan plan)
 {
     auto& analyzing = std::get<AnalyzingWork>(work);
     utils::logInfo("Found {} audio files", plan.files.size());
+    for (const auto& file : plan.invalidNames) {
+        utils::logWarn("Names that are not valid Unicode are not analyzed: {}", utils::printablePath(file).quoted());
+    }
     // The workers decode removed files too, so they count towards the statistics of the run.
     analyzing.analyzedFiles = plan.staleFiles.size();
 

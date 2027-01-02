@@ -10,6 +10,7 @@
 #include "TestHelpers.h"
 #include "TestSuites.h"
 #include "utils/AudioFormatUtils.h"
+#include "utils/FileUtils.h"
 #include "utils/StringFormat.h"
 
 #include <algorithm>
@@ -266,11 +267,11 @@ public:
             juce::ignoreUnused(directory.copyFixture("sine_stereo_44100_16.wav", "._visible.wav"));
             juce::ignoreUnused(directory.copyFixture("sine_stereo_44100_16.wav", ".hidden.wav"));
 
-            const auto files = collectInputFiles({visible.getParentDirectory()}, false);
+            const auto files = collectInputFiles({visible.getParentDirectory()}, false).files;
             expectEquals(files.size(), 1);
             expectEquals(files[0].getFileName(), juce::String("visible.wav"));
 
-            const auto explicitFiles = collectInputFiles({directory.getChildFile("._visible.wav")}, false);
+            const auto explicitFiles = collectInputFiles({directory.getChildFile("._visible.wav")}, false).files;
             expect(explicitFiles.isEmpty());
         }
 
@@ -283,7 +284,7 @@ public:
 
             // Creating a symlink needs extra privileges on Windows, so the check only runs where the link exists.
             if (folder.createSymbolicLink(folder.getChildFile("loop"), true)) {
-                const auto files = collectInputFiles({folder}, true);
+                const auto files = collectInputFiles({folder}, true).files;
                 expectEquals(files.size(), 1);
             }
         }
@@ -300,11 +301,11 @@ public:
             expect(directory.getChildFile("albums/notes.txt").replaceWithText("not audio"));
 
             const auto root = top.getParentDirectory();
-            const auto flatFiles = collectInputFiles({root}, false);
+            const auto flatFiles = collectInputFiles({root}, false).files;
             expectEquals(flatFiles.size(), 1);
             expect(flatFiles.contains(top));
 
-            const auto recursiveFiles = collectInputFiles({root}, true);
+            const auto recursiveFiles = collectInputFiles({root}, true).files;
             expectEquals(recursiveFiles.size(), 3);
             expect(recursiveFiles.contains(top));
             expect(recursiveFiles.contains(nested));
@@ -317,7 +318,7 @@ public:
             const auto track10 = directory.copyFixture("sine_stereo_44100_16.wav", "track 10.wav");
             const auto track2 = directory.copyFixture("sine_stereo_44100_16.wav", "track 2.wav");
 
-            const auto files = collectInputFiles({track10, track2.getParentDirectory(), track10, track2}, true);
+            const auto files = collectInputFiles({track10, track2.getParentDirectory(), track10, track2}, true).files;
             expectEquals(files.size(), 2);
             expect(files[0] == track2, files[0].getFullPathName());
             expect(files[1] == track10, files[1].getFullPathName());
@@ -334,19 +335,47 @@ public:
 
             // Creating a symlink needs extra privileges on Windows, so the check only runs where the link exists.
             if (elsewhere.createSymbolicLink(library.getChildFile("link"), true)) {
-                const auto files = collectInputFiles({library}, true);
+                const auto files = collectInputFiles({library}, true).files;
                 expectEquals(files.size(), 1);
                 expect(!files.isEmpty() && files[0].getFileName() == "linked.wav");
-                expect(collectInputFiles({library}, false).isEmpty());
+                expect(collectInputFiles({library}, false).files.isEmpty());
             }
         }
+
+#if JUCE_WINDOWS
+        beginTest("Names that are not valid Unicode are kept apart when collecting inputs");
+        {
+            const TemporaryDirectory directory;
+            const auto withCharacter = [](const juce::juce_wchar character, const juce::String& suffix) {
+                return juce::String::charToString(character) + suffix;
+            };
+            constexpr juce::juce_wchar lowSurrogate {0xdc80};
+            constexpr juce::juce_wchar replacementCharacter {0xfffd};
+            const auto valid
+                = directory.copyFixture("sine_stereo_44100_16.wav", withCharacter(replacementCharacter, ".wav"));
+            const auto invalid = directory.copyFixture("sine_stereo_44100_16.wav", withCharacter(lowSurrogate, ".wav"));
+            const auto folder = directory.getChildFile(withCharacter(lowSurrogate, {}));
+            expect(folder.createDirectory());
+            const auto nested = folder.getChildFile("nested.wav");
+            expect(fixtureFile("sine_stereo_44100_16.wav").copyFileTo(nested));
+            expect(directory.getChildFile(withCharacter(lowSurrogate, ".txt")).replaceWithText("not audio"));
+
+            const auto [files, invalidNames] = collectInputFiles({valid.getParentDirectory(), invalid}, true);
+            expectEquals(files.size(), 1);
+            expect(files.contains(valid));
+            expectEquals(invalidNames.size(), 2);
+            expect(invalidNames.contains(invalid));
+            expect(invalidNames.contains(nested));
+            expectEquals(utils::printablePath(invalid), valid.getFullPathName());
+        }
+#endif
 
         beginTest("A cancelled folder scan stops without collecting files");
         {
             const auto files
                 = collectInputFiles({fixtureFile("sine_stereo_44100_16.wav").getParentDirectory()}, true, [] {
                       return true;
-                  });
+                  }).files;
             expect(files.isEmpty());
         }
 

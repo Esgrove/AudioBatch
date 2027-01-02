@@ -757,6 +757,35 @@ class CliIntegration(unittest.TestCase):
         # A hidden folder that is named explicitly is read like any other.
         assert [record["name"] for record in self.analyze(".hidden")] == ["C hidden.wav"]
 
+    @unittest.skipUnless(sys.platform == "win32", "Only Windows stores names that are not valid Unicode")
+    def test_names_that_are_not_valid_unicode_are_skipped_with_a_reason(self) -> None:
+        """A name with half of a surrogate pair is never analyzed, and a literal U+FFFD is an ordinary character."""
+        message = "Names that are not valid Unicode are not analyzed"
+        valid = self.copy_fixture(destination="take-\ufffd.wav")
+        invalid = self.copy_fixture(destination="take-\udc80.wav")
+        self.copy_fixture(destination="folder-\udc81/inside.wav")
+        (self.audio / "notes-\udc80.txt").write_text("not audio", encoding="utf-8")
+        printed = str(invalid).replace("\udc80", "\ufffd")
+
+        # Files inside a folder are skipped with a warning, which does not fail the run.
+        result = self.invoke("--recurse", "--output", "json", self.audio)
+        assert [record["path"] for record in json.loads(result.stdout)] == [str(valid)]
+        assert result.stderr.count(f"Warning: {message}") == 2, result.stderr
+        assert f'Warning: {message}: "{printed}"' in result.stderr
+        with closing(sqlite3.connect(self.database)) as connection, connection:
+            assert connection.execute("SELECT file_path FROM file_analysis").fetchall() == [(str(valid),)]
+
+        # A file that is named itself was asked for, so leaving it out fails the run and is reported once.
+        result = self.invoke("--output", "json", valid, invalid, expected=2)
+        assert [record["path"] for record in json.loads(result.stdout)] == [str(valid)]
+        assert result.stderr.count(message) == 1, result.stderr
+        assert "Warning" not in result.stderr
+
+        # Normalization leaves the file alone too.
+        result = self.invoke("--normalize", "--delete", "--output", "json", self.audio)
+        assert len(json.loads(result.stdout)) == 1
+        assert invalid.is_file()
+
     def test_symbolic_links_have_the_size_of_their_target(self) -> None:
         """A link to an audio file is analyzed and cached like the file, and one without a target is skipped."""
         target = self.copy_fixture(destination="target/tone.wav")

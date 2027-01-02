@@ -144,6 +144,26 @@ void NormalizationTests::runConversionTests()
         }
     }
 
+#if JUCE_WINDOWS
+    beginTest("An output name leaves out the parts of the source name that are not valid Unicode");
+    for (const auto& [suffix, outputName] :
+         {std::pair {"take.wav", "take.aif"}, std::pair {"take.aif", "take.aif"}, std::pair {".wav", "untitled.aif"}})
+    {
+        constexpr juce::juce_wchar lowSurrogate {0xdc80};
+        const TemporaryDirectory directory;
+        const juce::String suffixText(suffix);
+        const auto* const fixtureName
+            = suffixText.endsWith(".aif") ? "sine_stereo_44100_16.aif" : "sine_stereo_44100_16.wav";
+        const auto source = directory.copyFixture(fixtureName, juce::String::charToString(lowSurrogate) + suffixText);
+        const auto result = normalizeFile(analyzeFile(source), testNormalizationOptions());
+        expect(!result.hasError(), outcomeError(result.outcome));
+        expect(!source.exists(), "the source is disposed of");
+        const auto files = source.getParentDirectory().findChildFiles(juce::File::findFiles, false);
+        expectEquals(files.size(), 1);
+        expectEquals(files[0].getFileName(), juce::String(outputName));
+    }
+#endif
+
     beginTest(
         "Converted output keeps a supported source bit depth, raises lower depths and lossy sources to 16-bit, "
         "and writes float as 24"

@@ -591,6 +591,8 @@ If it can’t copy the tags, it leaves the original untouched.</li>
 </ul>
 <p>On Windows, AudioBatch can’t move originals to the recycle bin on drives that don’t have one, such as network shares.
 Copy the files to a local drive first.</p>
+<p>Windows also allows broken characters in file names that are not valid Unicode.
+AudioBatch skips such files and shows their number in the status bar. Rename them to add them to the list.</p>
 <h2 id="recipes">Recipes</h2>
 <h3 id="normalize-an-album">Normalize an album</h3>
 <p>If you normalize each song separately, a quiet interlude may end up as loud as the song that follows it.

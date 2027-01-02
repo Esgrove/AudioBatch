@@ -34,6 +34,9 @@ namespace audiobatch
 /// Helpers for bit depth selection and chunked normalization.
 namespace
 {
+/// Name of an output whose source name has no valid characters, the same as in the Rust application.
+constexpr auto UNNAMED_OUTPUT_STEM = "untitled";
+
 constexpr int NORMALIZATION_BLOCK_SIZE {32'768};
 constexpr auto NORMALIZED_AIFF_OUTPUT_EXTENSION {".aif"};
 constexpr int DEFAULT_MP3_BITS_PER_SAMPLE {16};
@@ -286,10 +289,15 @@ std::expected<NormalizedRender, juce::String> renderNormalizedAudio(
 /// Returns the output path normalization writes for the given source, a sibling `<name>.aif`.
 /// A source that already is that file, compared without case where the file system ignores it,
 /// is returned unchanged, so it is rewritten in place under the spelling of its own name.
+/// Parts of the source name that are not valid Unicode are left out, so the written name is valid UTF-8.
+/// Such a source is then converted to the new name, even when it is an `.aif` file already.
 juce::File getNormalizationOutputFile(const juce::File& sourceFile)
 {
-    const auto output
-        = sourceFile.getSiblingFile(sourceFile.getFileNameWithoutExtension() + NORMALIZED_AIFF_OUTPUT_EXTENSION);
+    auto stem = utils::withoutInvalidCharacters(sourceFile.getFileNameWithoutExtension());
+    if (stem.isEmpty()) {
+        stem = UNNAMED_OUTPUT_STEM;
+    }
+    const auto output = sourceFile.getSiblingFile(stem + NORMALIZED_AIFF_OUTPUT_EXTENSION);
     return output == sourceFile ? sourceFile : output;
 }
 

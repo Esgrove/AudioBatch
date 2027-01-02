@@ -368,6 +368,12 @@ sequenceDiagram
     Job-->>Front: Completed, from the last job
 ```
 
+**File names.**
+Windows allows half of a surrogate pair in a name, which UTF-8 cannot hold.
+`collect_input_files` leaves such files out and `Planned` lists them, because their text form names no single file.
+The CLI warns about each one and fails for one that was named itself, and the GUI counts them in the status bar.
+`normalization_output_path` drops the invalid parts, so every written name is valid UTF-8.
+
 **Decoding.**
 `AudioFileDecoder` in `crates/core/src/decode.rs` probes the file with symphonia
 and returns planar `f32` chunks of the default audio track from `next_chunk`.

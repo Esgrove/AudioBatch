@@ -29,6 +29,8 @@ struct AnalysisPlan {
     juce::Array<juce::File> files;
     /// The files without a current cache entry, which are analyzed in this run.
     juce::Array<juce::File> staleFiles;
+    /// The files left out of the run because their path is not valid Unicode.
+    juce::Array<juce::File> invalidNames;
     /// The run the plan belongs to.
     int runId {0};
 };

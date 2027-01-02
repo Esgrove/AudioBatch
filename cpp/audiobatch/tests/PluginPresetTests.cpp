@@ -565,6 +565,10 @@ void PluginPresetTests::testPresetFiles()
         expectEquals(plugin_presets::sanitizePresetName("Bus: A/B"), juce::String("Bus AB"));
         expectEquals(plugin_presets::sanitizePresetName(" .hidden. "), juce::String("hidden"));
         expect(plugin_presets::sanitizePresetName(" ... ").isEmpty());
+        constexpr juce::juce_wchar lowSurrogate {0xdc80};
+        expectEquals(
+            plugin_presets::sanitizePresetName("Bus" + juce::String::charToString(lowSurrogate)), juce::String("Bus")
+        );
 
         const juce::File directory("/presets");
         expect(!plugin_presets::getPresetFile(directory, "  ").has_value());

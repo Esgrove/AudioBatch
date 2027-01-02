@@ -446,6 +446,8 @@ void AudioBatchComponent::startAnalysis(
 /// Called once per run on the message thread, after the coordinator has scanned the input folders.
 void AudioBatchComponent::analysisPlanReceived(const AnalysisPlan& plan, const AnalyzingWork& run)
 {
+    invalidNameCount = plan.invalidNames.size();
+
     if (run.replacesResults) {
         std::set<juce::String> foundPaths;
         for (const auto& file : plan.files) {
@@ -461,7 +463,7 @@ void AudioBatchComponent::analysisPlanReceived(const AnalysisPlan& plan, const A
     }
 
     if (run.expected == 0) {
-        statusBar.setStatusText(run.replacesResults ? "No supported audio files found" : "No supported dropped files");
+        setListStatusText(run.replacesResults ? "No supported audio files found" : "No supported dropped files");
         updateProcessButtonState();
         return;
     }

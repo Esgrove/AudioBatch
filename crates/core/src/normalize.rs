@@ -11,9 +11,13 @@
 //! No dither is applied, so `scripts/compare_outputs.py` can expect the same samples as the C++ application writes.
 
 use std::collections::HashSet;
+#[cfg(all(test, windows))]
+use std::ffi::OsString;
 use std::fmt;
 use std::fs::File;
 use std::io::BufWriter;
+#[cfg(all(test, windows))]
+use std::os::windows::ffi::OsStringExt as _;
 use std::path::{Path, PathBuf};
 
 use tempfile::NamedTempFile;
@@ -36,6 +40,9 @@ use crate::record::{AnalysisError, AnalysisRecord, AnalysisStatus, MeasurementPr
 #[cfg(test)]
 #[path = "normalize_measurement_tests.rs"]
 mod test_normalized_measurements;
+
+/// Name of an output whose source name has no valid characters, the same as in the C++ application.
+const UNNAMED_OUTPUT_STEM: &str = "untitled";
 
 /// Lowest sample peak target, in dBFS.
 pub const MINIMUM_TARGET_PEAK_DBFS: f64 = -12.0;
@@ -195,9 +202,22 @@ impl RenderedAudio {
 ///
 /// A source that already is that file, compared without case where the file system ignores it,
 /// is returned unchanged, so it is rewritten in place.
+/// Parts of the source name that are not valid Unicode are left out, so the written name is valid UTF-8.
+/// Such a source is then converted to the new name, even when it is an `.aif` file already.
 #[must_use]
 pub fn normalization_output_path(source: &Path) -> PathBuf {
-    let output = source.with_extension(OUTPUT_EXTENSION);
+    let output = match source.file_stem() {
+        Some(stem) if stem.to_str().is_none() => {
+            let valid: String = stem
+                .as_encoded_bytes()
+                .utf8_chunks()
+                .map(|chunk| chunk.valid())
+                .collect();
+            let name = if valid.is_empty() { UNNAMED_OUTPUT_STEM } else { &valid };
+            source.with_file_name(format!("{name}.{OUTPUT_EXTENSION}"))
+        }
+        _ => source.with_extension(OUTPUT_EXTENSION),
+    };
     if same_path(&output, source) {
         source.to_path_buf()
     } else {
@@ -1039,6 +1059,30 @@ mod test_normalize_file {
         assert!(peak.abs() < 0.01, "{peak}");
         assert_eq!(*disposed.lock().expect("lock"), vec!["song.wav".to_string()]);
         assert_eq!(file_names(&directory), vec!["song.aif".to_string()]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn output_names_leave_out_what_is_not_valid_unicode() {
+        for (fixture, suffix, output_name) in [
+            ("sine_stereo_44100_16.wav", "take.wav", "take.aif"),
+            ("sine_stereo_44100_16.aif", "take.aif", "take.aif"),
+            ("sine_stereo_44100_16.wav", ".wav", "untitled.aif"),
+        ] {
+            let directory = tempfile::tempdir().expect("temp dir");
+            let mut name = OsString::from_wide(&[0xdc80]);
+            name.push(suffix);
+            let source = directory.path().join(name);
+            fs::copy(test_fixtures::fixture(fixture), &source).expect("copies fixture");
+            let record = analyze_file(&source, &|| false, &mut |_| {});
+            let result = normalize(&record, &options(NormalizationMode::Peak).options);
+            assert!(result.error().is_none(), "{:?}", result.outcome);
+            let names: Vec<OsString> = fs::read_dir(directory.path())
+                .expect("lists")
+                .map(|entry| entry.expect("entry").file_name())
+                .collect();
+            assert_eq!(names, [output_name], "{suffix}");
+        }
     }
 
     #[test]

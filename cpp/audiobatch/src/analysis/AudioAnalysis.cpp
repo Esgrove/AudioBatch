@@ -246,6 +246,14 @@ juce::String sourceFormatName(const juce::AudioFormatReader& reader, const juce:
     }
     return reader.getFormatName();
 }
+
+/// Sorts the files in natural order of their full paths.
+void sortByPath(juce::Array<juce::File>& files)
+{
+    std::ranges::sort(files, [](const juce::File& lhs, const juce::File& rhs) {
+        return utils::compareNatural(lhs.getFullPathName(), rhs.getFullPathName()) < 0;
+    });
+}
 }  // namespace
 
 /// Returns true when the path is a supported audio file for analysis.
@@ -260,16 +268,17 @@ bool isSupportedAudioFile(const juce::File& file)
     return extension.isNotEmpty() && formatManager.findFormatForFileExtension(extension) != nullptr;
 }
 
-/// Expands the input paths into a de-duplicated list of supported files.
+/// Expands the input paths into de-duplicated lists of supported files.
+/// Files with a path that is not valid Unicode are kept apart, so the caller can tell the user about them.
 /// The directory walk checks isCancelled between entries and returns the files found so far when it is set,
 /// so a scan of a large or slow folder can be abandoned quickly.
-juce::Array<juce::File> collectInputFiles(
+InputFiles collectInputFiles(
     const juce::Array<juce::File>& inputPaths,
     const bool recursive,
     const utils::CancellationCheck& isCancelled
 )
 {
-    juce::Array<juce::File> files;
+    InputFiles found;
     std::set<juce::String> seenPaths;
 
     auto const addFile = [&](const juce::File& file) {
@@ -278,7 +287,7 @@ juce::Array<juce::File> collectInputFiles(
         }
 
         if (const auto& normalizedPath = file.getFullPathName(); seenPaths.insert(normalizedPath).second) {
-            files.add(file);
+            (utils::hasValidName(file) ? found.files : found.invalidNames).add(file);
         }
     };
 
@@ -315,11 +324,10 @@ juce::Array<juce::File> collectInputFiles(
         }
     }
 
-    std::ranges::sort(files, [](const juce::File& lhs, const juce::File& rhs) {
-        return utils::compareNatural(lhs.getFullPathName(), rhs.getFullPathName()) < 0;
-    });
+    sortByPath(found.files);
+    sortByPath(found.invalidNames);
 
-    return files;
+    return found;
 }
 
 /// Analyzes a single supported audio file and returns the populated result record.

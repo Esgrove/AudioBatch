@@ -294,6 +294,7 @@ private:
     void updateProgressIndicators();
     void updateResultsTableColumnWidths() const;
     void updateStatusLabel();
+    void setListStatusText(const juce::String& text);
     void updateThumbnailDisplayGain();
     void zoomLevelChanged(double zoomLevel);
 
@@ -435,6 +436,9 @@ private:
     bool backgroundPreviewStatusVisible {false};
     /// True once an expanding animation ended, so the next layout gives the divider back its expanded height.
     bool restoreExpandedLayout {false};
+
+    /// Files that the last scan left out because their path is not valid Unicode.
+    int invalidNameCount {0};
 
     /// When the running collapse or expand animation started.
     double animationStartedAtMilliseconds {0.0};
