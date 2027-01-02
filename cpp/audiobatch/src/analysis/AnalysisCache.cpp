@@ -7,6 +7,7 @@
 #include "analysis/AnalysisCache.h"
 
 #include "analysis/AnalysisCacheColumns.h"
+#include "analysis/AnalysisCacheLimits.h"
 #include "analysis/AnalysisCachePaths.h"
 #include "analysis/AnalysisCacheSql.h"
 #include "analysis/AudioAnalysisTypes.h"
@@ -638,6 +639,7 @@ bool AnalysisCache::storeAnalysis(const AudioAnalysisRecord& record)
     if (published && !invalidateIncompatibleSpectrograms(*database, statements, record)) {
         utils::logWarn("Cannot remove incompatible cached spectrograms for {}", record.fullPath.quoted());
     }
+    enforceTotalCacheLimit(*database, statements);
     return true;
 }
 

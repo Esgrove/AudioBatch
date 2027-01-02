@@ -384,7 +384,7 @@ void AudioBatchComponent::normalizeRecords(const std::vector<AudioAnalysisRecord
     if (configuration.disposeFile) {
         normalizationOptions.disposeFile = configuration.disposeFile;
     }
-    enrichment.beginForeground();
+    enrichment.beginForeground(ForegroundWork::fileWrites);
     if (backgroundWork.startNormalization(recordsToNormalize, normalizationOptions) <= 0) {
         resumePreviewEnrichment();
         handleSelectionChanged(resultsTable.getSelectedRow());
@@ -416,7 +416,7 @@ void AudioBatchComponent::startAnalysis(
         return;
     }
 
-    enrichment.beginForeground();
+    enrichment.beginForeground(ForegroundWork::analysis);
     analysisResults.beginLoad();
     if (rows == AnalysisRows::replace) {
         analysisResults.clear();
@@ -617,7 +617,7 @@ void AudioBatchComponent::processRecords(const std::vector<AudioAnalysisRecord>&
     const auto startedAtMilliseconds = juce::Time::getMillisecondCounterHiRes();
     statusBar.setStatusText("Loading plugins...");
 
-    enrichment.beginForeground();
+    enrichment.beginForeground(ForegroundWork::fileWrites);
     auto run
         = pluginLibrary->createProcessingRun(enabledPlugins, std::move(settings), static_cast<int>(records.size()));
     if (!run.has_value()) {

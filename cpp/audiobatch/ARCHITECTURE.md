@@ -234,8 +234,10 @@ unless Clear All Files discarded that run's presentation events.
 - **The read-ahead thread** is the `TimeSliceThread` of `AudioPreviewPlayer`,
   which fills the `BufferingAudioSource` from the file, so the audio callback never decodes.
 - **Preview enrichment.** `PreviewEnrichmentScheduler` owns one worker and a separate cache connection.
-  It loads selected cached artifacts during foreground work, then repairs missing Serato tags,
-  native waveforms, and spectrograms only after measurement results and restored selection settle.
+  It loads selected cached artifacts during foreground work, then repairs missing Serato tags
+  and native waveforms only after measurement results and restored selection settle.
+  Only the selected file also loads, builds, and stores its spectrogram, which makes up most of the size of a cached file.
+  An analysis run lets the selected file be decoded meanwhile, while runs that replace files do not.
   Selection takes priority, and cancellation is checked between bounded PCM blocks.
   `PreviewArtifactDecoder` decodes once for every missing audio artifact,
   feeding the `analysis/` `NativeWaveformBuilder` and `SpectrogramBuilder` without a loudness meter.
@@ -251,7 +253,8 @@ unless Clear All Files discarded that run's presentation events.
   and independent of the scheduler's waveform and spectrogram worker.
 - **Other small workers.** `ArtworkLoader` reads and decodes bounded artwork thumbnails with one active
   and one replaceable pending request.
-  `AudioBatchComponent` prunes cache rows of deleted files on another `std::jthread` after startup.
+  `AudioBatchComponent` prunes cache rows of deleted files and maintains the cache on another `std::jthread`
+  after startup, and reads and changes the cache limits on a pool of one thread.
 - **Plugin scanning** runs on the single scan thread of the plugin manager's `PluginListComponent`.
   Each plugin is loaded in a separate worker process, which scans on its own message thread.
 
@@ -287,7 +290,9 @@ Foreign overload histories describe the originating decoder's measured source, n
 The optional JUCE waveform remains separate from Rust's `rust_waveform_cache` representation.
 Both applications share the `spectrogram_cache` table, keyed by path, algorithm revision, and serialization revision.
 Its rows record source identity, stream geometry, and the producing application,
-and hold the bounded little-endian `SPEC` codec of `SpectrogramData`, with at most 4096 by 512 intensity bytes.
+and hold the bounded little-endian `SPEC` codec of `SpectrogramData`, with at most 4096 by 512 intensities.
+The payload is one zstd frame of the differences between adjacent mel rows, with a checksum,
+which stores the grid losslessly in a little over half of its size.
 `AnalysisCacheSpectrogram.cpp` publishes only against matching successful measurement geometry,
 and removes incompatible rows only after the measurement commit.
 Measurement lookups do not load waveform or spectral blobs, and missing native waveforms, spectrograms,
@@ -298,6 +303,14 @@ Cache reads enforce payload bounds,
 and short WAL transactions keep decoding and metadata parsing outside database locks.
 Potentially blocking gain and preview persistence runs outside the GUI thread and the audio callback.
 Settings, logs, and plugin data remain application-specific.
+
+`AnalysisCacheLimits.cpp` keeps the database within the limits of the `cache_settings` table,
+which are 1 GiB for spectrograms and 5 GiB in total by default.
+The limits are in the database, so both applications and their CLIs follow the same choice.
+Storing a spectrogram or a measurement removes the rows added first once a limit is exceeded.
+Spectrograms go before measurements, and files with a custom gain are never removed.
+`maintain` removes spectrograms of older serialization revisions, applies the limits,
+and rewrites the database when at least 64 MiB and a fifth of the file are unused.
 
 ```mermaid
 sequenceDiagram
@@ -358,13 +371,14 @@ sequenceDiagram
   `ThumbnailComponent` draws them as compact caps on the outer waveform edges,
   yellow for sample overs and orange for true peak overs, with optional subdued vertical lines.
   They describe the source, so the gain and the plugin preview leave them unchanged.
-- The same fixed intervals feed the `analysis/` `NativeWaveformBuilder` and `SpectrogramBuilder`,
-  so fresh analysis builds the complete waveform and spectrogram in its single decode pass.
+- The same fixed intervals feed the `analysis/` `NativeWaveformBuilder`,
+  so fresh analysis builds the complete waveform in its single decode pass.
+  Analysis builds no spectrogram, which `PreviewArtifactDecoder` does for the file open in the preview.
   The spectrogram uses a 4096-point symmetric Hann STFT with a 1024-frame hop, averages channel powers,
   keeps the maximum power within each of 512 mel rows,
   and merges adjacent time columns in place to stay within 4096 columns.
   Both artifacts are optional, so their failures never fail the measurement.
-  `AnalysisCoordinator` persists them before publishing the lighter record without them.
+  `AnalysisCoordinator` persists the waveform before publishing the lighter record without it.
   For the selected file, `AnalysisCoordinatorPreview.cpp` publishes a throttled `AnalysisPreview` waveform snapshot,
   keeping only the latest one, rejecting stale runs and selections, and never persisting it.
 - The sample peaks keep their sign, and the overall values take the channel with the largest magnitude.

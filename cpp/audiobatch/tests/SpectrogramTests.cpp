@@ -299,7 +299,7 @@ void SpectrogramTests::runMergeTests()
 /// Checks exact profile bytes, independent geometry rejection, and malformed or future cache envelopes.
 void SpectrogramTests::runCodecTests()
 {
-    beginTest("The little-endian SPEC envelope round trips geometry and unmodified column-major bytes");
+    beginTest("The little-endian SPEC envelope round trips geometry and column-major intensities");
     SpectrogramData source;
     source.sampleRate = SAMPLE_RATE;
     source.channelCount = 2;
@@ -309,7 +309,7 @@ void SpectrogramTests::runCodecTests()
         source.intensities[index] = static_cast<std::uint8_t>(index % 256);
     }
     const auto blob = serializeSpectrogram(source);
-    expectEquals(blob.getSize(), std::size_t {72 + 2 * ROWS});
+    expect(blob.getSize() > 72 && blob.getSize() < std::size_t {72 + ROWS}, "A smooth grid must be compressed");
     const auto restored = decode(blob);
     expect(restored != nullptr);
     if (restored) {
@@ -353,6 +353,22 @@ void SpectrogramTests::runCodecTests()
     auto extended = blob;
     extended.append("x", 1);
     expect(decode(extended) == nullptr);
+    auto damaged = blob;
+    damaged[blob.getSize() - 1] = static_cast<char>(static_cast<unsigned char>(damaged[blob.getSize() - 1]) ^ 0x01U);
+    expect(decode(damaged) == nullptr, "The frame checksum must reject damaged data");
+
+    beginTest("The largest incompressible grid stays within the serialized limit");
+    auto largest = source;
+    largest.lengthInSamples = std::int64_t {SpectrogramData::MAXIMUM_COLUMNS} * HOP;
+    largest.intensities.resize(static_cast<std::size_t>(SpectrogramData::MAXIMUM_COLUMNS) * ROWS);
+    juce::Random random(1);
+    for (auto& value : largest.intensities) {
+        value = static_cast<std::uint8_t>(random.nextInt(256));
+    }
+    const auto largestBlob = serializeSpectrogram(largest);
+    expect(!largestBlob.isEmpty() && largestBlob.getSize() <= SpectrogramData::MAXIMUM_SERIALIZED_BYTES);
+    const auto largestRestored = decode(largestBlob);
+    expect(largestRestored != nullptr && largestRestored->intensities == largest.intensities);
 
     beginTest("Invalid and noncanonical data cannot be serialized or matched to a source record");
     AudioAnalysisRecord record;

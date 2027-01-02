@@ -14,6 +14,7 @@
 #include "analysis/AudioAnalysis.h"
 #include "analysis/AudioAnalysisFormatting.h"
 #include "analysis/AudioAnalysisTypes.h"
+#include "analysis/CacheLimits.h"
 #include "analysis/NativeWaveformData.h"
 #include "analysis/SpectrogramData.h"
 #include "analysis/Sqlite.h"
@@ -34,6 +35,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -108,6 +110,7 @@ public:
     void runTest() override;
 
 private:
+    void runLimitTests();
     void runLoudnessHistoryTests();
     void runObsoletePreviewTests();
     void runPathSpellingTests();
@@ -548,6 +551,7 @@ void CacheTests::runTest()
     runLoudnessHistoryTests();
     runPathSpellingTests();
     runSpectrogramTests();
+    runLimitTests();
     runObsoletePreviewTests();
 }
 
@@ -1220,7 +1224,7 @@ void CacheTests::runSpectrogramTests()
     for (const auto* mutation :
          {
              "spectrogram_data = X'00'",
-             "spectrogram_data = zeroblob(2097409)",
+             "spectrogram_data = zeroblob(2113537)",
              "spectrogram_data = CAST(spectrogram_data AS TEXT)",
              "spectrogram_data = substr(spectrogram_data, 1, length(spectrogram_data) - 1)",
              "spectrogram_data = CAST(spectrogram_data || X'00' AS BLOB)",
@@ -1359,6 +1363,114 @@ void CacheTests::runSpectrogramTests()
     expect(file.deleteFile());
     expectEquals(cache.pruneMissingFiles(), 1);
     expectSqlScalar(*this, databaseFile, "SELECT COUNT(*) FROM spectrogram_cache;", 0);
+}
+
+/// Checks the stored limits, the eviction order, protected gains, and the space returned to the disk.
+void CacheTests::runLimitTests()
+{
+    constexpr auto unlimited = std::numeric_limits<std::int64_t>::max();
+    const TemporaryDirectory directory;
+    std::vector<AudioAnalysisRecord> records;
+    for (const auto* copyName : {"0.wav", "1.wav", "2.wav"}) {
+        records.push_back(analyzeFile(directory.copyFixture("sine_mono_24000_16.wav", copyName)));
+    }
+    const auto storeSpectrum = [](AnalysisCache& cache, const AudioAnalysisRecord& record) {
+        return cache.storeSpectrogramData(utils::FileIdentity(record.file), spectrogramForRecord(record));
+    };
+
+    beginTest("Cache limits default, persist across connections, and ignore invalid values");
+    {
+        const auto databaseFile = directory.getChildFile("settings.db");
+        AnalysisCache cache(databaseFile);
+        constexpr CacheLimits defaults;
+        expectEquals(defaults.spectrogramBytes, CacheLimits::GIBIBYTE);
+        expectEquals(defaults.totalBytes, 5 * CacheLimits::GIBIBYTE);
+        expect(cache.getLimits() == defaults);
+        constexpr CacheLimits chosen {.spectrogramBytes = 0, .totalBytes = 2 * CacheLimits::GIBIBYTE};
+        expect(cache.setLimits(chosen));
+        AnalysisCache other(databaseFile);
+        expect(other.getLimits() == chosen);
+        for (const auto* value : {"-1", "'text'", "1.5"}) {
+            const auto sql = utils::format("UPDATE cache_settings SET value = {};", value);
+            expect(executeSql(*this, databaseFile, sql.toRawUTF8()));
+            expect(cache.getLimits() == defaults, value);
+        }
+    }
+
+    beginTest("Limit labels use whole binary units and name the disabled choice");
+    {
+        juce::StringArray labels;
+        for (const auto bytes : CacheLimits::SPECTROGRAM_CHOICES) {
+            labels.add(CacheLimits::label(bytes));
+        }
+        for (const auto bytes : CacheLimits::TOTAL_CHOICES) {
+            labels.add(CacheLimits::label(bytes));
+        }
+        expectEquals(
+            labels.joinIntoString(","),
+            juce::String("Off,256 MB,512 MB,1 GB,2 GB,5 GB,10 GB,1 GB,2 GB,5 GB,10 GB,20 GB,50 GB")
+        );
+    }
+
+    beginTest("The spectrogram limit removes the artifacts stored first, and zero stores none");
+    {
+        AnalysisCache cache(directory.getChildFile("spectrograms.db"));
+        for (const auto& record : records) {
+            expect(cache.storeAnalysis(record));
+        }
+        const auto size = static_cast<std::int64_t>(serializeSpectrogram(spectrogramForRecord(records[0])).getSize());
+        expect(cache.setLimits({.spectrogramBytes = 2 * size, .totalBytes = unlimited}));
+        for (const auto index : {0UZ, 1UZ, 0UZ, 2UZ}) {
+            expect(storeSpectrum(cache, records[index]));
+        }
+        expect(cache.getSpectrogramData(records[0].file) != nullptr);
+        expect(cache.getSpectrogramData(records[1].file) == nullptr);
+        expect(cache.getSpectrogramData(records[2].file) != nullptr);
+        expect(cache.getAnalysis(records[1].file).has_value());
+        expect(cache.setLimits({.spectrogramBytes = 0, .totalBytes = unlimited}));
+        expect(!storeSpectrum(cache, records[1]));
+        cache.maintain();
+        expect(cache.getSpectrogramData(records[0].file) == nullptr);
+        expect(cache.getSpectrogramData(records[2].file) == nullptr);
+    }
+
+    beginTest("The total limit removes the files analyzed first, but never a custom gain");
+    {
+        AnalysisCache cache(directory.getChildFile("total.db"));
+        expect(cache.storeAnalysis(records[0]));
+        expect(cache.storeAnalysis(records[1]));
+        expect(cache.storeCustomGain(records[0].file, Decibels {-2.5f}));
+        expect(storeSpectrum(cache, records[1]));
+        expect(cache.setLimits({.spectrogramBytes = unlimited, .totalBytes = 1}));
+        cache.maintain();
+        const auto kept = cache.getAnalysis(records[0].file);
+        expect(kept && kept->customGain && juce::approximatelyEqual(kept->customGain->value, -2.5f));
+        expect(!cache.getAnalysis(records[1].file));
+        expect(cache.getSpectrogramData(records[1].file) == nullptr);
+        expect(cache.storeAnalysis(records[2]));
+        expect(!cache.getAnalysis(records[2].file), "Storing measurements applies the total limit too");
+    }
+
+    beginTest("Maintenance removes uncompressed artifacts and shrinks the file, but keeps newer revisions");
+    {
+        const auto databaseFile = directory.getChildFile("maintenance.db");
+        AnalysisCache cache(databaseFile);
+        expect(cache.storeAnalysis(records[0]));
+        expect(storeSpectrum(cache, records[0]));
+        expect(executeSql(*this, databaseFile, R"SQL(
+            WITH RECURSIVE old(number) AS (SELECT 1 UNION ALL SELECT number + 1 FROM old WHERE number < 40)
+            INSERT INTO spectrogram_cache
+                SELECT 'old ' || number, 1, 1, 1, 1, 44100, 2, 1, 'cpp', zeroblob(2000000) FROM old;
+            INSERT INTO spectrogram_cache VALUES ('future', 1, 99, 1, 1, 44100, 2, 1, 'cpp', X'01');
+        )SQL"));
+        cache.maintain([] { return true; });
+        expectSqlScalar(*this, databaseFile, "SELECT COUNT(*) FROM spectrogram_cache;", 42);
+        cache.maintain();
+        expectSqlScalar(*this, databaseFile, "SELECT COUNT(*) FROM spectrogram_cache;", 2);
+        expect(cache.getSpectrogramData(records[0].file) != nullptr);
+        expect(cache.getAnalysis(records[0].file).has_value());
+        expect(databaseFile.getSize() < 4'000'000);
+    }
 }
 
 std::unique_ptr<juce::UnitTest> createCacheTests()

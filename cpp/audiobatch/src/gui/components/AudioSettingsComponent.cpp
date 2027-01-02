@@ -3,6 +3,7 @@
 
 #include "gui/components/AudioSettingsComponent.h"
 
+#include "analysis/CacheLimits.h"
 #include "gui/AudioBatchComponentState.h"
 #include "gui/GuiLayout.h"
 #include "gui/Theme.h"
@@ -16,11 +17,14 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <ios>
+#include <iterator>
 #include <locale>
 #include <memory>
 #include <optional>
+#include <span>
 #include <sstream>
 #include <utility>
 
@@ -146,6 +150,35 @@ std::optional<double> readLoudnessLimit(const juce::String& input)
     double value {};
     stream >> std::noskipws >> value;
     return !stream.fail() && stream.eof() && std::isfinite(value) ? std::optional {value} : std::nullopt;
+}
+
+/// Fills a selector with the labels of cache limits in their order.
+void addLimitChoices(juce::ComboBox& selector, const std::span<const std::int64_t> choices)
+{
+    for (std::size_t index = 0; index < choices.size(); ++index) {
+        selector.addItem(CacheLimits::label(choices[index]), static_cast<int>(index) + 1);
+    }
+}
+
+/// Selects a cache limit, or nothing when it is not one of the choices.
+void showLimit(juce::ComboBox& selector, const std::span<const std::int64_t> choices, const std::int64_t limit)
+{
+    const auto choice = std::ranges::find(choices, limit);
+    selector.setSelectedId(
+        choice == choices.end() ? 0 : static_cast<int>(std::distance(choices.begin(), choice)) + 1,
+        juce::dontSendNotification
+    );
+}
+
+/// Returns the selected cache limit, or the current one while nothing is selected.
+std::int64_t selectedLimit(
+    const juce::ComboBox& selector,
+    const std::span<const std::int64_t> choices,
+    const std::int64_t current
+)
+{
+    const auto index = selector.getSelectedItemIndex();
+    return index >= 0 ? choices[static_cast<std::size_t>(index)] : current;
 }
 }  // namespace
 
@@ -331,6 +364,29 @@ AudioSettingsComponent::AudioSettingsComponent(juce::AudioDeviceManager& manager
     themeSelector.setTooltip("Choose the colours of the application. System follows the appearance of the computer.");
     themeLabel.setTooltip(themeSelector.getTooltip());
     themeSelector.onChange = [this] { preferencesChanged(); };
+    content.addAndMakeVisible(cacheGroup);
+    spectrogramLimit.setName("Spectrogram cache limit");
+    spectrogramLimit.setTooltip(
+        "Space for the spectrograms of opened files. "
+        "A full cache drops the oldest ones, which are rebuilt when a file is opened again."
+    );
+    addLimitChoices(spectrogramLimit, CacheLimits::SPECTROGRAM_CHOICES);
+    totalLimit.setName("Total cache limit");
+    totalLimit.setTooltip(
+        "Space for the whole analysis cache, including spectrograms. "
+        "A full cache drops the files analyzed first, except files with a custom gain."
+    );
+    addLimitChoices(totalLimit, CacheLimits::TOTAL_CHOICES);
+    for (const auto& [label, selector] :
+         {std::pair {&spectrogramLimitLabel, &spectrogramLimit}, std::pair {&totalLimitLabel, &totalLimit}})
+    {
+        content.addAndMakeVisible(label);
+        content.addAndMakeVisible(selector);
+        label->setTooltip(selector->getTooltip());
+        selector->onChange = [this] { cacheLimitsChanged(); };
+        // The limits come from the database on a worker, and a choice made before that would overwrite the other one.
+        selector->setEnabled(false);
+    }
     pluginToggle.setTooltip(
         "Listen through enabled plugins and the file's custom input gain. Does not normalize or write files."
     );
@@ -402,6 +458,39 @@ AudioSettingsComponent::~AudioSettingsComponent()
         editor->onReturnKey = {};
     }
     deviceSelector.removeComponentListener(this);
+}
+
+/// Shows the limits stored in the shared cache without sending them back, and lets the user change them.
+void AudioSettingsComponent::setCacheLimits(const CacheLimits& limits)
+{
+    displayedCacheLimits = limits;
+    showLimit(spectrogramLimit, CacheLimits::SPECTROGRAM_CHOICES, limits.spectrogramBytes);
+    showLimit(totalLimit, CacheLimits::TOTAL_CHOICES, limits.totalBytes);
+    spectrogramLimit.setEnabled(true);
+    totalLimit.setEnabled(true);
+}
+
+/// Installs the message-thread callback that stores user changes to the cache limits.
+void AudioSettingsComponent::setCacheLimitsChangedCallback(std::function<void(const CacheLimits&)> callback)
+{
+    onCacheLimitsChanged = std::move(callback);
+}
+
+/// Forwards both limits after the user chose another one.
+void AudioSettingsComponent::cacheLimitsChanged()
+{
+    const CacheLimits limits {
+        .spectrogramBytes
+        = selectedLimit(spectrogramLimit, CacheLimits::SPECTROGRAM_CHOICES, displayedCacheLimits.spectrogramBytes),
+        .totalBytes = selectedLimit(totalLimit, CacheLimits::TOTAL_CHOICES, displayedCacheLimits.totalBytes),
+    };
+    if (limits == displayedCacheLimits) {
+        return;
+    }
+    displayedCacheLimits = limits;
+    if (onCacheLimitsChanged) {
+        onCacheLimitsChanged(limits);
+    }
 }
 
 /// Reflects canonical state without sending checkbox callbacks back to the controller.
@@ -553,7 +642,22 @@ void AudioSettingsComponent::resized()
     auto themeRow = appearance.removeFromTop(layout::audioSettings::ROW_HEIGHT);
     themeLabel.setBounds(themeRow.removeFromLeft(layout::audioSettings::RANGE_LABEL_WIDTH * 2));
     themeSelector.setBounds(themeRow.withWidth(selectorWidth).reduced(0, layout::audioSettings::RANGE_EDITOR_PADDING));
-    content.setSize(width, appearanceGroup.getBottom() + layout::audioSettings::PADDING);
+    cacheGroup.setBounds(
+        area.getX(),
+        appearanceGroup.getBottom() + layout::audioSettings::SECTION_SPACING,
+        area.getWidth(),
+        layout::audioSettings::CACHE_GROUP_HEIGHT
+    );
+    auto cache = cacheGroup.getBounds().reduced(layout::audioSettings::PADDING, 0);
+    cache.removeFromTop(layout::audioSettings::GROUP_TOP_INSET);
+    for (const auto& [label, selector] :
+         {std::pair {&spectrogramLimitLabel, &spectrogramLimit}, std::pair {&totalLimitLabel, &totalLimit}})
+    {
+        auto row = cache.removeFromTop(layout::audioSettings::ROW_HEIGHT);
+        label->setBounds(row.removeFromLeft(layout::audioSettings::RANGE_LABEL_WIDTH * 2));
+        selector->setBounds(row.withWidth(selectorWidth).reduced(0, layout::audioSettings::RANGE_EDITOR_PADDING));
+    }
+    content.setSize(width, cacheGroup.getBottom() + layout::audioSettings::PADDING);
 }
 
 /// Applies the colours of the changed theme to the range error.

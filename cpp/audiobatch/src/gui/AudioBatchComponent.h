@@ -153,7 +153,9 @@ public:
     void setPreviewViewMode(PreviewViewMode mode);
     void setThemePreference(ThemePreference preference);
     void setViewOptionsChangedCallback(std::function<void()> callback);
+    void refreshCacheLimits();
     void showAudioSettingsWindow();
+    void storeCacheLimits(const CacheLimits& limits);
     void showSupportedNormalizationFormats();
     void stopPlayback();
     void toggleAlbumArtwork();
@@ -329,6 +331,11 @@ private:
     /// Removes cached rows of deleted files in the background after startup.
     /// Declared after the cache, so it is stopped and joined before the cache is destroyed.
     std::jthread cachePruneThread;
+    /// Reads, stores, and applies the cache limits in the order of the user's choices.
+    /// Stopped explicitly before the cache is destroyed, and declared after it.
+    juce::ThreadPool cacheLimitsPool {1};
+    /// Counts the limit choices, so a slower read never replaces a newer choice in the dialog.
+    int cacheLimitsRevision {0};
 
     /// The rows of the results table. Declared before the table model, which refers to it.
     ResultsModel analysisResults;

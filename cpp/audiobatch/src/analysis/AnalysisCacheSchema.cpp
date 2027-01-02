@@ -303,6 +303,11 @@ bool AnalysisCache::openUnlocked()
             spectrogram_data BLOB NOT NULL,
             PRIMARY KEY (file_path, algorithm_version, serialization_version)
         );
+    )SQL") || !sqlite::execute(*database, R"SQL(
+        CREATE TABLE IF NOT EXISTS cache_settings (
+            name TEXT PRIMARY KEY,
+            value INTEGER NOT NULL
+        );
     )SQL"))
         {
             return false;

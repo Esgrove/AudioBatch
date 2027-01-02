@@ -100,7 +100,7 @@ public:
                 const auto cached = cache.getWaveformData(file);
                 cacheFilledBeforeResult = cached.has_value() && reference.nativeWaveform.has_value()
                     && *cached == *reference.nativeWaveform && isValidWaveformData(*cached);
-                resultWasStripped = !record.nativeWaveform && record.spectrogram == nullptr;
+                resultWasStripped = !record.nativeWaveform;
                 resultDelivered = true;
             });
             coordinator.setCompletionCallback([&](int /*totalFiles*/, int /*runId*/) {

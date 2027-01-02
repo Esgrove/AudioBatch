@@ -263,6 +263,8 @@ constexpr int PREFERENCE_ROW_COUNT {7};
 constexpr int OVERLOAD_ROW_COUNT {2};
 /// Height of the group with the single theme row.
 constexpr int APPEARANCE_GROUP_HEIGHT {GROUP_TOP_INSET + ROW_HEIGHT + PADDING};
+/// Height of the group with the two cache limits.
+constexpr int CACHE_GROUP_HEIGHT {GROUP_TOP_INSET + ROW_HEIGHT * 2 + PADDING};
 constexpr int OVERLOAD_GROUP_HEIGHT {GROUP_TOP_INSET + ROW_HEIGHT * OVERLOAD_ROW_COUNT + PADDING};
 constexpr int RANGE_LABEL_WIDTH {80};
 constexpr int RANGE_EDITOR_WIDTH {48};

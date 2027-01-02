@@ -280,6 +280,30 @@ else()
     set(AUDIOBATCH_SQLITE_TARGET AudioBatchSQLite)
 endif()
 
+# The spectrograms in the shared cache are zstd frames.
+# Only the library sources are compiled, so its build options and programs stay out of this project.
+# The portable decoder replaces its assembly, which only Clang and GCC on x86-64 could use.
+FetchContent_Declare(
+    zstd
+    URL https://github.com/facebook/zstd/releases/download/v1.6.0/zstd-1.6.0.tar.gz
+    URL_HASH SHA256=2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    SOURCE_SUBDIR lib
+)
+FetchContent_MakeAvailable(zstd)
+
+file(
+    GLOB
+    AUDIOBATCH_ZSTD_SOURCES
+    CONFIGURE_DEPENDS
+    "${zstd_SOURCE_DIR}/lib/common/*.c"
+    "${zstd_SOURCE_DIR}/lib/compress/*.c"
+    "${zstd_SOURCE_DIR}/lib/decompress/*.c"
+)
+add_library(AudioBatchZstd STATIC ${AUDIOBATCH_ZSTD_SOURCES})
+target_compile_definitions(AudioBatchZstd PRIVATE ZSTD_DISABLE_ASM=1 ZSTD_LEGACY_SUPPORT=0)
+target_include_directories(AudioBatchZstd SYSTEM PUBLIC "${zstd_SOURCE_DIR}/lib")
+
 # On Windows, prefer the static zlib import library
 # so taglib does not introduce a runtime dependency on zlib.dll.
 # This must be set before taglib is configured, since taglib calls find_package(ZLIB).
@@ -556,6 +580,8 @@ set(AUDIOBATCH_CORE_SOURCES
     "src/analysis/AnalysisCacheColumns.h"
     "src/analysis/AnalysisCachePaths.cpp"
     "src/analysis/AnalysisCachePaths.h"
+    "src/analysis/AnalysisCacheLimits.cpp"
+    "src/analysis/AnalysisCacheLimits.h"
     "src/analysis/AnalysisCacheSchema.cpp"
     "src/analysis/AnalysisCacheSpectrogram.cpp"
     "src/analysis/AnalysisCacheSql.h"
@@ -573,6 +599,7 @@ set(AUDIOBATCH_CORE_SOURCES
     "src/analysis/AudioMeasurement.h"
     "src/analysis/BitDepthDetection.cpp"
     "src/analysis/BitDepthDetection.h"
+    "src/analysis/CacheLimits.h"
     "src/analysis/DecodeFailureTracker.h"
     "src/analysis/NativeWaveformData.cpp"
     "src/analysis/NativeWaveformBuilder.cpp"
@@ -768,6 +795,7 @@ target_link_libraries(
         ebur128
         fmt::fmt
         tag
+    PRIVATE AudioBatchZstd
 )
 set_target_properties(AudioBatchCore PROPERTIES COMPILE_WARNING_AS_ERROR YES CXX_STANDARD 23)
 

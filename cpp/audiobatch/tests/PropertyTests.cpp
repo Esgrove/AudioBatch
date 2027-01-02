@@ -237,7 +237,7 @@ private:
     /// Checks that the shared SPEC codec round-trips and rejects changed lengths.
     void testSpectrogramCodec()
     {
-        beginTest("SPEC blobs round-trip with the same bytes, and truncated or extended blobs are rejected");
+        beginTest("SPEC blobs round-trip losslessly, and truncated or extended blobs are rejected");
         expect(rc::check([] {
             SpectrogramData data;
             data.sampleRate = *rc::gen::inRange(1, std::numeric_limits<int>::max());

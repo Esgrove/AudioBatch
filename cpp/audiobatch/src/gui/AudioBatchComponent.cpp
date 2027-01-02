@@ -335,7 +335,9 @@ AudioBatchComponent::AudioBatchComponent(AudioBatchComponentConfig config) :
     // Both belong on a worker, and analysis remains usable when the cache is unavailable.
     cachePruneThread = std::jthread([this](const std::stop_token& stopToken) {
         if (!stopToken.stop_requested() && analysisCache.open()) {
-            juce::ignoreUnused(analysisCache.pruneMissingFiles([&stopToken] { return stopToken.stop_requested(); }));
+            const auto stopped = [&stopToken] { return stopToken.stop_requested(); };
+            juce::ignoreUnused(analysisCache.pruneMissingFiles(stopped));
+            analysisCache.maintain(stopped);
         }
     });
 
@@ -363,6 +365,9 @@ AudioBatchComponent::~AudioBatchComponent()
     artworkLoader.cancelAndWait();
     // A plugin job that hangs makes the shutdown end the process, so the chain is saved first.
     liveChain->saveChain();
+    utils::logDebug("Application shutdown: stopping the cache limit worker");
+    cacheLimitsPool.removeAllJobs(true, -1);
+
     utils::logDebug("Application shutdown: stopping analysis, normalization, and plugin processing workers");
     backgroundWork.cancelAndWait();
 
@@ -380,6 +385,7 @@ AudioBatchComponent::~AudioBatchComponent()
     previewWorkspace.thumbnail.setThumbnailFullyLoadedCallback({});
     if (audioSettingsComponent != nullptr) {
         audioSettingsComponent->setPreferencesChangedCallback({});
+        audioSettingsComponent->setCacheLimitsChangedCallback({});
     }
     resultsTable.setModel(nullptr);
 
@@ -475,7 +481,11 @@ void AudioBatchComponent::showAudioSettingsWindow()
         audioSettingsComponent->setPreferencesChangedCallback([this](const AudioPreviewPreferences& preferences) {
             setPreviewPreferences(preferences);
         });
+        audioSettingsComponent->setCacheLimitsChangedCallback([this](const CacheLimits& limits) {
+            storeCacheLimits(limits);
+        });
     }
+    refreshCacheLimits();
     previewPlayer.setDeviceSettingsActive(true);
     openDialogWindow(
         settingsWindow,
@@ -491,6 +501,42 @@ void AudioBatchComponent::showAudioSettingsWindow()
         layout::DIALOG_MAXIMUM_WINDOW_SIZE
     );
     settingsWindow->addComponentListener(this);
+}
+
+/// Reads the stored cache limits into the settings dialog, since the other application can change them too.
+/// A choice made in the meantime is newer than the read, and stays.
+void AudioBatchComponent::refreshCacheLimits()
+{
+    cacheLimitsPool.addJob([this, safeThis = SafePointer(this), revision = cacheLimitsRevision] {
+        const auto limits = analysisCache.getLimits();
+        juce::MessageManager::callAsync([safeThis, limits, revision] {
+            if (safeThis != nullptr && safeThis->cacheLimitsRevision == revision
+                && safeThis->audioSettingsComponent != nullptr)
+            {
+                safeThis->audioSettingsComponent->setCacheLimits(limits);
+            }
+        });
+    });
+}
+
+/// Stores the limits chosen by the user and applies them to the stored rows, outside the message thread.
+/// The dialog returns to the stored limits when they cannot be changed.
+void AudioBatchComponent::storeCacheLimits(const CacheLimits& limits)
+{
+    ++cacheLimitsRevision;
+    cacheLimitsPool.addJob([this, safeThis = SafePointer(this), limits] {
+        if (!analysisCache.setLimits(limits)) {
+            utils::logWarn("Could not store the cache limits");
+            juce::MessageManager::callAsync([safeThis] {
+                if (safeThis != nullptr) {
+                    safeThis->refreshCacheLimits();
+                }
+            });
+            return;
+        }
+        const auto* job = juce::ThreadPoolJob::getCurrentThreadPoolJob();
+        analysisCache.maintain([job] { return job != nullptr && job->shouldExit(); });
+    });
 }
 
 /// Releases the temporary settings lease when the dialog is hidden, including its native close button.

@@ -53,18 +53,23 @@ The source lists in `CMakeLists.txt` decide which target builds each file.
       Source statistics use bounded channel moments for PLR, PSR, unweighted crest factor, signed DC means,
       full-scale sample counts, and centered stereo correlation, separate from preview gain predictions.
       `OverloadHistory.*` build, validate, project, and serialize the bounded per-channel source overload flags.
-      `NativeWaveformBuilder.*` and `SpectrogramBuilder.*` build the optional native waveform and mel spectrogram.
-      They read the same PCM intervals, so fresh analysis produces both in its single decode pass.
+      `NativeWaveformBuilder.*` builds the optional native waveform from the PCM intervals of the analysis.
+      `SpectrogramBuilder.*` builds the mel spectrogram, only for the file that is open in the preview.
       `SpectrogramData.*` holds the bounded spectral grid, its validation, the mel conversions,
-      and the little-endian `SPEC` codec shared byte for byte with the Rust application.
+      and the little-endian `SPEC` codec shared with the Rust application.
+      Its payload is a zstd frame of the differences between adjacent mel rows,
+      so compare decoded grids, because the compressed bytes depend on the zstd release.
     - `AnalysisCache.*` manage the SQLite result cache shared with the Rust application.
       Its implementation is split into `AnalysisCache.cpp` (measurement and custom gain persistence),
       `AnalysisCacheColumns.*` (the loudness history and source-statistics column codecs),
       `AnalysisCachePaths.*` (the spelling of the paths in the cache tables),
       `AnalysisCacheSchema.cpp` (database lifecycle and schema),
       `AnalysisCacheWaveform.cpp` (native waveform persistence and validation),
+      `AnalysisCacheLimits.*` (the size limits in `cache_settings` and the maintenance of the database),
       and `AnalysisCacheSpectrogram.cpp` (the shared `spectrogram_cache` table),
       which share the column and parameter constants in `AnalysisCacheSql.h`.
+      `CacheLimits.h` holds the limits with their defaults, choices, and labels.
+      Keep them and the eviction order equal to `crates/core/src/cache/limits.rs`.
       `NativeWaveformData.*` holds bounded native thumbnail validation and identity-sensitive waveform keys,
       independently of database persistence.
       Measurement contract version 17 is coordinated across both implementations.
@@ -333,6 +338,8 @@ Tests:
 - zlib, resolved via CMake (installed package if present, otherwise fetched at a pinned commit),
   for the compressed ID3v2 frames that TagLib reads.
 - {fmt}, fetched via CMake, for string formatting (see `src/utils/StringFormat.h`).
+- zstd, fetched via CMake as a pinned release archive, for the spectrograms in the shared cache.
+  Only its library sources are compiled, as the `AudioBatchZstd` target.
 - GoogleTest, fetched via CMake at a pinned commit for the test executables.
 - RapidCheck, fetched via CMake at a pinned commit and linked only into `AudioBatchTests`.
   `tests/PropertyTests.cpp` runs its properties through `rc::check` inside a `juce::UnitTest` suite,

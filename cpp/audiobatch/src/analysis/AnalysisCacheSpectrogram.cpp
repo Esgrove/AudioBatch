@@ -3,6 +3,7 @@
 /// and publication checks the captured source before and after the write without changing measurements or gains.
 
 #include "analysis/AnalysisCache.h"
+#include "analysis/AnalysisCacheLimits.h"
 #include "analysis/AnalysisCachePaths.h"
 #include "analysis/SpectrogramData.h"
 #include "analysis/Sqlite.h"
@@ -20,9 +21,6 @@ namespace audiobatch
 {
 namespace
 {
-/// The largest intensity grid plus a bounded allowance for the independently versioned header.
-constexpr std::size_t MAXIMUM_SPECTROGRAM_BYTES {2UZ * 1024 * 1024 + 256};
-
 /// Parameter positions shared by artifact identity queries and their lookup or publication tails.
 constexpr int PARAM_MODIFIED_TIME {5};
 constexpr int PARAM_LOOKUP_MAXIMUM_BYTES {6};
@@ -69,7 +67,9 @@ std::shared_ptr<const SpectrogramData> AnalysisCache::getSpectrogramData(const j
             || !sqlite::bindInt64(*statement, 4, identity.fileSize)
             || !sqlite::bindInt64(*statement, PARAM_MODIFIED_TIME, identity.modifiedTimeMs)
             || !sqlite::bindInt64(
-                *statement, PARAM_LOOKUP_MAXIMUM_BYTES, static_cast<std::int64_t>(MAXIMUM_SPECTROGRAM_BYTES)
+                *statement,
+                PARAM_LOOKUP_MAXIMUM_BYTES,
+                static_cast<std::int64_t>(SpectrogramData::MAXIMUM_SERIALIZED_BYTES)
             )
             || !sqlite::bindInt64(*statement, PARAM_LOOKUP_ANALYSIS_VERSION, ANALYSIS_VERSION)
             || sqlite3_step(statement.get()) != SQLITE_ROW)
@@ -78,7 +78,7 @@ std::shared_ptr<const SpectrogramData> AnalysisCache::getSpectrogramData(const j
         }
         // SQL excludes oversized payloads before SQLite is asked to materialize the blob.
         const auto bytes = sqlite3_column_bytes(statement.get(), 0);
-        if (bytes <= 0 || std::cmp_greater(bytes, MAXIMUM_SPECTROGRAM_BYTES)) {
+        if (bytes <= 0 || std::cmp_greater(bytes, SpectrogramData::MAXIMUM_SERIALIZED_BYTES)) {
             return;
         }
         const auto* data = static_cast<const std::byte*>(sqlite3_column_blob(statement.get(), 0));
@@ -98,6 +98,8 @@ std::shared_ptr<const SpectrogramData> AnalysisCache::getSpectrogramData(const j
 
 /// Publishes only against matching successful measurements and the still-current captured file.
 /// Each algorithm and serialization revision has its own row, so future revisions remain untouched.
+/// A row that is replaced gets the newest rowid, and the size limit removes the lowest rowids first.
+/// An artifact larger than the limit is not stored, and older ones make room for any other.
 /// The final filesystem check runs inside the short transaction so a changed source rolls publication back.
 bool AnalysisCache::storeSpectrogramData(const utils::FileIdentity& identity, const SpectrogramData& spectrogramData)
 {
@@ -109,17 +111,20 @@ bool AnalysisCache::storeSpectrogramData(const utils::FileIdentity& identity, co
         return false;
     }
     const auto data = serializeSpectrogram(spectrogramData);
-    if (data.isEmpty() || data.getSize() > MAXIMUM_SPECTROGRAM_BYTES) {
+    if (data.isEmpty() || data.getSize() > SpectrogramData::MAXIMUM_SERIALIZED_BYTES) {
         return false;
     }
     bool stored = false;
     withDatabase([&](sqlite3& connection, sqlite::StatementCache& preparedStatements) {
+        if (std::cmp_greater(data.getSize(), readCacheLimits(connection, preparedStatements).spectrogramBytes)) {
+            return;
+        }
         sqlite::Transaction transaction(connection);
         if (!transaction.isActive()) {
             return;
         }
         constexpr auto sql = R"SQL(
-            INSERT INTO spectrogram_cache (
+            INSERT OR REPLACE INTO spectrogram_cache (
                 file_path, algorithm_version, serialization_version, file_size, modified_time_ms,
                 sample_rate, num_channels, length_in_samples, producer, spectrogram_data
             ) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'cpp', ?9
@@ -130,12 +135,7 @@ bool AnalysisCache::storeSpectrogramData(const utils::FileIdentity& identity, co
                 AND typeof(a.status) = 'integer' AND a.analysis_version = ?10 AND a.status IN (1, 2)
                 AND a.analysis_producer IN ('cpp', 'rust')
                 AND a.file_size = ?4 AND a.modified_time_ms = ?5
-                AND a.sample_rate = ?6 AND a.channels = ?7 AND a.length_in_samples = ?8)
-            ON CONFLICT(file_path, algorithm_version, serialization_version) DO UPDATE SET
-                file_size = excluded.file_size, modified_time_ms = excluded.modified_time_ms,
-                sample_rate = excluded.sample_rate, num_channels = excluded.num_channels,
-                length_in_samples = excluded.length_in_samples, producer = excluded.producer,
-                spectrogram_data = excluded.spectrogram_data;
+                AND a.sample_rate = ?6 AND a.channels = ?7 AND a.length_in_samples = ?8);
         )SQL";
         const auto statement = preparedStatements.borrow(connection, sql);
         if (!statement.isValid() || !sqlite::bindText(*statement, 1, cachePathKey(identity.path))
@@ -153,6 +153,9 @@ bool AnalysisCache::storeSpectrogramData(const utils::FileIdentity& identity, co
             return;
         }
         stored = transaction.commit();
+        if (stored) {
+            enforceCacheLimits(connection, preparedStatements);
+        }
     });
     return stored;
 }

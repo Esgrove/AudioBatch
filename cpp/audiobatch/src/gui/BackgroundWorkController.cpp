@@ -119,9 +119,6 @@ BackgroundWorkController::BackgroundWorkController(
             if (output.nativeWaveform) {
                 static_cast<void>(analysisCache.storeWaveformData(identity, *output.nativeWaveform));
             }
-            if (output.spectrogram != nullptr) {
-                static_cast<void>(analysisCache.storeSpectrogramData(identity, *output.spectrogram));
-            }
         }
     };
     normalizeCoordinator.setResultPersistenceCallback(persistResult);

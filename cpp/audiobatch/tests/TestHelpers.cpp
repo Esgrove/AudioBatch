@@ -6,7 +6,6 @@
 #include "TestHelpers.h"
 
 #include "analysis/AudioAnalysisTypes.h"
-#include "analysis/SpectrogramData.h"
 #include "normalization/AudioNormalization.h"
 #include "plugins/PluginScanner.h"
 #include "serato/SeratoTagTypes.h"
@@ -404,13 +403,6 @@ void expectAnalysisMeasurementsEqual(
         test.expect(
             *actual.nativeWaveform == *expected.nativeWaveform,
             "Native waveform must describe the same measured PCM independent of chunk boundaries"
-        );
-    }
-    test.expect((actual.spectrogram != nullptr) == (expected.spectrogram != nullptr));
-    if (actual.spectrogram != nullptr && expected.spectrogram != nullptr) {
-        test.expect(
-            serializeSpectrogram(*actual.spectrogram) == serializeSpectrogram(*expected.spectrogram),
-            "The spectral product must describe the exact measured PCM, including final output quantization"
         );
     }
     test.expectWithinAbsoluteError(actual.peakLeft, expected.peakLeft, 0.0f);

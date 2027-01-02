@@ -22,6 +22,14 @@ namespace audiobatch
 {
 struct PreviewEnrichmentState;
 
+/// Foreground runs that close the directory repair until their results settle.
+enum class ForegroundWork : std::uint8_t {
+    /// Reads files without replacing them, so the selected file can be decoded for its previews meanwhile.
+    analysis,
+    /// Normalization or plugin processing, which replaces files.
+    fileWrites,
+};
+
 /// A lightweight candidate. Audio histories, waveform blobs and spectra never live in the pending queue.
 struct PreviewEnrichmentCandidate {
     juce::File file;
@@ -86,7 +94,7 @@ public:
     [[nodiscard]] PreviewEnrichmentProgress getProgress() const;
     [[nodiscard]] bool isCurrentLoad(std::uint64_t generation) const;
 
-    void beginForeground();
+    void beginForeground(ForegroundWork work);
     void clear();
     void clearSelection();
     void completeForeground(std::vector<PreviewEnrichmentCandidate> candidates);

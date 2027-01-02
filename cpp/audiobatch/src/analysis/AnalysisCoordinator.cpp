@@ -213,18 +213,8 @@ void AnalysisCoordinator::analyzeStaleFile(
             );
         }
     }
-    if (stored && result.isReady() && result.spectrogram != nullptr && sourceIdentity.describes(file)) {
-        try {
-            static_cast<void>(cache.storeSpectrogramData(sourceIdentity, *result.spectrogram));
-        } catch (...) {
-            utils::logWarn(
-                "Spectrogram persistence failed for {}: {}", result.fullPath.quoted(), utils::describeCurrentException()
-            );
-        }
-    }
     // Keep optional bulk data bounded by active workers, never by the delivery queue or result count.
     result.nativeWaveform.reset();
-    result.spectrogram.reset();
 
     runner.publish(resultCallback, runId, result);
 

@@ -7,7 +7,6 @@
 #include "analysis/AudioAnalysisTypes.h"
 #include "analysis/NativeWaveformBuilder.h"
 #include "analysis/OverloadHistory.h"
-#include "analysis/SpectrogramBuilder.h"
 #include "utils/AudioFormatUtils.h"
 #include "utils/FileUtils.h"
 #include "utils/Log.h"
@@ -92,11 +91,6 @@ struct AudioMeasurementState {
         // Optional preview allocation must never prevent the loudness measurement from starting.
         if (buildPreviews) {
             try {
-                spectrogram = std::make_unique<SpectrogramBuilder>(channels, juce::roundToInt(rate));
-            } catch (...) {
-                utils::logWarn("Spectrogram initialization failed: {}", utils::describeCurrentException());
-            }
-            try {
                 waveform = std::make_unique<NativeWaveformBuilder>(channels, juce::roundToInt(rate), length);
             } catch (...) {
                 utils::logWarn("Waveform initialization failed: {}", utils::describeCurrentException());
@@ -117,14 +111,6 @@ struct AudioMeasurementState {
         const int frames
     )
     {
-        if (spectrogram != nullptr) {
-            try {
-                spectrogram->push(samples, offset, frames);
-            } catch (...) {
-                spectrogram.reset();
-                utils::logWarn("Spectrogram processing failed: {}", utils::describeCurrentException());
-            }
-        }
         if (waveform != nullptr) {
             try {
                 waveform->push(samples, offset, frames);
@@ -236,22 +222,6 @@ struct AudioMeasurementState {
         return metrics;
     }
 
-    /// Finalizes the optional preview independently of the required measurement result.
-    std::shared_ptr<const SpectrogramData> finishSpectrogram()
-    {
-        if (spectrogram == nullptr) {
-            return {};
-        }
-        std::shared_ptr<const SpectrogramData> result;
-        try {
-            result = spectrogram->finish();
-        } catch (...) {
-            utils::logWarn("Spectrogram completion failed: {}", utils::describeCurrentException());
-        }
-        spectrogram.reset();
-        return result;
-    }
-
     /// Finalizes native waveform bytes without allowing optional failures to invalidate measurements.
     std::optional<juce::MemoryBlock> finishWaveform()
     {
@@ -279,9 +249,7 @@ struct AudioMeasurementState {
     std::shared_ptr<ShortTermLoudnessHistory> history {std::make_shared<ShortTermLoudnessHistory>()};
     /// Continuous loudness and true-peak state.
     std::unique_ptr<ebur128_state, EbuR128StateDeleter> meter;
-    /// Optional spectral preview fed the exact PCM intervals consumed by the loudness meter.
-    std::unique_ptr<SpectrogramBuilder> spectrogram;
-    /// Optional native waveform fed the same fixed PCM intervals as the spectral preview and meter.
+    /// Optional native waveform fed the exact PCM intervals consumed by the loudness meter.
     std::unique_ptr<NativeWaveformBuilder> waveform;
 
     /// Meter input reused for every interval.
@@ -490,7 +458,6 @@ std::expected<AudioAnalysisRecord, juce::String> AudioMeasurement::finish()
     record.shortTermLoudness = std::move(measurement.history);
     record.overloads = measurement.overloads.finish();
     record.status = AudioAnalysisStatus::analyzed;
-    record.spectrogram = measurement.finishSpectrogram();
     record.nativeWaveform = measurement.finishWaveform();
     return record;
 }
@@ -518,14 +485,12 @@ AudioAnalysisRecord completeRenderedAnalysis(
         measurements.renderedIdentity = std::make_shared<const utils::FileIdentity>(renderedIdentity);
     } catch (...) {
         measurements.nativeWaveform.reset();
-        measurements.spectrogram.reset();
         utils::logWarn("Rendered preview identity capture failed: {}", utils::describeCurrentException());
     }
     const auto unchanged = renderedIdentity.owns(file);
     const auto readable = file.existsAsFile() && file.createInputStream() != nullptr;
     if (!unchanged || !readable || !renderedIdentity.owns(file)) {
         measurements.nativeWaveform.reset();
-        measurements.spectrogram.reset();
         measurements.renderedIdentity.reset();
         measurements.status = AudioAnalysisStatus::failed;
         measurements.error = AnalysisError::unreadable;

@@ -185,7 +185,6 @@ void PluginProcessingCoordinator::persistResult(PluginProcessingResult& result) 
             [](OperationFailed&) {},
             [](auto& committed) {
                 committed.output.nativeWaveform.reset();
-                committed.output.spectrogram.reset();
                 committed.output.renderedIdentity.reset();
             },
         },

@@ -284,9 +284,6 @@ void cli::persistOperationOutput(AnalysisCache& cache, const OperationOutcome& o
         if (output.nativeWaveform) {
             static_cast<void>(cache.storeWaveformData(identity, *output.nativeWaveform));
         }
-        if (output.spectrogram != nullptr) {
-            static_cast<void>(cache.storeSpectrogramData(identity, *output.spectrogram));
-        }
     }
 }
 

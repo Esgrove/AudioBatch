@@ -9,6 +9,7 @@
 #include "analysis/AudioAnalysisTypes.h"
 #include "analysis/SpectrogramData.h"
 #include "CallbackBenchmark.h"
+#include "gui/PreviewArtifactDecoder.h"
 #include "PluginBenchmark.h"
 #include "plugins/PluginScanner.h"
 #include "plugins/PluginScanWorker.h"
@@ -156,10 +157,11 @@ int writeSharedSpectrum(AnalysisCache& cache, const juce::File& source, const bo
 {
     const utils::FileIdentity identity(source);
     const auto record = analyzeFile(source);
-    if (record.hasError() || !record.spectrogram || !cache.storeAnalysis(record)) {
+    const auto spectrum = buildPreviewAudioArtifacts(identity, false, true).spectrogram;
+    if (record.hasError() || spectrum == nullptr || !cache.storeAnalysis(record)) {
         return 1;
     }
-    auto data = *record.spectrogram;
+    auto data = *spectrum;
     if (pattern) {
         for (std::size_t index = 0; index < data.intensities.size(); ++index) {
             data.intensities[index] = static_cast<std::uint8_t>(index % 256);
@@ -172,28 +174,35 @@ int writeSharedSpectrum(AnalysisCache& cache, const juce::File& source, const bo
     return loaded && serializeSpectrogram(*loaded) == serializeSpectrogram(data) ? 0 : 1;
 }
 
-/// Prints serialized bytes as one hexadecimal line, a text-safe export for the Rust interoperability tests.
-void printHexadecimal(const juce::MemoryBlock& bytes)
+/// Prints the serialized header and the decoded intensities as one hexadecimal line for the Rust tests.
+/// Each application bundles its own zstd release, so the compressed bytes of equal spectrograms can differ.
+void printSpectrum(const SpectrogramData& data)
 {
-    for (const auto byte : std::span(static_cast<const std::byte*>(bytes.getData()), bytes.getSize())) {
+    constexpr std::size_t headerBytes {72};
+    const auto blob = serializeSpectrogram(data);
+    for (const auto byte : std::span(static_cast<const std::byte*>(blob.getData()), blob.getSize()).first(headerBytes))
+    {
         fmt::print("{:02x}", std::to_integer<unsigned int>(byte));
+    }
+    for (const auto intensity : data.intensities) {
+        fmt::print("{:02x}", intensity);
     }
     fmt::print("\n");
 }
 
-/// Analyzes the source with the production decoder and exports its spectrogram without using the cache.
+/// Builds the spectrogram of the source with the production decoder and exports it without using the cache.
 /// The Rust tests compare these bytes with their own analysis of the same lossless PCM.
 int analyzeSharedSpectrum(const juce::File& source)
 {
-    const auto record = analyzeFile(source);
-    if (record.hasError() || !record.spectrogram) {
+    const auto spectrum = buildPreviewAudioArtifacts(utils::FileIdentity(source), false, true).spectrogram;
+    if (spectrum == nullptr) {
         return 1;
     }
-    printHexadecimal(serializeSpectrogram(*record.spectrogram));
+    printSpectrum(*spectrum);
     return 0;
 }
 
-/// Reads without analysis and exports the reserialized artifact as hexadecimal for exact codec comparison.
+/// Reads without analysis and exports the decoded artifact as hexadecimal for exact comparison.
 /// Pattern mode additionally checks every payload byte independently of the Rust serializer.
 int readSharedSpectrum(AnalysisCache& cache, const juce::File& source, const bool pattern)
 {
@@ -209,7 +218,7 @@ int readSharedSpectrum(AnalysisCache& cache, const juce::File& source, const boo
             }
         }
     }
-    printHexadecimal(serializeSpectrogram(*data));
+    printSpectrum(*data);
     return 0;
 }
 

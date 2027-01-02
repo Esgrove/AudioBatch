@@ -318,7 +318,7 @@ void PreviewEnrichmentTests::testScheduling(const juce::File& first, const juce:
         const TemporaryDirectory directory;
         const auto probe = std::make_shared<EnrichmentProbe>();
         PreviewEnrichmentScheduler scheduler(directory.getChildFile("cache.db"), {}, workFor(probe));
-        scheduler.beginForeground();
+        scheduler.beginForeground(ForegroundWork::fileWrites);
         scheduler.select(utils::FileIdentity(first), 1);
         expect(probe->waitForCalls(1));
         scheduler.completeForeground({candidateFor(second), candidateFor(first), candidateFor(first)});
@@ -365,6 +365,23 @@ void PreviewEnrichmentTests::testScheduling(const juce::File& first, const juce:
         expect(probe->waitForFinished(3));
     }
 
+    beginTest("Opening the file of an active directory job restarts it, since only opened files get a spectrogram");
+    {
+        const TemporaryDirectory directory;
+        const auto probe = std::make_shared<EnrichmentProbe>();
+        PreviewEnrichmentScheduler scheduler(directory.getChildFile("cache.db"), {}, workFor(probe));
+        scheduler.completeForeground({candidateFor(first)});
+        expect(probe->waitForCalls(1));
+        scheduler.select(utils::FileIdentity(first), 2);
+        probe->release(1);
+        expect(probe->waitForCalls(2));
+        const auto calls = probe->snapshot();
+        expect(calls.size() == 2 && calls[0].cancelled && calls[1].file == first);
+        scheduler.stop();
+        probe->release(std::numeric_limits<std::size_t>::max());
+        expect(probe->waitForFinished(2));
+    }
+
     beginTest("A newer same-path selection cannot join an already partially delivered generation");
     {
         const TemporaryDirectory directory;
@@ -390,7 +407,7 @@ void PreviewEnrichmentTests::testScheduling(const juce::File& first, const juce:
         expect(scheduler.isCurrentLoad(1));
         scheduler.completeForeground({candidateFor(first), candidateFor(second)});
         expect(probe->waitForCalls(1));
-        scheduler.beginForeground();
+        scheduler.beginForeground(ForegroundWork::fileWrites);
         expect(!scheduler.isCurrentLoad(1));
         scheduler.completeForeground({candidateFor(second)});
         probe->release(1);
@@ -429,7 +446,7 @@ void PreviewEnrichmentTests::testProgress(const juce::File& first, const juce::F
         const TemporaryDirectory directory;
         const auto probe = std::make_shared<EnrichmentProbe>();
         PreviewEnrichmentScheduler scheduler(directory.getChildFile("cache.db"), {}, workFor(probe));
-        scheduler.beginForeground();
+        scheduler.beginForeground(ForegroundWork::fileWrites);
         scheduler.select(utils::FileIdentity(first), 1);
         expect(probe->waitForCalls(1));
         auto progress = scheduler.getProgress();
@@ -462,21 +479,25 @@ void PreviewEnrichmentTests::testProgress(const juce::File& first, const juce::F
         expectEquals(progress.completedFiles, 1);
         expectEquals(progress.totalFiles, 2);
 
-        // A later selection of the same path forces another admission after this file retires.
+        // Opening the file of the active directory job restarts it before it retires.
         scheduler.select(utils::FileIdentity(first), 3);
         probe->release(4);
         expect(probe->waitForCalls(5));
+        progress = scheduler.getProgress();
+        expect(progress.active);
+        expectEquals(progress.completedFiles, 1);
+        expectEquals(progress.totalFiles, 2);
+        // A later selection of the same path forces another admission after this file retires.
+        scheduler.select(utils::FileIdentity(first), 4);
+        probe->release(5);
+        expect(probe->waitForCalls(6));
         progress = scheduler.getProgress();
         expect(!progress.active);
         expectEquals(progress.completedFiles, 2);
         expectEquals(progress.totalFiles, 2);
         expect(progress.activity.isEmpty());
-        scheduler.select(utils::FileIdentity(first), 4);
-        probe->release(5);
-        expect(probe->waitForCalls(6));
-        expectEquals(scheduler.getProgress().completedFiles, 2);
 
-        scheduler.beginForeground();
+        scheduler.beginForeground(ForegroundWork::fileWrites);
         progress = scheduler.getProgress();
         expect(!progress.active);
         expectEquals(progress.completedFiles, 0);
@@ -615,28 +636,6 @@ void PreviewEnrichmentTests::testPersistence(const juce::File& first)
             probe->release(std::numeric_limits<std::size_t>::max());
             expect(probe->waitForFinished(2));
         }
-    }
-
-    beginTest("Queued output rows never retain transient spectra from direct scheduler callers");
-    {
-        const TemporaryDirectory directory;
-        const auto probe = std::make_shared<EnrichmentProbe>();
-        PreviewEnrichmentScheduler scheduler(directory.getChildFile("cache.db"), {}, workFor(probe));
-        scheduler.select(utils::FileIdentity(first), 1);
-        expect(probe->waitForCalls(1));
-        AudioAnalysisRecord output;
-        AudioAnalysisRecord source;
-        output.spectrogram = std::make_shared<SpectrogramData>();
-        source.spectrogram = std::make_shared<SpectrogramData>();
-        const std::weak_ptr<const SpectrogramData> outputSpectrum(output.spectrogram);
-        const std::weak_ptr<const SpectrogramData> sourceSpectrum(source.spectrogram);
-        scheduler.persistOperation(std::move(output), std::move(source));
-        expect(outputSpectrum.expired());
-        expect(sourceSpectrum.expired());
-        // Released first, because stopping waits for the queued row.
-        probe->release(std::numeric_limits<std::size_t>::max());
-        scheduler.stop();
-        expect(probe->waitForFinished(1));
     }
 
     beginTest("Committed conversion persists its output and removes its captured source before repair");
@@ -898,7 +897,6 @@ void PreviewEnrichmentTests::testArtifacts(const juce::File& first)
         const auto database = directory.getChildFile("cache.db");
         AnalysisCache cache(database);
         auto measured = analyzeFile(first);
-        measured.spectrogram.reset();
         expect(!measured.hasError());
         expect(cache.storeAnalysis(measured));
         const utils::FileIdentity identity(first);
@@ -934,6 +932,36 @@ void PreviewEnrichmentTests::testArtifacts(const juce::File& first)
             expectEquals(retained->lengthInSamples, measured.lengthInSamples);
         }
         scheduler.stop();
+    }
+
+    beginTest("Directory repair caches waveforms only, and opening a file adds its spectrogram");
+    {
+        const TemporaryDirectory directory;
+        const auto database = directory.getChildFile("cache.db");
+        AnalysisCache cache(database);
+        expect(cache.storeAnalysis(analyzeFile(first)));
+        const auto deliveries = std::make_shared<EnrichmentDeliveries>();
+        PreviewEnrichmentScheduler scheduler(database, [deliveries](PreviewEnrichmentResult result) {
+            deliveries->record(std::move(result));
+        });
+        scheduler.completeForeground({candidateFor(first)});
+        // Results of unselected files are only stored, so the pass is observed through its progress.
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (scheduler.getProgress().completedFiles < 1 && std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        expectEquals(scheduler.getProgress().completedFiles, 1);
+        scheduler.stop();
+        expect(cache.getWaveformData(first).has_value());
+        expect(cache.getSpectrogramData(first) == nullptr);
+        PreviewEnrichmentScheduler opened(database, [deliveries](PreviewEnrichmentResult result) {
+            deliveries->record(std::move(result));
+        });
+        opened.beginForeground(ForegroundWork::analysis);
+        opened.select(utils::FileIdentity(first), 1);
+        expect(deliveries->waitForSpectrogram(), "An analysis run lets the opened file be decoded");
+        opened.stop();
+        expect(cache.getSpectrogramData(first) != nullptr);
     }
 
     beginTest("Unavailable spectra complete independently of successful cached tags");

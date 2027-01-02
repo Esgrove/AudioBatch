@@ -32,8 +32,12 @@ struct SpectrogramData {
     static constexpr int HOP_SIZE {1024};
     /// Revision of the window, power, mel support, quantization, and time reduction contract.
     static constexpr int ALGORITHM_VERSION {1};
-    /// Revision of the explicit little-endian cache envelope.
-    static constexpr int SERIALIZATION_VERSION {1};
+    /// Revision of the explicit little-endian cache envelope and its compressed payload.
+    static constexpr int SERIALIZATION_VERSION {2};
+    /// Largest serialized artifact, where incompressible data grows by far less than the allowance beside the grid.
+    static constexpr std::size_t MAXIMUM_SERIALIZED_BYTES {
+        static_cast<std::size_t>(MAXIMUM_COLUMNS) * FREQUENCY_ROWS + 16UZ * 1024
+    };
 
     /// Silence and all smaller powers map to byte zero.
     static constexpr double MINIMUM_DECIBELS {-120.0};

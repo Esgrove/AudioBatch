@@ -92,6 +92,10 @@ struct PreviewEnrichmentState {
 
     /// True while the active job stores gain edits or a committed output.
     bool activeWrite {false};
+    /// True while the active job serves the selected file, so it also loads or builds the spectrogram.
+    bool activeOpened {false};
+    /// True while an analysis run, which replaces no files, lets the selected file be decoded.
+    bool foregroundDecodes {false};
     /// True while foreground work has finished and directory repair may read missing artifacts.
     bool gateOpen {false};
     /// True when deferred gain edits should be retried once.
@@ -127,6 +131,10 @@ struct EnrichmentJob {
     std::optional<EnrichmentOutput> output;
     std::vector<CustomGainUpdate> gains;
 
+    /// Whether the job may decode the file for its missing artifacts.
+    bool decodeMissing {false};
+    /// Whether the job serves the selected file, the only kind that gets a spectrogram.
+    bool opened {false};
     bool readMissing {false};
     bool retryingGains {false};
 
@@ -204,13 +212,17 @@ void enrichTags(
 }
 
 /// Loads each optional cache independently, retaining neither bulk artifact in the directory queue.
-PreviewAudioArtifacts loadCachedArtifacts(AnalysisCache& cache, const juce::File& file)
+/// Spectrograms are large and quickly rebuilt, so only files the user opens have one to load.
+PreviewAudioArtifacts loadCachedArtifacts(AnalysisCache& cache, const juce::File& file, const bool opened)
 {
     PreviewAudioArtifacts artifacts;
     try {
         artifacts.waveform = cache.getWaveformData(file);
     } catch (...) {
         utils::logDebug("Preview waveform cache read failed: {}", utils::describeCurrentException());
+    }
+    if (!opened) {
+        return artifacts;
     }
     try {
         artifacts.spectrogram = cache.getSpectrogramData(file);
@@ -274,14 +286,10 @@ void repairArtifacts(
 
 /// Reads tags early and publishes cached audio before one combined missing-artifact repair pass.
 /// Source checks and cancellation surround every stage, without changing single-worker admission.
-void enrich(
-    PreviewEnrichmentState& state,
-    const PreviewEnrichmentCandidate& candidate,
-    const bool readMissing,
-    const std::uint64_t loadGeneration,
-    const std::uint64_t interruption
-)
+void enrich(PreviewEnrichmentState& state, const PreviewEnrichmentCandidate& candidate, const EnrichmentJob& job)
 {
+    const auto loadGeneration = job.loadGeneration;
+    const auto interruption = job.interruption;
     const utils::FileIdentity identity(candidate.file);
     const auto cancelled = [&state, loadGeneration, interruption] {
         return state.stopped || state.loadGeneration != loadGeneration || state.interruption != interruption;
@@ -291,16 +299,16 @@ void enrich(
     {
         return;
     }
-    enrichTags(state, identity, readMissing, loadGeneration, cancelled);
+    enrichTags(state, identity, job.readMissing, loadGeneration, cancelled);
     if (cancelled() || !identity.describes(candidate.file)) {
         return;
     }
-    auto cached = loadCachedArtifacts(state.cache, candidate.file);
+    auto cached = loadCachedArtifacts(state.cache, candidate.file, job.opened);
     if (cancelled() || !identity.describes(candidate.file)) {
         return;
     }
     const auto needWaveform = !cached.waveform;
-    const auto needSpectrogram = !cached.spectrogram;
+    const auto needSpectrogram = job.opened && !cached.spectrogram;
     if (cached.waveform || cached.spectrogram) {
         const auto spectrogramReady = cached.spectrogram != nullptr;
         deliver(
@@ -314,7 +322,7 @@ void enrich(
             spectrogramReady
         );
     }
-    if (readMissing && (needWaveform || needSpectrogram) && !cancelled()) {
+    if (job.decodeMissing && (needWaveform || needSpectrogram) && !cancelled()) {
         repairArtifacts(state, identity, needWaveform, needSpectrogram, loadGeneration, cancelled);
     }
 }
@@ -353,6 +361,8 @@ void takeCandidate(PreviewEnrichmentState& state, EnrichmentJob& job)
         };
         state.selectionPending = false;
         job.readMissing = state.gateOpen;
+        job.decodeMissing = state.gateOpen || state.foregroundDecodes;
+        job.opened = true;
         if (job.readMissing) {
             std::erase_if(state.pending, [&](const auto& item) { return item.file == job.candidate->file; });
         }
@@ -360,6 +370,7 @@ void takeCandidate(PreviewEnrichmentState& state, EnrichmentJob& job)
         job.candidate = std::move(state.pending.front());
         state.pending.pop_front();
         job.readMissing = true;
+        job.decodeMissing = true;
     } else {
         state.selectionPending = false;
     }
@@ -392,6 +403,7 @@ std::optional<EnrichmentJob> nextJob(PreviewEnrichmentState& state)
     state.activeWrite = !job.gains.empty() || job.output.has_value();
     state.activeCandidate = job.candidate;
     state.activePath = job.candidate ? job.candidate->file.getFullPathName() : juce::String();
+    state.activeOpened = job.opened;
     state.activeInterruption = job.interruption;
     state.activeSelectionGeneration = state.selectionGeneration;
     return job;
@@ -459,7 +471,7 @@ void executeJob(PreviewEnrichmentState& state, const EnrichmentJob& job)
                     || state.interruption != job.interruption;
             });
         } else {
-            enrich(state, *job.candidate, job.readMissing, job.loadGeneration, job.interruption);
+            enrich(state, *job.candidate, job);
         }
     }
 }
@@ -533,9 +545,11 @@ PreviewEnrichmentScheduler::~PreviewEnrichmentScheduler()
 }
 
 /// Closes admission before scans or file writers start, invalidating queued artifact deliveries.
-void PreviewEnrichmentScheduler::beginForeground()
+/// Only an analysis run lets the selected file be decoded, since an open reader would block replacing it on Windows.
+void PreviewEnrichmentScheduler::beginForeground(const ForegroundWork work)
 {
     const std::scoped_lock lock(state->mutex);
+    state->foregroundDecodes = work == ForegroundWork::analysis;
     state->gateOpen = false;
     state->selectionPending = false;
     ++state->loadGeneration;
@@ -567,11 +581,12 @@ void PreviewEnrichmentScheduler::completeForeground(std::vector<PreviewEnrichmen
 }
 
 /// Promotes or joins the selected path and cooperatively interrupts unselected optional-artifact decoding.
+/// A directory job of the same path is interrupted too, because it builds no spectrogram.
 void PreviewEnrichmentScheduler::select(const utils::FileIdentity& identity, const std::uint64_t selectionGeneration)
 {
     {
         const std::scoped_lock lock(state->mutex);
-        if (state->activePath.isNotEmpty() && state->activePath != identity.path) {
+        if (state->activePath.isNotEmpty() && (state->activePath != identity.path || !state->activeOpened)) {
             ++state->interruption;
         }
         state->selected = identity;
@@ -622,7 +637,7 @@ void PreviewEnrichmentScheduler::remove(const juce::StringArray& paths)
 /// Invalidates a cleared result set and closes automatic admission.
 void PreviewEnrichmentScheduler::clear()
 {
-    beginForeground();
+    beginForeground(ForegroundWork::fileWrites);
     clearSelection();
 }
 
@@ -665,17 +680,15 @@ void PreviewEnrichmentScheduler::storeCustomGains(std::vector<CustomGainUpdate> 
 }
 
 /// Moves committed measurement-row persistence off the GUI thread, before optional repair can publish artifacts.
-/// Callers persist transient audio artifacts before this handoff. This queue deliberately retains no spectral product.
+/// Callers persist transient audio artifacts before this handoff. This queue deliberately retains no waveform.
 void PreviewEnrichmentScheduler::persistOperation(
     AudioAnalysisRecord output,
     std::optional<AudioAnalysisRecord> convertedSource
 )
 {
     // Processing workers persist transient audio artifacts before events. The write queue retains only the row.
-    output.spectrogram.reset();
     output.nativeWaveform.reset();
     if (convertedSource) {
-        convertedSource->spectrogram.reset();
         convertedSource->nativeWaveform.reset();
     }
     {

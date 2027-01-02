@@ -1,7 +1,7 @@
 /// Streaming audio measurement shared by file analysis and PCM output rendering.
 /// AudioMeasurement retains a continuous libebur128 meter and regroups planar chunks into fixed short-term
 /// and overload intervals without depending on a decoder or writer.
-/// Optional bounded waveform and spectrogram builders consume the same PCM and finish as transient worker products.
+/// An optional bounded waveform builder consumes the same PCM and finishes as a transient worker product.
 
 #pragma once
 

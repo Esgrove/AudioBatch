@@ -1,11 +1,13 @@
-/// Exercises production file analysis against shared NumPy spectrogram fixtures.
+/// Exercises the production preview decoder against shared NumPy spectrogram fixtures.
 /// Checks independent mel anchors, source geometry, calibrated tonal powers, and interior noise cutoff contrast.
 /// Sparse linear FFT probes are compared only where they establish a tonal row maximum, not arbitrary noise rows.
 
 #include "analysis/AudioAnalysis.h"
 #include "analysis/SpectrogramData.h"
+#include "gui/PreviewArtifactDecoder.h"
 #include "TestHelpers.h"
 #include "TestSuites.h"
+#include "utils/FileUtils.h"
 #include "utils/StringFormat.h"
 
 #include <JuceHeader.h>
@@ -236,11 +238,12 @@ void SpectrogramFixtureTests::runTest()
         expectEquals(
             record.lengthInSamples, static_cast<std::int64_t>(static_cast<juce::int64>(expected["sample_count"]))
         );
-        expect(record.spectrogram != nullptr, "Production file analysis must produce its source spectrogram");
-        if (!record.spectrogram) {
+        const auto spectrum = buildPreviewAudioArtifacts(utils::FileIdentity(file), false, true).spectrogram;
+        expect(spectrum != nullptr, "The production preview decoder must build the source spectrogram");
+        if (spectrum == nullptr) {
             continue;
         }
-        const auto& data = *record.spectrogram;
+        const auto& data = *spectrum;
         const auto validGeometry = isValidSpectrogramData(data) && spectrogramMatches(data, record)
             && data.sampleRate == static_cast<int>(expected["sample_rate"])
             && data.channelCount == static_cast<int>(expected["channels"])
@@ -253,7 +256,7 @@ void SpectrogramFixtureTests::runTest()
             continue;
         }
         checkPowers(data, expected);
-        spectra.emplace(fixtureName, record.spectrogram);
+        spectra.emplace(fixtureName, spectrum);
     }
     checkNoiseCutoffs(spectra);
 }

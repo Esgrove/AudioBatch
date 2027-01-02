@@ -7,6 +7,7 @@
 #pragma once
 
 #include "analysis/AudioAnalysisTypes.h"
+#include "analysis/CacheLimits.h"
 #include "analysis/Sqlite.h"
 #include "utils/FileUtils.h"
 
@@ -49,6 +50,7 @@ public:
     AnalysisCache(AnalysisCache&&) = delete;
     AnalysisCache& operator=(AnalysisCache&&) = delete;
 
+    [[nodiscard]] CacheLimits getLimits();
     [[nodiscard]] juce::File getDatabaseFile() const;
 
     [[nodiscard]] std::optional<AudioAnalysisRecord> getAnalysis(const juce::File& file);
@@ -63,6 +65,7 @@ public:
     [[nodiscard]] bool open();
     [[nodiscard]] bool removeAnalysis(const juce::File& file);
     [[nodiscard]] bool removeAnalysis(const AudioAnalysisRecord& record);
+    [[nodiscard]] bool setLimits(const CacheLimits& limits);
     [[nodiscard]] bool storeAnalysis(const AudioAnalysisRecord& record);
     [[nodiscard]] bool storeCustomGain(const juce::File& file, std::optional<Decibels> customGain);
     [[nodiscard]] bool storeSpectrogramData(
@@ -74,6 +77,7 @@ public:
     [[nodiscard]] int pruneMissingFiles(const std::function<bool()>& shouldStop = {});
     [[nodiscard]] int storeCustomGains(const std::vector<CustomGainUpdate>& updates);
 
+    void maintain(const std::function<bool()>& shouldStop = {});
     void withDatabase(const std::function<void(sqlite3& database, sqlite::StatementCache& statements)>& function);
 
 private:

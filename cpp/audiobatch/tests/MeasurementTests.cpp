@@ -7,8 +7,6 @@
 #include "analysis/AudioMeasurement.h"
 #include "analysis/NativeWaveformBuilder.h"
 #include "analysis/NativeWaveformData.h"
-#include "analysis/SpectrogramBuilder.h"
-#include "analysis/SpectrogramData.h"
 #include "normalization/AudioNormalization.h"
 #include "normalization/NormalizeCoordinator.h"
 #include "TestHelpers.h"
@@ -92,8 +90,6 @@ private:
 
     void expectKnownAnswer(const KnownAnswerCase& testCase, double sampleRate);
     void expectSignalMetrics(const AudioAnalysisRecord& record, const juce::var& oracle);
-    void expectSpectrogram(const AudioAnalysisRecord& measured, const AudioAnalysisRecord& reference);
-    void expectSpectrogramPcm(const juce::AudioBuffer<float>& samples, const AudioAnalysisRecord& reference);
     void expectWaveform(const AudioAnalysisRecord& measured, const AudioAnalysisRecord& reference);
 
     void runChunkOverloadTests();
@@ -125,8 +121,6 @@ void MeasurementTests::runTest()
         const auto completed = completeRenderedAnalysis(reference, committed, 16, identity);
         expectAnalysisMeasurementsEqual(*this, completed, reference);
         expect(completed.matchesFileOnDisk());
-        expect(completed.spectrogram != nullptr);
-        expect(completed.spectrogram == reference.spectrogram);
         expectWaveform(completed, reference);
         expect(completed.renderedIdentity != nullptr);
         if (completed.renderedIdentity != nullptr) {
@@ -141,7 +135,6 @@ void MeasurementTests::runTest()
         expect(completed.renderedIdentity != nullptr && !completed.renderedIdentity->owns(committed));
         const auto replaced = completeRenderedAnalysis(reference, committed, 16, identity);
         expect(replaced.hasError());
-        expect(replaced.spectrogram == nullptr);
         expect(!replaced.nativeWaveform);
         expect(replaced.renderedIdentity == nullptr);
         expect(replaced.errorMessage.containsIgnoreCase("changed"));
@@ -187,7 +180,7 @@ void MeasurementTests::runTest()
         }
     }
 
-    beginTest("Unsupported spectral channel counts do not fail loudness measurement");
+    beginTest("Three channels do not fail loudness measurement");
     juce::AudioBuffer<float> multichannel(3, 4410);
     multichannel.clear();
     AudioMeasurement multichannelMeter(3, 44'100.0, multichannel.getNumSamples());
@@ -196,7 +189,6 @@ void MeasurementTests::runTest()
     expect(multichannelResult.has_value());
     if (multichannelResult) {
         expect(multichannelResult->isReady());
-        expect(multichannelResult->spectrogram == nullptr);
     }
 
     beginTest("Invalid PCM buffers and non-finite samples fail explicitly");
@@ -438,19 +430,6 @@ void MeasurementTests::runKnownAnswerTests()
     }
 }
 
-/// Checks complete spectral geometry and bytes independently of the existing level assertions.
-void MeasurementTests::expectSpectrogram(const AudioAnalysisRecord& measured, const AudioAnalysisRecord& reference)
-{
-    expect(measured.spectrogram != nullptr && reference.spectrogram != nullptr);
-    if (measured.spectrogram == nullptr || reference.spectrogram == nullptr) {
-        return;
-    }
-    expect(isValidSpectrogramData(*measured.spectrogram));
-    expect(spectrogramMatches(*measured.spectrogram, measured));
-    expect(measured.spectrogram->intensities == reference.spectrogram->intensities);
-    expectEquals(measured.spectrogram->samplesPerColumn, reference.spectrogram->samplesPerColumn);
-}
-
 /// Checks valid native waveform serialization and exact chunk-independent bytes.
 void MeasurementTests::expectWaveform(const AudioAnalysisRecord& measured, const AudioAnalysisRecord& reference)
 {
@@ -460,19 +439,6 @@ void MeasurementTests::expectWaveform(const AudioAnalysisRecord& measured, const
     }
     expect(isValidWaveformData(*measured.nativeWaveform));
     expect(*measured.nativeWaveform == *reference.nativeWaveform);
-}
-
-/// Compares the shared measurement product with direct construction from the decoded fixture samples.
-void MeasurementTests::expectSpectrogramPcm(
-    const juce::AudioBuffer<float>& samples,
-    const AudioAnalysisRecord& reference
-)
-{
-    SpectrogramBuilder spectral(samples.getNumChannels(), reference.sampleRate);
-    spectral.push(samples, 0, samples.getNumSamples());
-    auto measured = reference;
-    measured.spectrogram = spectral.finish();
-    expectSpectrogram(measured, reference);
 }
 
 /// Feeds fixtures and overloads in chunks unrelated to the meter's fixed update interval.
@@ -501,7 +467,6 @@ void MeasurementTests::runChunkTests()
             static_cast<int>(reader->numChannels), static_cast<int>(reader->lengthInSamples)
         );
         expect(reader->read(&samples, 0, samples.getNumSamples(), 0, true, true));
-        expectSpectrogramPcm(samples, reference);
         NativeWaveformBuilder waveform(samples.getNumChannels(), reference.sampleRate, reference.lengthInSamples);
         waveform.push(samples, 0, samples.getNumSamples());
         auto waveformReference = reference;
@@ -520,7 +485,6 @@ void MeasurementTests::runChunkTests()
             expect(measured.has_value(), measured ? juce::String() : measured.error());
             if (measured) {
                 expectAnalysisMeasurementsEqual(*this, *measured, reference);
-                expectSpectrogram(*measured, reference);
                 expectWaveform(*measured, reference);
                 expect(!meter.waveformSnapshot());
             }
@@ -698,30 +662,25 @@ void MeasurementTests::runPersistenceTests()
         const TemporaryDirectory directory;
         const auto file = directory.copyFixture("sine_stereo_44100_16.aif");
         auto source = analyzeFile(file);
-        source.spectrogram.reset();
         source.nativeWaveform.reset();
         auto options = testNormalizationOptions();
         options.targetPeakDbfs = -3.0;
         bool persisted {false};
         bool published {false};
         bool quantizedMatches {false};
-        std::weak_ptr<const SpectrogramData> product;
         std::weak_ptr<const utils::FileIdentity> renderedReceipt;
         juce::WaitableEvent completed;
         NormalizeCoordinator coordinator(1);
         coordinator.setResultPersistenceCallback([&](AudioNormalizationResult& result) {
             const auto* succeeded = std::get_if<OperationSucceeded>(&result.outcome);
             if (succeeded != nullptr) {
-                persisted = succeeded->output.spectrogram != nullptr && succeeded->output.nativeWaveform.has_value()
+                persisted = succeeded->output.nativeWaveform.has_value()
                     && isValidWaveformData(*succeeded->output.nativeWaveform)
                     && succeeded->output.renderedIdentity != nullptr
                     && succeeded->output.renderedIdentity->owns(succeeded->output.file);
-                product = succeeded->output.spectrogram;
                 renderedReceipt = succeeded->output.renderedIdentity;
                 const auto decoded = analyzeFile(succeeded->output.file);
-                quantizedMatches = persisted && decoded.spectrogram != nullptr
-                    && decoded.spectrogram->intensities == succeeded->output.spectrogram->intensities
-                    && decoded.nativeWaveform.has_value()
+                quantizedMatches = persisted && decoded.nativeWaveform.has_value()
                     && *decoded.nativeWaveform == *succeeded->output.nativeWaveform;
             }
             if (failPersistence) {
@@ -731,8 +690,7 @@ void MeasurementTests::runPersistenceTests()
         coordinator.setResultCallback([&](const AudioNormalizationResult& result, int /*runId*/) {
             const auto* succeeded = std::get_if<OperationSucceeded>(&result.outcome);
             published = succeeded != nullptr && !succeeded->output.nativeWaveform
-                && succeeded->output.spectrogram == nullptr && succeeded->output.renderedIdentity == nullptr
-                && product.expired() && renderedReceipt.expired();
+                && succeeded->output.renderedIdentity == nullptr && renderedReceipt.expired();
         });
         coordinator.setCompletionCallback([&](int /*total*/, int /*runId*/) { completed.signal(); });
         expectEquals(coordinator.start({source}, options), 1);

@@ -5,6 +5,7 @@
 /// The committed silence fixture exercises playback without opening hardware or third-party plugins.
 
 #include "analysis/AudioAnalysisTypes.h"
+#include "analysis/CacheLimits.h"
 #include "CallbackBenchmark.h"
 #include "gui/AudioBatchComponentState.h"
 #include "gui/AudioPreviewPlayer.h"
@@ -108,6 +109,7 @@ private:
     void testLoudnessAxisIntervals();
     void testOutputStatusFormatting();
     void testOverloadPreferences();
+    void testCacheLimits();
     void testPreferences();
     void testPreviewFitHeight();
     void testPreviewViewModes();
@@ -137,6 +139,7 @@ void PreviewPlayerTests::runTest()
     testSettingsDeviceFailure();
     testOutputStatusFormatting();
     testPreferences();
+    testCacheLimits();
     testOverloadPreferences();
     testSettingsGeometry();
     testInspectorStatusRemoval();
@@ -872,6 +875,41 @@ void PreviewPlayerTests::testSettingsDeviceFailure()
     player.setErrorCallback({});
 }
 
+/// Checks the cache limit selectors without a database, which the main component reads and writes.
+void PreviewPlayerTests::testCacheLimits()
+{
+    beginTest("Cache limits stay disabled until loaded, synchronize silently, and report both after a choice");
+    juce::AudioDeviceManager manager;
+    AudioSettingsComponent panel(manager);
+    const auto& content = *dynamic_cast<juce::Viewport&>(*panel.getChildComponent(0)).getViewedComponent();
+    juce::ComboBox* spectrograms = nullptr;
+    juce::ComboBox* total = nullptr;
+    for (auto* child : content.getChildren()) {
+        if (child->getName() == "Spectrogram cache limit") {
+            spectrograms = dynamic_cast<juce::ComboBox*>(child);
+        } else if (child->getName() == "Total cache limit") {
+            total = dynamic_cast<juce::ComboBox*>(child);
+        }
+    }
+    expect(spectrograms != nullptr && total != nullptr);
+    if (spectrograms != nullptr && total != nullptr) {
+        std::vector<CacheLimits> reported;
+        panel.setCacheLimitsChangedCallback([&](const CacheLimits& limits) { reported.push_back(limits); });
+        expect(!spectrograms->isEnabled() && !total->isEnabled());
+        panel.setCacheLimits({.spectrogramBytes = 123, .totalBytes = 10 * CacheLimits::GIBIBYTE});
+        expect(spectrograms->isEnabled() && total->isEnabled());
+        expect(spectrograms->getText().isEmpty(), "A limit outside the choices shows no wrong choice");
+        expectEquals(total->getText(), juce::String("10 GB"));
+        expect(reported.empty());
+        total->setText("2 GB", juce::sendNotificationSync);
+        expect(
+            reported == std::vector {CacheLimits {.spectrogramBytes = 123, .totalBytes = 2 * CacheLimits::GIBIBYTE}}
+        );
+        spectrograms->setText("Off", juce::sendNotificationSync);
+        expect(reported.size() == 2 && reported.back().spectrogramBytes == 0);
+    }
+}
+
 /// Uses an isolated settings file to verify unset defaults, persistence, and actual continuation policy.
 void PreviewPlayerTests::testPreferences()
 {
@@ -1521,6 +1559,7 @@ void PreviewPlayerTests::verifyOverloadSettingsGroup(
 )
 {
     const juce::GroupComponent* appearanceGroup = nullptr;
+    const juce::GroupComponent* cacheGroup = nullptr;
     const juce::GroupComponent* overloadGroup = nullptr;
     std::vector<const juce::ToggleButton*> overloadToggles;
     for (const auto* child : content.getChildren()) {
@@ -1534,14 +1573,19 @@ void PreviewPlayerTests::verifyOverloadSettingsGroup(
         {
             appearanceGroup = group;
         }
+        if (const auto* group = dynamic_cast<const juce::GroupComponent*>(child);
+            group != nullptr && group->getName() == "cacheSettings")
+        {
+            cacheGroup = group;
+        }
         if (const auto* toggle = dynamic_cast<const juce::ToggleButton*>(child);
             toggle != nullptr && toggle->getButtonText().containsIgnoreCase("overload"))
         {
             overloadToggles.push_back(toggle);
         }
     }
-    expect(appearanceGroup != nullptr && overloadGroup != nullptr);
-    if (appearanceGroup == nullptr || overloadGroup == nullptr) {
+    expect(appearanceGroup != nullptr && cacheGroup != nullptr && overloadGroup != nullptr);
+    if (appearanceGroup == nullptr || cacheGroup == nullptr || overloadGroup == nullptr) {
         return;
     }
     expectEquals(overloadGroup->getY() - previewGroup.getBottom(), layout::audioSettings::SECTION_SPACING);
@@ -1551,7 +1595,8 @@ void PreviewPlayerTests::verifyOverloadSettingsGroup(
         expect(!previewGroup.getBounds().intersects(toggle->getBounds()));
     }
     expectEquals(appearanceGroup->getY() - overloadGroup->getBottom(), layout::audioSettings::SECTION_SPACING);
-    expectEquals(content.getHeight() - appearanceGroup->getBottom(), layout::audioSettings::PADDING);
+    expectEquals(cacheGroup->getY() - appearanceGroup->getBottom(), layout::audioSettings::SECTION_SPACING);
+    expectEquals(content.getHeight() - cacheGroup->getBottom(), layout::audioSettings::PADDING);
 }
 
 /// Keeps lifecycle and foreign cache labels out of the inspector without losing failure detail or operation context.

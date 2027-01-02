@@ -533,9 +533,7 @@ void AudioBatchIntegrationTest::openAndSort()
     ASSERT_TRUE(dispatchUntil([&] { return view.sortState.primaryColumn == AudioFileTableColumn::folder; }));
     AnalysisCache completedArtifacts(temporary.get().getChildFile("AudioBatch/analysis.db"));
     EXPECT_TRUE(completedArtifacts.getWaveformData(valid).has_value());
-    EXPECT_NE(completedArtifacts.getSpectrogramData(valid), nullptr);
     EXPECT_TRUE(completedArtifacts.getWaveformData(other).has_value());
-    EXPECT_NE(completedArtifacts.getSpectrogramData(other), nullptr);
     const auto brokenRow = view.analysisResults.findRow(broken.getFullPathName());
     if (!brokenRow) {
         ADD_FAILURE() << "The broken input was lost instead of producing an error row";

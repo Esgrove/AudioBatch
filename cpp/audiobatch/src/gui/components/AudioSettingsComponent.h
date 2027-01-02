@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "analysis/CacheLimits.h"
 #include "gui/AudioBatchComponentState.h"
 #include "serato/SeratoTagTypes.h"
 #include "utils/OptionalRef.h"
@@ -45,6 +46,8 @@ public:
     AudioSettingsComponent(AudioSettingsComponent&&) = delete;
     AudioSettingsComponent& operator=(AudioSettingsComponent&&) = delete;
 
+    void setCacheLimits(const CacheLimits& limits);
+    void setCacheLimitsChangedCallback(std::function<void(const CacheLimits&)> callback);
     void setPreferences(const AudioPreviewPreferences& preferences);
     void setPreferencesChangedCallback(std::function<void(const AudioPreviewPreferences&)> callback);
 
@@ -54,6 +57,7 @@ public:
 
 private:
     void applyThemeColours();
+    void cacheLimitsChanged();
     void preferencesChanged();
 
     // juce::ComponentListener
@@ -62,12 +66,17 @@ private:
     /// Preferences reflected by the controls.
     AudioPreviewPreferences displayedPreferences;
 
+    /// Cache limits reflected by the controls.
+    CacheLimits displayedCacheLimits;
+
     /// Output device, rate and buffer size selector.
     juce::AudioDeviceSelectorComponent deviceSelector;
     /// Parent content outlives its borrowing viewport.
     juce::Component content;
     /// Frame of the theme setting.
     juce::GroupComponent appearanceGroup {"appearanceSettings", "Appearance"};
+    /// Frame of the cache limits.
+    juce::GroupComponent cacheGroup {"cacheSettings", "Cache"};
     /// Frame of the output device settings.
     juce::GroupComponent deviceGroup {"deviceSettings", "Audio interface and playback"};
     /// Frame of the source overload indicator settings.
@@ -83,6 +92,15 @@ private:
     juce::ComboBox themeSelector;
     /// Caption of the theme selector.
     juce::Label themeLabel {"theme", "Theme"};
+
+    /// Limit of the cached spectrograms, which the shared database stores instead of the preferences.
+    juce::ComboBox spectrogramLimit;
+    /// Caption of the spectrogram limit.
+    juce::Label spectrogramLimitLabel {"spectrogramLimit", "Spectrograms"};
+    /// Limit of the whole cache database.
+    juce::ComboBox totalLimit;
+    /// Caption of the limit of the whole cache.
+    juce::Label totalLimitLabel {"totalLimit", "Total size"};
 
     /// Caption of the loudness axis top.
     juce::Label loudnessMaximumLabel {"loudnessMaximum", "Max (LUFS)"};
@@ -119,6 +137,8 @@ private:
 
     /// Borrows the content while the dialog is shorter than its settings.
     juce::Viewport viewport;
+    /// Receives user changes to the cache limits.
+    std::function<void(const CacheLimits&)> onCacheLimitsChanged;
     /// Receives user changes to the preferences.
     std::function<void(const AudioPreviewPreferences&)> onPreferencesChanged;
     /// Independent native-window tooltips.
